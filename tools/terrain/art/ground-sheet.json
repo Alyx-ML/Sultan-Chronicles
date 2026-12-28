@@ -1,0 +1,12 @@
+{
+  "file": "ground.png",
+  "prompt": "Texture sheet for a AAA strategy game terrain: a precise 3 by 2 grid of six equal square photographic ground materials, edge to edge, no gaps, no borders, no frames. Every square is a photorealistic orthographic straight-down aerial scan seen from about 15 metres up, evenly filled to its edges, with flat overcast shadowless light and uniform brightness, no single eye-catching object. Top row, left to right: (1) lush natural meadow grass, dense clumps of mixed green blades with a few drier straw tips; (2) dry steppe, sparse yellowed grass tufts over cracked light-brown earth and small pebbles; (3) fine pale golden desert sand with crisp wind ripples running horizontally. Bottom row, left to right: (4) forest floor, brown fallen leaves, moss patches, twigs and ferns; (5) wet marsh, dark mud with small shallow puddles, reeds and sedge tufts; (6) bare brown topsoil with stones and thin weeds. Natural muted earthy colours, high micro detail, sharp focus everywhere, photogrammetry quality. No text. No labels. No watermark. No horizon. No perspective. No objects, people or animals. No lines between the squares.",
+  "requested_size": "1536x1024",
+  "actual_size": "1536x1024",
+  "references": [],
+  "codex_reasoning_effort": "low",
+  "model": "gpt-image-2 (via codex, ChatGPT subscription)",
+  "seconds": 93,
+  "created": "2026-12-28T20:35:14+00:00",
+  "tool": "gpt-image2-subscription 0.1.0"
+}

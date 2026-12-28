@@ -1,0 +1,77 @@
+{
+    "tags": null,
+    "position": [
+        0,
+        0,
+        0
+    ],
+    "rotation": [
+        0,
+        0,
+        0
+    ],
+    "scaling": [
+        1,
+        1,
+        1
+    ],
+    "billboardMode": 0,
+    "scalingDeterminant": 1,
+    "infiniteDistance": false,
+    "ignoreNonUniformScaling": false,
+    "reIntegrateRotationIntoRotationQuaternion": false,
+    "name": "StrategyGame",
+    "id": "f185b8cc-8097-4401-9191-e50192dd0edf",
+    "state": "",
+    "metadata": {
+        "scripts": [
+            {
+                "_id": "c6375ef2-049f-473e-94a4-ac5bedf9f40d",
+                "enabled": true,
+                "key": "scripts/strategy-game.ts",
+                "values": {
+                    "_panSpeed": {
+                        "type": "number",
+                        "value": 1
+                    },
+                    "_minHeight": {
+                        "type": "number",
+                        "value": 1400
+                    },
+                    "_maxHeight": {
+                        "type": "number",
+                        "value": 15000
+                    },
+                    "_territoryAlpha": {
+                        "type": "number",
+                        "value": 0.5
+                    }
+                },
+                "debugOnly": false
+            }
+        ]
+    },
+    "type": "TransformNode",
+    "uniqueId": 1798477201285,
+    "localMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+    ],
+    "isEnabled": true,
+    "animations": [],
+    "ranges": []
+}

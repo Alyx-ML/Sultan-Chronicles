@@ -1,0 +1,2795 @@
+{
+    "meshes": [
+        {
+            "name": "OakTree",
+            "id": "428253c0-9a66-46df-94d3-1ebe7ce7039d",
+            "uniqueId": 1798477200545,
+            "type": "Mesh",
+            "position": [
+                -4781.9060948593105,
+                12,
+                6434.263699568931
+            ],
+            "rotation": [
+                0,
+                2.732390964849276,
+                0
+            ],
+            "scaling": [
+                1.2341301941937441,
+                1.419237274230606,
+                1.2341301941937441
+            ],
+            "localMatrix": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1
+            ],
+            "isEnabled": true,
+            "isVisible": true,
+            "infiniteDistance": false,
+            "pickable": false,
+            "receiveShadows": false,
+            "billboardMode": 0,
+            "visibility": 1,
+            "alwaysSelectAsActiveMesh": false,
+            "checkCollisions": false,
+            "ellipsoid": [
+                0.5,
+                1,
+                0.5
+            ],
+            "ellipsoidOffset": [
+                0,
+                0,
+                0
+            ],
+            "doNotSyncBoundingInfo": false,
+            "isBlocker": false,
+            "sideOrientation": 1,
+            "isUnIndexed": false,
+            "geometryUniqueId": 619,
+            "geometryId": "77eae26d-8723-4df5-8570-5b463e513284",
+            "subMeshes": null,
+            "materialUniqueId": 1798477200281,
+            "materialId": "a68100f3-56fb-4af8-9fa4-81a076db9d25",
+            "metadata": {
+                "parentId": 1798477200268
+            },
+            "instances": [
+                {
+                    "name": "OakTree 1",
+                    "id": "65e21573-e7bc-418b-877a-3b5d0f60d903",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4879.964202358371,
+                        12,
+                        5481.650962862955
+                    ],
+                    "scaling": [
+                        1.3596968791259902,
+                        1.540531509547208,
+                        1.3596968791259902
+                    ],
+                    "rotation": [
+                        0,
+                        2.482320772305555,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200821,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 2",
+                    "id": "4f88ce2d-29f1-49dd-b28b-141e29447e8b",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        3061.460974897007,
+                        12,
+                        4794.6050939963225
+                    ],
+                    "scaling": [
+                        0.9011761921929085,
+                        0.9539950042340363,
+                        0.9011761921929085
+                    ],
+                    "rotation": [
+                        0,
+                        0.5151496437074407,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200822,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 3",
+                    "id": "349a402c-da86-473a-8128-59c3a3a44a82",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4963.828483267607,
+                        12,
+                        6044.681721322556
+                    ],
+                    "scaling": [
+                        1.3913028585684033,
+                        1.4506795066317115,
+                        1.3913028585684033
+                    ],
+                    "rotation": [
+                        0,
+                        2.566302036535694,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200823,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 4",
+                    "id": "688046d6-cb3b-461c-8845-d47b69ddc2a7",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4404.825197381351,
+                        12,
+                        5452.907611621967
+                    ],
+                    "scaling": [
+                        1.2226372752444061,
+                        1.2063932894099516,
+                        1.2226372752444061
+                    ],
+                    "rotation": [
+                        0,
+                        1.0854601643125,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200824,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 5",
+                    "id": "e2102a3e-7a62-45c4-8f18-c2b3bb6c5cfa",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4503.017096236822,
+                        12,
+                        4921.663547736436
+                    ],
+                    "scaling": [
+                        1.1579929366512192,
+                        1.3251504295779741,
+                        1.1579929366512192
+                    ],
+                    "rotation": [
+                        0,
+                        3.310158312453154,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200825,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 6",
+                    "id": "40e15a1b-09c0-4619-8d3d-363b6de22add",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4627.2171870280135,
+                        12,
+                        4530.737620173366
+                    ],
+                    "scaling": [
+                        1.099584089079678,
+                        1.0763464720539109,
+                        1.099584089079678
+                    ],
+                    "rotation": [
+                        0,
+                        3.4775671556785333,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200826,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 7",
+                    "id": "a0f26fee-a9c0-406f-bc72-5ed3705d5ecb",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4198.230660095918,
+                        12,
+                        4767.295767901137
+                    ],
+                    "scaling": [
+                        1.001975195855822,
+                        1.1520544054415114,
+                        1.001975195855822
+                    ],
+                    "rotation": [
+                        0,
+                        5.4223864115981675,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200827,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 8",
+                    "id": "130cbffb-db68-4b06-8fd3-abe2a835bb97",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2814.4652167914737,
+                        12,
+                        4696.898614301765
+                    ],
+                    "scaling": [
+                        1.1171449881126847,
+                        1.1591264848181435,
+                        1.1171449881126847
+                    ],
+                    "rotation": [
+                        0,
+                        5.128012672493272,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200828,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 9",
+                    "id": "dfecd1e6-2bb1-45e8-8f61-98983dfdb6a1",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5374.488768090721,
+                        12,
+                        5367.274699242448
+                    ],
+                    "scaling": [
+                        0.9044665252810654,
+                        0.8086168236756326,
+                        0.9044665252810654
+                    ],
+                    "rotation": [
+                        0,
+                        3.1275437231546217,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200829,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 10",
+                    "id": "615b9f02-f2d9-4e1d-9655-c3a101384391",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4697.293606902143,
+                        12,
+                        6216.3487956702475
+                    ],
+                    "scaling": [
+                        1.3601376706083015,
+                        1.4030720807441084,
+                        1.3601376706083015
+                    ],
+                    "rotation": [
+                        0,
+                        5.938107219485726,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200830,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 11",
+                    "id": "51adb580-ce17-4005-965f-4b5dfc796e15",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5378.652283273941,
+                        12,
+                        5351.075014872977
+                    ],
+                    "scaling": [
+                        1.3723562709858437,
+                        1.2465280478993623,
+                        1.3723562709858437
+                    ],
+                    "rotation": [
+                        0,
+                        5.328596035871737,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200831,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 12",
+                    "id": "6e8434f6-527a-4830-bdf6-20fa95dedddf",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4618.6055776842895,
+                        12,
+                        4536.055860145044
+                    ],
+                    "scaling": [
+                        1.176403726440111,
+                        1.272058211136775,
+                        1.176403726440111
+                    ],
+                    "rotation": [
+                        0,
+                        5.086292457859445,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200832,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 13",
+                    "id": "984838be-5d0a-42ec-972d-c87d981db11b",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2813.5955718083287,
+                        12,
+                        4930.775382579665
+                    ],
+                    "scaling": [
+                        1.1054081599718928,
+                        1.1207872872564315,
+                        1.1054081599718928
+                    ],
+                    "rotation": [
+                        0,
+                        5.852980361662196,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200833,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 14",
+                    "id": "d550d7b1-8cc7-487a-9e99-e5e880717b71",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4335.634940110908,
+                        12,
+                        5323.561555963737
+                    ],
+                    "scaling": [
+                        1.0187112252780754,
+                        1.088017327219623,
+                        1.0187112252780754
+                    ],
+                    "rotation": [
+                        0,
+                        5.919384793898546,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200834,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 15",
+                    "id": "52da72d7-b093-421d-b6a2-3076368afc3b",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4830.905408105304,
+                        12,
+                        4852.805974168147
+                    ],
+                    "scaling": [
+                        1.3318878254536015,
+                        1.1321830070534555,
+                        1.3318878254536015
+                    ],
+                    "rotation": [
+                        0,
+                        1.8590181508564008,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200835,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 16",
+                    "id": "721dfd30-c626-432b-9189-39cba5217ba6",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4778.57183755309,
+                        12,
+                        6313.1262452263045
+                    ],
+                    "scaling": [
+                        1.2597470013702972,
+                        1.0972728812858434,
+                        1.2597470013702972
+                    ],
+                    "rotation": [
+                        0,
+                        6.084531286978336,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200836,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 17",
+                    "id": "b914c5ae-6f22-4fff-908c-f791e8e1a927",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5060.998941842,
+                        12,
+                        6020.784461498626
+                    ],
+                    "scaling": [
+                        1.2084793546276535,
+                        1.2487616640593793,
+                        1.2084793546276535
+                    ],
+                    "rotation": [
+                        0,
+                        5.836330443341372,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200837,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 18",
+                    "id": "09cb2c47-c693-4296-89a7-cd758645827d",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4851.983351047143,
+                        12,
+                        5875.818950666961
+                    ],
+                    "scaling": [
+                        1.2501353726490099,
+                        1.4292534526871956,
+                        1.2501353726490099
+                    ],
+                    "rotation": [
+                        0,
+                        2.9167682007356484,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200838,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 19",
+                    "id": "339364f9-429c-4f4b-be35-745ee7240ff1",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        3065.6387993300514,
+                        12,
+                        5181.300340174372
+                    ],
+                    "scaling": [
+                        0.956610072290809,
+                        1.0629179869700869,
+                        0.956610072290809
+                    ],
+                    "rotation": [
+                        0,
+                        2.2839854195496603,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200839,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 20",
+                    "id": "62e00e66-94c2-4b94-bc0d-529e2b40400c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4402.010142426942,
+                        12,
+                        4665.536230376706
+                    ],
+                    "scaling": [
+                        1.1358600507657324,
+                        1.0287252306435657,
+                        1.1358600507657324
+                    ],
+                    "rotation": [
+                        0,
+                        2.227591498741668,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200840,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 21",
+                    "id": "7d47ac72-17c6-48a5-9ea9-95b255c49cfa",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4381.236834284494,
+                        12,
+                        4272.52618050786
+                    ],
+                    "scaling": [
+                        1.2113276931975632,
+                        1.0979092243807562,
+                        1.2113276931975632
+                    ],
+                    "rotation": [
+                        0,
+                        5.965376308005416,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200841,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 22",
+                    "id": "c9d3de3a-29d9-483f-a094-d170231006c1",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4239.819846800445,
+                        12,
+                        4907.834824928005
+                    ],
+                    "scaling": [
+                        1.3436322515567913,
+                        1.4434227942624607,
+                        1.3436322515567913
+                    ],
+                    "rotation": [
+                        0,
+                        1.9493255351463497,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200842,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 23",
+                    "id": "037f684e-f7c6-4201-93b7-234a7966c5ae",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4715.620567750009,
+                        12,
+                        4755.117825598045
+                    ],
+                    "scaling": [
+                        1.042131537032375,
+                        1.1616756936905446,
+                        1.042131537032375
+                    ],
+                    "rotation": [
+                        0,
+                        0.02299388305537431,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200843,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 24",
+                    "id": "1688fe28-7c57-4bbf-bea3-eaae08c0198e",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4144.45535157549,
+                        12,
+                        5008.906070743178
+                    ],
+                    "scaling": [
+                        1.1533658182962638,
+                        1.0178249828736166,
+                        1.1533658182962638
+                    ],
+                    "rotation": [
+                        0,
+                        4.836613025364059,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200844,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 25",
+                    "id": "b311a4d0-5457-4663-9556-a606d035deee",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4213.807432513594,
+                        12,
+                        5058.481744019539
+                    ],
+                    "scaling": [
+                        1.1695128462601048,
+                        1.1052341080288453,
+                        1.1695128462601048
+                    ],
+                    "rotation": [
+                        0,
+                        2.179249496600728,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200845,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 26",
+                    "id": "f1a44f3c-c926-40b0-8942-d4787a77d9b5",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4989.175657247741,
+                        12,
+                        6344.728637223471
+                    ],
+                    "scaling": [
+                        1.0559029157068127,
+                        0.9308244698218142,
+                        1.0559029157068127
+                    ],
+                    "rotation": [
+                        0,
+                        1.1200894306851392,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200846,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 27",
+                    "id": "a9ec8058-b169-477a-9222-8d371f464421",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2804.240739207827,
+                        12,
+                        5194.103865946691
+                    ],
+                    "scaling": [
+                        0.9732018212197358,
+                        0.8540451753794207,
+                        0.9732018212197358
+                    ],
+                    "rotation": [
+                        0,
+                        0.8096323819126364,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200847,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 28",
+                    "id": "673ed71a-0352-45ac-9c06-5cd5118ae5c6",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5042.524118964804,
+                        12,
+                        6047.132558532587
+                    ],
+                    "scaling": [
+                        1.2497631015953437,
+                        1.3145438581893907,
+                        1.2497631015953437
+                    ],
+                    "rotation": [
+                        0,
+                        2.7488101897664015,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200848,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 29",
+                    "id": "8764e17b-0c1f-46da-8082-0f71581427f3",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4388.015060391284,
+                        12,
+                        6030.880003688336
+                    ],
+                    "scaling": [
+                        1.31972986325609,
+                        1.3219271130477375,
+                        1.31972986325609
+                    ],
+                    "rotation": [
+                        0,
+                        4.866871502130875,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200849,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 30",
+                    "id": "9cdd5792-4d0a-40d1-a262-599415ed1075",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4568.157419081851,
+                        12,
+                        4688.257491336324
+                    ],
+                    "scaling": [
+                        1.1389717398858497,
+                        1.0847870637021002,
+                        1.1389717398858497
+                    ],
+                    "rotation": [
+                        0,
+                        1.7818279396068963,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200850,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 31",
+                    "id": "358958ae-ef1a-4acc-ba27-92fc163ff2e7",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5257.297716074296,
+                        12,
+                        5057.2859393047565
+                    ],
+                    "scaling": [
+                        1.0210378876985227,
+                        1.0576566078508725,
+                        1.0210378876985227
+                    ],
+                    "rotation": [
+                        0,
+                        4.604018682504904,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200851,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 32",
+                    "id": "46855ddc-91e8-4406-9194-ef5464632cc9",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4369.206758471768,
+                        12,
+                        4852.010364999068
+                    ],
+                    "scaling": [
+                        1.0842169878930863,
+                        1.1509332448556169,
+                        1.0842169878930863
+                    ],
+                    "rotation": [
+                        0,
+                        5.292430263713891,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200852,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 33",
+                    "id": "d7366e60-8c7c-4047-9e4e-ad172c9f7110",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4683.902660004749,
+                        12,
+                        5497.993300179017
+                    ],
+                    "scaling": [
+                        1.306182020393285,
+                        1.1435242385474336,
+                        1.306182020393285
+                    ],
+                    "rotation": [
+                        0,
+                        6.031766228094413,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200853,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 34",
+                    "id": "a7497452-3109-4ae7-a055-a60a591d9195",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4722.187482399022,
+                        12,
+                        4774.983319637823
+                    ],
+                    "scaling": [
+                        1.1373994559689422,
+                        1.0064832394021335,
+                        1.1373994559689422
+                    ],
+                    "rotation": [
+                        0,
+                        0.8703456239425633,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200854,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 35",
+                    "id": "70206899-5fe5-44f7-b974-56f2a6b8d91e",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4476.938854151843,
+                        12,
+                        5458.678269981722
+                    ],
+                    "scaling": [
+                        0.9512086192850063,
+                        0.9917556664618887,
+                        0.9512086192850063
+                    ],
+                    "rotation": [
+                        0,
+                        3.7661854210307357,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200855,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 36",
+                    "id": "08819203-7ba0-4b73-bff7-6758e7773b78",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2600.9093258534135,
+                        12,
+                        4893.039618322178
+                    ],
+                    "scaling": [
+                        1.016945996702158,
+                        0.916765178514851,
+                        1.016945996702158
+                    ],
+                    "rotation": [
+                        0,
+                        3.5220939289095266,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200856,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 37",
+                    "id": "5ec48a89-5fa7-4414-954f-04140505237f",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5100.829642643607,
+                        12,
+                        4946.196088896224
+                    ],
+                    "scaling": [
+                        1.0546893930782981,
+                        1.194431087868574,
+                        1.0546893930782981
+                    ],
+                    "rotation": [
+                        0,
+                        2.165672446484343,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200857,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 38",
+                    "id": "b1f35656-1d61-4d71-888a-3aa603904a99",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4827.259639192959,
+                        12,
+                        5727.244083935974
+                    ],
+                    "scaling": [
+                        1.3971609599875103,
+                        1.2014052120639682,
+                        1.3971609599875103
+                    ],
+                    "rotation": [
+                        0,
+                        0.5641065103173823,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200858,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 39",
+                    "id": "8d511bc3-926e-42ee-9f07-447691de749f",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2750.7574711510715,
+                        12,
+                        4840.817636056253
+                    ],
+                    "scaling": [
+                        1.3690833859932996,
+                        1.1843515693227753,
+                        1.3690833859932996
+                    ],
+                    "rotation": [
+                        0,
+                        1.3479517192444632,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200859,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 40",
+                    "id": "1f6e8212-c317-4df4-8697-28d3e6d3a220",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5161.841884419248,
+                        12,
+                        5013.448565692384
+                    ],
+                    "scaling": [
+                        1.2295711296748235,
+                        1.137755290001899,
+                        1.2295711296748235
+                    ],
+                    "rotation": [
+                        0,
+                        0.4161109498907661,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200860,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 41",
+                    "id": "7134dab2-6d93-4fd5-8d87-89886cce6fa1",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4702.089941795957,
+                        12,
+                        5054.348235346539
+                    ],
+                    "scaling": [
+                        0.9311536190710746,
+                        0.9366809652178153,
+                        0.9311536190710746
+                    ],
+                    "rotation": [
+                        0,
+                        0.349379821714638,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200861,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 42",
+                    "id": "70840edf-cabb-4ef9-9990-9229ce18ed1a",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4841.93492491354,
+                        12,
+                        4649.716978133524
+                    ],
+                    "scaling": [
+                        1.1810347363264462,
+                        1.298413262576769,
+                        1.1810347363264462
+                    ],
+                    "rotation": [
+                        0,
+                        2.795205311268184,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200862,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 43",
+                    "id": "6e7c5749-79f4-439c-949d-ef2509b04cca",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4532.4605711980075,
+                        12,
+                        5955.179875090336
+                    ],
+                    "scaling": [
+                        1.3712824562896426,
+                        1.2495191900949407,
+                        1.3712824562896426
+                    ],
+                    "rotation": [
+                        0,
+                        5.64413247373212,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200863,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 44",
+                    "id": "9d477869-a77e-4af6-af13-b3d13abc26af",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4440.541016338645,
+                        12,
+                        6477.138396393107
+                    ],
+                    "scaling": [
+                        1.1933148829235298,
+                        1.148817772436553,
+                        1.1933148829235298
+                    ],
+                    "rotation": [
+                        0,
+                        2.922224896877201,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200864,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 45",
+                    "id": "369a0732-0977-41e3-8dea-d81f4822b317",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4244.319674365372,
+                        12,
+                        5509.232941204325
+                    ],
+                    "scaling": [
+                        1.25471505944371,
+                        1.1421936660638337,
+                        1.25471505944371
+                    ],
+                    "rotation": [
+                        0,
+                        2.4652091043736473,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200865,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 46",
+                    "id": "35bbb2ae-b012-46e3-8ac3-2fd57828294c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4516.113403167628,
+                        12,
+                        5042.032961669393
+                    ],
+                    "scaling": [
+                        1.0150293676718274,
+                        1.0758304704907544,
+                        1.0150293676718274
+                    ],
+                    "rotation": [
+                        0,
+                        2.1628824013064634,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200866,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 47",
+                    "id": "5fffe8be-a2ec-4fd9-8b29-d5e206dcd5b2",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4406.7739453431095,
+                        12,
+                        6550.300618354371
+                    ],
+                    "scaling": [
+                        1.165591142124306,
+                        1.099962666168399,
+                        1.165591142124306
+                    ],
+                    "rotation": [
+                        0,
+                        0.7076356179990915,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200867,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 48",
+                    "id": "c5827be6-6d64-49aa-8ae7-e42e8af707b1",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2621.6162169266568,
+                        12,
+                        4903.75788632024
+                    ],
+                    "scaling": [
+                        1.3333176773196633,
+                        1.32127166147086,
+                        1.3333176773196633
+                    ],
+                    "rotation": [
+                        0,
+                        2.2027959325924074,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200868,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 49",
+                    "id": "9b1c2eb4-cbba-429f-a041-12c3fbada8b8",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4891.3948407682565,
+                        12,
+                        4936.911207911052
+                    ],
+                    "scaling": [
+                        1.048285390878229,
+                        1.1007365682568526,
+                        1.048285390878229
+                    ],
+                    "rotation": [
+                        0,
+                        4.015744835726842,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200869,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 50",
+                    "id": "1edbee26-8165-42c4-b4fd-c48f1d8d193d",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4838.890455131834,
+                        12,
+                        5608.120599271786
+                    ],
+                    "scaling": [
+                        1.2923224769031267,
+                        1.320546420854672,
+                        1.2923224769031267
+                    ],
+                    "rotation": [
+                        0,
+                        0.20842857757249308,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200870,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 51",
+                    "id": "08e568eb-f05c-42df-a989-082e61b82b27",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4358.0952102356105,
+                        12,
+                        5503.801570098754
+                    ],
+                    "scaling": [
+                        1.1645861135165143,
+                        1.2780341221919649,
+                        1.1645861135165143
+                    ],
+                    "rotation": [
+                        0,
+                        0.03718114263543118,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200871,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 52",
+                    "id": "2ab518d2-f1c7-41a8-b790-203ddd51e0b1",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4640.789075605939,
+                        12,
+                        4398.006290988068
+                    ],
+                    "scaling": [
+                        1.1282376472038391,
+                        1.2275166633907628,
+                        1.1282376472038391
+                    ],
+                    "rotation": [
+                        0,
+                        1.6369315360226167,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200872,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 53",
+                    "id": "d405d40a-e7a3-4e53-8fc1-0d14ebb94c7a",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4877.199641376361,
+                        12,
+                        5575.627387499263
+                    ],
+                    "scaling": [
+                        1.2281019815840302,
+                        1.3156199071500077,
+                        1.2281019815840302
+                    ],
+                    "rotation": [
+                        0,
+                        5.509390108469021,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200873,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 54",
+                    "id": "11efbbf1-c364-4a4e-80e9-0110d406209d",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4451.492206971856,
+                        12,
+                        5170.477424017376
+                    ],
+                    "scaling": [
+                        0.9809844914269561,
+                        1.0844694776453898,
+                        0.9809844914269561
+                    ],
+                    "rotation": [
+                        0,
+                        2.8567861397912604,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200874,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 55",
+                    "id": "1cb41263-91f7-46eb-a1ca-5a021b6f5f7c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4851.90862876452,
+                        12,
+                        4721.676354716381
+                    ],
+                    "scaling": [
+                        1.2330889594895247,
+                        1.3671292888750635,
+                        1.2330889594895247
+                    ],
+                    "rotation": [
+                        0,
+                        2.5010392567914272,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200875,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 56",
+                    "id": "fedd21b5-56fb-4ab1-926e-fb0716c672e2",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2706.458074574572,
+                        12,
+                        5210.859374832762
+                    ],
+                    "scaling": [
+                        0.9363735780289274,
+                        0.8205873395658424,
+                        0.9363735780289274
+                    ],
+                    "rotation": [
+                        0,
+                        6.262578274450077,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200876,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 57",
+                    "id": "80a31293-2c2d-4466-88f8-d95fd3fc90ac",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4698.62614503532,
+                        12,
+                        5630.38039137627
+                    ],
+                    "scaling": [
+                        1.3389475916693674,
+                        1.2710414684302207,
+                        1.3389475916693674
+                    ],
+                    "rotation": [
+                        0,
+                        1.3712057822803565,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200877,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 58",
+                    "id": "e54d2c05-6eaf-445f-ba01-cc22c2c60963",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4666.3848107524145,
+                        12,
+                        5190.4856841687515
+                    ],
+                    "scaling": [
+                        1.3309168911682985,
+                        1.459621454329715,
+                        1.3309168911682985
+                    ],
+                    "rotation": [
+                        0,
+                        1.0215445360888427,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200878,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 59",
+                    "id": "e2b63ad8-8822-4ec2-84ed-a12cb6bbf270",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5298.1974993824015,
+                        12,
+                        5084.627879976587
+                    ],
+                    "scaling": [
+                        1.1734885780482964,
+                        1.0923309866663546,
+                        1.1734885780482964
+                    ],
+                    "rotation": [
+                        0,
+                        6.083476733702897,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200879,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 60",
+                    "id": "cfad0ceb-7d7e-4d82-821b-4a2ae144b6ff",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5467.075136446894,
+                        12,
+                        5388.181737041185
+                    ],
+                    "scaling": [
+                        1.2980580449095265,
+                        1.2051279718563572,
+                        1.2980580449095265
+                    ],
+                    "rotation": [
+                        0,
+                        4.392165475149812,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200880,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 61",
+                    "id": "b957f0d7-8e43-4de6-ac52-ec0128e4c2b9",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2730.139330760641,
+                        12,
+                        4841.732094088445
+                    ],
+                    "scaling": [
+                        1.2393304421749574,
+                        1.2514635908789566,
+                        1.2393304421749574
+                    ],
+                    "rotation": [
+                        0,
+                        6.114292760734179,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200881,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 62",
+                    "id": "6e430dd4-6b1d-4c38-9d2a-0805bea4f597",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4772.5272690190595,
+                        12,
+                        5404.189596667043
+                    ],
+                    "scaling": [
+                        1.0132173147579735,
+                        0.8958197480854602,
+                        1.0132173147579735
+                    ],
+                    "rotation": [
+                        0,
+                        1.8429320236085707,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200882,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 63",
+                    "id": "a725e790-92ee-47df-a1da-3a8544b9e6b7",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4423.218310118289,
+                        12,
+                        6219.861841918836
+                    ],
+                    "scaling": [
+                        1.2452183477791112,
+                        1.2263264853763887,
+                        1.2452183477791112
+                    ],
+                    "rotation": [
+                        0,
+                        3.396362360746492,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200883,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 64",
+                    "id": "12d51952-6837-4358-adac-ab6c4f4937a8",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4865.843661039064,
+                        12,
+                        6455.58891645893
+                    ],
+                    "scaling": [
+                        1.3939267539856615,
+                        1.5289870202768239,
+                        1.3939267539856615
+                    ],
+                    "rotation": [
+                        0,
+                        4.457335028976516,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200884,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 65",
+                    "id": "abba6739-903a-42d2-a8da-e5c353297fe2",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5388.685685423522,
+                        12,
+                        5569.6850868639
+                    ],
+                    "scaling": [
+                        0.900908337533897,
+                        1.0174966078223981,
+                        0.900908337533897
+                    ],
+                    "rotation": [
+                        0,
+                        3.6861582985597425,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200885,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 66",
+                    "id": "5c2ad3a9-fd74-4e17-ab61-4d67d1c58649",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2583.7775220925814,
+                        12,
+                        4948.813810017339
+                    ],
+                    "scaling": [
+                        0.9839856737684392,
+                        0.9375289653874116,
+                        0.9839856737684392
+                    ],
+                    "rotation": [
+                        0,
+                        3.0295148173201403,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200886,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 67",
+                    "id": "8833f01c-8462-405e-b2fd-25f8f71d739a",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5040.60521444334,
+                        12,
+                        5978.160850791335
+                    ],
+                    "scaling": [
+                        1.2505380159944939,
+                        1.2450911411214494,
+                        1.2505380159944939
+                    ],
+                    "rotation": [
+                        0,
+                        3.0370314952234465,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200887,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 68",
+                    "id": "263a315e-3647-42e4-bd71-c45fff66176c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4639.189815879422,
+                        12,
+                        5116.764514551854
+                    ],
+                    "scaling": [
+                        1.3037832526507709,
+                        1.4132626462968236,
+                        1.3037832526507709
+                    ],
+                    "rotation": [
+                        0,
+                        5.089235939737222,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200888,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 69",
+                    "id": "c03a070a-5b2b-45d1-a2cc-50f618664246",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4382.702689884558,
+                        12,
+                        6375.891110238568
+                    ],
+                    "scaling": [
+                        1.0421932061864962,
+                        1.135129062757739,
+                        1.0421932061864962
+                    ],
+                    "rotation": [
+                        0,
+                        1.810510894563314,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200889,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 70",
+                    "id": "67965fa2-e910-4823-b854-81e1f2d45bfc",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5201.943145083237,
+                        12,
+                        5191.560586035047
+                    ],
+                    "scaling": [
+                        1.383301642808738,
+                        1.5780306511833848,
+                        1.383301642808738
+                    ],
+                    "rotation": [
+                        0,
+                        6.100316948407562,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200890,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 71",
+                    "id": "67c8b60c-e3a6-4173-8b21-e1f84519229b",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4882.017092249364,
+                        12,
+                        5368.730564936404
+                    ],
+                    "scaling": [
+                        1.3211474258551128,
+                        1.366775426965037,
+                        1.3211474258551128
+                    ],
+                    "rotation": [
+                        0,
+                        2.249615373483279,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200891,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 72",
+                    "id": "9af5a498-faf8-4fff-a8da-6f04736837d7",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4905.1313330676085,
+                        12,
+                        5607.6851327008035
+                    ],
+                    "scaling": [
+                        1.1673475848358812,
+                        1.0274873998792713,
+                        1.1673475848358812
+                    ],
+                    "rotation": [
+                        0,
+                        2.08247547896939,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200892,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 73",
+                    "id": "f6f68666-48de-4864-a7ab-335d809596eb",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4975.455392154611,
+                        12,
+                        6031.224057446804
+                    ],
+                    "scaling": [
+                        1.1246642355921976,
+                        1.1477213293890307,
+                        1.1246642355921976
+                    ],
+                    "rotation": [
+                        0,
+                        0.32613545489977874,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200893,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 74",
+                    "id": "ff3e7eec-a601-4d02-9d7d-dfa635c16f5f",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4530.7428023222565,
+                        12,
+                        4825.721369830761
+                    ],
+                    "scaling": [
+                        1.0926572686958393,
+                        1.003027239901157,
+                        1.0926572686958393
+                    ],
+                    "rotation": [
+                        0,
+                        5.900776689507643,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200894,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 75",
+                    "id": "f1003ea6-341e-4166-a2f6-cda21472c4b8",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4620.118688219282,
+                        12,
+                        6155.207098524648
+                    ],
+                    "scaling": [
+                        0.9443192429581281,
+                        0.9847236209819349,
+                        0.9443192429581281
+                    ],
+                    "rotation": [
+                        0,
+                        3.5056332653748683,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200895,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 76",
+                    "id": "47c32e55-92a1-42cb-b93a-bcebaea61663",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4781.566523477233,
+                        12,
+                        5581.43991814062
+                    ],
+                    "scaling": [
+                        1.0392339750375756,
+                        1.0447226066544026,
+                        1.0392339750375756
+                    ],
+                    "rotation": [
+                        0,
+                        2.4050837710841817,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200896,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 77",
+                    "id": "55ae1e68-3dbc-420d-84bc-5e165895f077",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2940.6427769552183,
+                        12,
+                        4883.15228635592
+                    ],
+                    "scaling": [
+                        1.0998874299227668,
+                        1.1038204949894428,
+                        1.0998874299227668
+                    ],
+                    "rotation": [
+                        0,
+                        5.231989665726524,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200897,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 78",
+                    "id": "2a769765-6f5c-4d37-ad69-4a5dd6c01d0e",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5405.53639997986,
+                        12,
+                        5369.725538496731
+                    ],
+                    "scaling": [
+                        0.96938661242341,
+                        0.9484879547038091,
+                        0.96938661242341
+                    ],
+                    "rotation": [
+                        0,
+                        4.480434932630979,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200898,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 79",
+                    "id": "3bef06f4-45f3-4971-a19b-6280456ace12",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4497.009390768134,
+                        12,
+                        5753.169359976039
+                    ],
+                    "scaling": [
+                        1.296072314072434,
+                        1.3683262454941418,
+                        1.296072314072434
+                    ],
+                    "rotation": [
+                        0,
+                        4.461413755765186,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200899,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 80",
+                    "id": "33cde5e8-3a4a-4f93-bad2-c143384ccb9c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5141.681384496243,
+                        12,
+                        4880.970771653098
+                    ],
+                    "scaling": [
+                        1.3560364123694768,
+                        1.4146087809247843,
+                        1.3560364123694768
+                    ],
+                    "rotation": [
+                        0,
+                        2.2668343991214015,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200900,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 81",
+                    "id": "2c3e400e-f6d4-4b24-ad74-4f2bc7424740",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4766.914541515016,
+                        12,
+                        5997.3007571219005
+                    ],
+                    "scaling": [
+                        1.197080892975014,
+                        1.1416406152899903,
+                        1.197080892975014
+                    ],
+                    "rotation": [
+                        0,
+                        5.638742978195488,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200901,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "OakTree 82",
+                    "id": "29a386ba-c6ad-44b3-b2fc-bc81ea93cb8b",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4514.185819753532,
+                        12,
+                        6638.92740238408
+                    ],
+                    "scaling": [
+                        0.9850879203458727,
+                        0.9322763907699858,
+                        0.9850879203458727
+                    ],
+                    "rotation": [
+                        0,
+                        0.2145882117031327,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200902,
+                    "billboardMode": 0
+                }
+            ],
+            "animations": [],
+            "ranges": [],
+            "layerMask": 268435455,
+            "alphaIndex": 1.7976931348623157e+308,
+            "hasVertexAlpha": false,
+            "overlayAlpha": 1,
+            "overlayColor": [
+                0,
+                0,
+                0
+            ],
+            "applyFog": true,
+            "delayLoadingFile": "assets/example.scene/geometries/77eae26d-8723-4df5-8570-5b463e513284.babylonbinarymeshdata",
+            "boundingBoxMaximum": [
+                31,
+                75,
+                25
+            ],
+            "boundingBoxMinimum": [
+                -25,
+                0,
+                -25
+            ],
+            "_binaryInfo": {
+                "positionsAttrDesc": {
+                    "count": 1008,
+                    "stride": 3,
+                    "offset": 0,
+                    "dataType": 1
+                },
+                "normalsAttrDesc": {
+                    "count": 1008,
+                    "stride": 3,
+                    "offset": 4032,
+                    "dataType": 1
+                },
+                "uvsAttrDesc": {
+                    "count": 672,
+                    "stride": 2,
+                    "offset": 8064,
+                    "dataType": 1
+                },
+                "colorsAttrDesc": {
+                    "count": 1344,
+                    "stride": 4,
+                    "offset": 10752,
+                    "dataType": 1
+                },
+                "indicesAttrDesc": {
+                    "count": 1608,
+                    "stride": 1,
+                    "offset": 16128,
+                    "dataType": 0
+                },
+                "subMeshesAttrDesc": {
+                    "count": 1,
+                    "stride": 5,
+                    "offset": 22560,
+                    "dataType": 0
+                }
+            },
+            "positions": null,
+            "normals": null,
+            "uvs": null,
+            "hasUVs": true,
+            "colors": null,
+            "indices": null
+        }
+    ],
+    "transformNodes": [],
+    "cameras": [],
+    "lights": [],
+    "materials": [
+        {
+            "tags": null,
+            "ambient": [
+                0,
+                0,
+                0
+            ],
+            "diffuse": [
+                1,
+                1,
+                1
+            ],
+            "specular": [
+                0.04,
+                0.04,
+                0.04
+            ],
+            "emissive": [
+                0.3,
+                0.32,
+                0.37
+            ],
+            "specularPower": 64,
+            "useAlphaFromDiffuseTexture": false,
+            "useEmissiveAsIllumination": false,
+            "linkEmissiveWithDiffuse": false,
+            "useSpecularOverAlpha": false,
+            "useReflectionOverAlpha": false,
+            "disableLighting": false,
+            "useObjectSpaceNormalMap": false,
+            "useParallax": false,
+            "useParallaxOcclusion": false,
+            "parallaxScaleBias": 0.05,
+            "roughness": 0,
+            "indexOfRefraction": 0.98,
+            "invertRefractionY": true,
+            "alphaCutOff": 0.4,
+            "useLightmapAsShadowmap": false,
+            "useReflectionFresnelFromSpecular": false,
+            "useGlossinessFromSpecularMapAlpha": false,
+            "maxSimultaneousLights": 8,
+            "invertNormalMapX": false,
+            "invertNormalMapY": false,
+            "twoSidedLighting": false,
+            "applyDecalMapAfterDetailMap": false,
+            "_imageProcessingConfiguration": {
+                "tags": null,
+                "colorCurves": {
+                    "tags": null,
+                    "_globalHue": 30,
+                    "_globalDensity": 0,
+                    "_globalSaturation": 0,
+                    "_globalExposure": 0,
+                    "_highlightsHue": 30,
+                    "_highlightsDensity": 0,
+                    "_highlightsSaturation": 0,
+                    "_highlightsExposure": 0,
+                    "_midtonesHue": 30,
+                    "_midtonesDensity": 0,
+                    "_midtonesSaturation": 0,
+                    "_midtonesExposure": 0
+                },
+                "_colorCurvesEnabled": false,
+                "_colorGradingEnabled": false,
+                "_colorGradingWithGreenDepth": true,
+                "_colorGradingBGR": true,
+                "_exposure": 1,
+                "_toneMappingEnabled": false,
+                "_toneMappingType": 0,
+                "_contrast": 1,
+                "_whiteBalanceEnabled": false,
+                "_temperature": 6500,
+                "_tint": 0,
+                "vignetteStretch": 0,
+                "vignetteCenterX": 0,
+                "vignetteCenterY": 0,
+                "vignetteWeight": 1.5,
+                "vignetteColor": [
+                    0,
+                    0,
+                    0,
+                    0
+                ],
+                "vignetteCameraFov": 0.5,
+                "_vignetteBlendMode": 0,
+                "_vignetteEnabled": false,
+                "_ditheringEnabled": false,
+                "_ditheringIntensity": 0.00392156862745098,
+                "_skipFinalColorClamp": false,
+                "_applyByPostProcess": false,
+                "_isEnabled": true,
+                "outputTextureWidth": 0,
+                "outputTextureHeight": 0
+            },
+            "pointsCloud": false,
+            "fillMode": 0,
+            "id": "a68100f3-56fb-4af8-9fa4-81a076db9d25",
+            "name": "SC_Props",
+            "checkReadyOnEveryCall": false,
+            "checkReadyOnlyOnce": false,
+            "state": "",
+            "alpha": 1,
+            "backFaceCulling": true,
+            "textureRepetitionMode": 0,
+            "textureRepetitionHexTilingParams": [
+                1,
+                0.6,
+                7,
+                0.5
+            ],
+            "cullBackFaces": true,
+            "_alphaMode": [
+                2
+            ],
+            "_needDepthPrePass": false,
+            "disableDepthWrite": false,
+            "disableColorWrite": false,
+            "forceDepthWrite": false,
+            "depthFunction": 0,
+            "separateCullingPass": false,
+            "fogEnabled": true,
+            "pointSize": 1,
+            "zOffset": 0,
+            "zOffsetUnits": 0,
+            "_isVertexOutputInvariant": false,
+            "stencil": {
+                "tags": null,
+                "func": 519,
+                "backFunc": 519,
+                "funcRef": 1,
+                "funcMask": 255,
+                "opStencilFail": 7680,
+                "opDepthFail": 7680,
+                "opStencilDepthPass": 7681,
+                "backOpStencilFail": 7680,
+                "backOpDepthFail": 7680,
+                "backOpStencilDepthPass": 7681,
+                "mask": 255,
+                "enabled": false
+            },
+            "uniqueId": 1798477200281,
+            "plugins": {
+                "DetailMapConfiguration": {
+                    "tags": null,
+                    "normalBlendMethod": 0,
+                    "isEnabled": false,
+                    "diffuseBlendLevel": 1,
+                    "roughnessBlendLevel": 1,
+                    "bumpLevel": 1,
+                    "name": "DetailMap",
+                    "priority": 140,
+                    "resolveIncludes": false,
+                    "registerForExtraEvents": false
+                }
+            }
+        }
+    ],
+    "geometries": {
+        "boxes": [],
+        "spheres": [],
+        "cylinders": [],
+        "toruses": [],
+        "grounds": [],
+        "planes": [],
+        "torusKnots": [],
+        "vertexData": []
+    },
+    "metadata": {
+        "parentId": 1798477200268
+    },
+    "basePoseMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+    ]
+}

@@ -1,0 +1,1025 @@
+{
+    "meshes": [
+        {
+            "name": "Stronghold - eastern stronghold",
+            "id": "1f8bd103-7fda-43d5-b79c-67f301dfab46",
+            "uniqueId": 1798477200454,
+            "type": "Mesh",
+            "position": [
+                3010,
+                14,
+                3790
+            ],
+            "rotation": [
+                0,
+                2.1036099199992457,
+                0
+            ],
+            "scaling": [
+                1,
+                1,
+                1
+            ],
+            "localMatrix": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1
+            ],
+            "isEnabled": true,
+            "isVisible": true,
+            "infiniteDistance": false,
+            "pickable": false,
+            "receiveShadows": true,
+            "billboardMode": 0,
+            "visibility": 1,
+            "alwaysSelectAsActiveMesh": false,
+            "checkCollisions": false,
+            "ellipsoid": [
+                0.5,
+                1,
+                0.5
+            ],
+            "ellipsoidOffset": [
+                0,
+                0,
+                0
+            ],
+            "doNotSyncBoundingInfo": false,
+            "isBlocker": false,
+            "sideOrientation": 1,
+            "isUnIndexed": false,
+            "geometryUniqueId": 495,
+            "geometryId": "0269f5b0-fab3-4df2-8e66-3d376b04f8ea",
+            "subMeshes": null,
+            "materialUniqueId": 1798477200281,
+            "materialId": "a68100f3-56fb-4af8-9fa4-81a076db9d25",
+            "metadata": {
+                "parentId": 1798477200267
+            },
+            "instances": [
+                {
+                    "name": "Stronghold - PONKY ISLAND FORT",
+                    "id": "d7d2c8d8-dcec-4145-bdd1-2439109e9e28",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        6180,
+                        14,
+                        -1910
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        2.375250646526619,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200503,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - Bravos",
+                    "id": "fe77e573-479e-461c-9f3c-4b3625db5392",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -970,
+                        14,
+                        5090
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.7613596609762125,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200504,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - Mycenae",
+                    "id": "fa49c062-513e-4654-b7a2-eed7eb549dd8",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -7160,
+                        14,
+                        4960
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        2.0444464933832163,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200505,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - Far Gonk Fortress",
+                    "id": "dccc4759-d06a-45ab-b14f-d0bce244b7ae",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -8720,
+                        14,
+                        -3490
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        4.554954633738918,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200506,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - Pro Slop Stonghold",
+                    "id": "cb5e65f4-1f28-4024-99d3-cf43990433ea",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -2710,
+                        14,
+                        -4900
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.3388163685438514,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200508,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - SHAVI02",
+                    "id": "c594a6da-091c-4c2f-a0e7-26824b29f47d",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -2590,
+                        14,
+                        -3260
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        0.35872769562117474,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200509,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - Tiryns",
+                    "id": "73adb3bd-8464-47c7-b885-a5a68f878960",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6340,
+                        14,
+                        5010
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.5616707198601563,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200510,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - South Gonk Port Fortress",
+                    "id": "3688182b-5c9b-4878-a0e1-a0166b1844b4",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        6470,
+                        14,
+                        4520
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.0933671897212422,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200511,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - You shall not pass either",
+                    "id": "e826279f-ef87-40ec-924b-35f3b949bf0c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        1940,
+                        14,
+                        1910
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        4.1885194518092685,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200512,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - Stronghold",
+                    "id": "32799f94-543c-4bcb-8cbf-33125f922e73",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -7120,
+                        14,
+                        4630
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.921430225477077,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200513,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - STRONGHOLD OF PONK",
+                    "id": "00614ff7-3d90-45a6-9abf-bff54ad54449",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        3480,
+                        14,
+                        -5040
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        2.1057191757677685,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200514,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - Euryalus Castle",
+                    "id": "28b7ea5e-aced-456b-8af0-3a029f2ab837",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6780,
+                        14,
+                        5210
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.9225370934582773,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200515,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - You shall not pass",
+                    "id": "a8f2f778-9c3a-436b-8cf8-32f56dd6c83c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        1270,
+                        14,
+                        4130
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        2.9006868250457423,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200516,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - Border Keep",
+                    "id": "76570a1e-8d97-4684-b7eb-9a31f25304db",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6290,
+                        14,
+                        -5130
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        0.6086701373806459,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200517,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - Border Keep",
+                    "id": "be37259b-dfe2-45cb-9441-ab8fbd40fda7",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6290,
+                        14,
+                        -5130
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        0.8933188681496657,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200518,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - Gonky Island Fortress",
+                    "id": "67cb0048-1d38-4ca3-8269-4f0717fcf095",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        7480,
+                        14,
+                        2800
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.4805181394002243,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200519,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - Downtown Gonk",
+                    "id": "4f6c6869-e73a-487c-89c7-a149f5d1df30",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5190,
+                        14,
+                        -4950
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        0.6131590576214251,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200520,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - SLOPPYGONKY STRONGHOLD",
+                    "id": "973cc512-1775-4efa-9c38-99a1cf32b7d7",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -1590,
+                        14,
+                        -4010
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        0.9403776687709423,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200521,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - KONK-PONK STRONGHOLD",
+                    "id": "52d20570-ee11-49f5-9a8a-c9e4450192d5",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        1050,
+                        14,
+                        440
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        2.7164314765679545,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200522,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - SHAVI01",
+                    "id": "43cfa579-185f-4b3c-b4f6-b009a9552ee3",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -2480,
+                        14,
+                        -3930
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.4393847107409947,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200523,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - GonkPonkKonk Fortress",
+                    "id": "a32c3263-970b-4ae0-a706-054896e14e4c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        5070,
+                        14,
+                        2370
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.4754007824917188,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200524,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - Far Gonk Eastern Fortress",
+                    "id": "7f71ff59-c82b-4143-a832-3186cdf0c25f",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -2230,
+                        14,
+                        -6290
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        0.4795406786516769,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200526,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Stronghold - Freiburg",
+                    "id": "f970cb36-6a2e-4e46-9fd1-86beb8ad0323",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5950,
+                        14,
+                        5290
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        4.596622294503641,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200527,
+                    "billboardMode": 0
+                }
+            ],
+            "animations": [],
+            "ranges": [],
+            "layerMask": 268435455,
+            "alphaIndex": 1.7976931348623157e+308,
+            "hasVertexAlpha": false,
+            "overlayAlpha": 1,
+            "overlayColor": [
+                0,
+                0,
+                0
+            ],
+            "applyFog": true,
+            "delayLoadingFile": "assets/example.scene/geometries/0269f5b0-fab3-4df2-8e66-3d376b04f8ea.babylonbinarymeshdata",
+            "boundingBoxMaximum": [
+                80,
+                125,
+                80
+            ],
+            "boundingBoxMinimum": [
+                -80,
+                -0.5,
+                -80
+            ],
+            "_binaryInfo": {
+                "positionsAttrDesc": {
+                    "count": 2322,
+                    "stride": 3,
+                    "offset": 0,
+                    "dataType": 1
+                },
+                "normalsAttrDesc": {
+                    "count": 2322,
+                    "stride": 3,
+                    "offset": 9288,
+                    "dataType": 1
+                },
+                "uvsAttrDesc": {
+                    "count": 1548,
+                    "stride": 2,
+                    "offset": 18576,
+                    "dataType": 1
+                },
+                "colorsAttrDesc": {
+                    "count": 3096,
+                    "stride": 4,
+                    "offset": 24768,
+                    "dataType": 1
+                },
+                "indicesAttrDesc": {
+                    "count": 1692,
+                    "stride": 1,
+                    "offset": 37152,
+                    "dataType": 0
+                },
+                "subMeshesAttrDesc": {
+                    "count": 1,
+                    "stride": 5,
+                    "offset": 43920,
+                    "dataType": 0
+                }
+            },
+            "positions": null,
+            "normals": null,
+            "uvs": null,
+            "hasUVs": true,
+            "colors": null,
+            "indices": null
+        }
+    ],
+    "transformNodes": [],
+    "cameras": [],
+    "lights": [],
+    "materials": [
+        {
+            "tags": null,
+            "ambient": [
+                0,
+                0,
+                0
+            ],
+            "diffuse": [
+                1,
+                1,
+                1
+            ],
+            "specular": [
+                0.04,
+                0.04,
+                0.04
+            ],
+            "emissive": [
+                0.3,
+                0.32,
+                0.37
+            ],
+            "specularPower": 64,
+            "useAlphaFromDiffuseTexture": false,
+            "useEmissiveAsIllumination": false,
+            "linkEmissiveWithDiffuse": false,
+            "useSpecularOverAlpha": false,
+            "useReflectionOverAlpha": false,
+            "disableLighting": false,
+            "useObjectSpaceNormalMap": false,
+            "useParallax": false,
+            "useParallaxOcclusion": false,
+            "parallaxScaleBias": 0.05,
+            "roughness": 0,
+            "indexOfRefraction": 0.98,
+            "invertRefractionY": true,
+            "alphaCutOff": 0.4,
+            "useLightmapAsShadowmap": false,
+            "useReflectionFresnelFromSpecular": false,
+            "useGlossinessFromSpecularMapAlpha": false,
+            "maxSimultaneousLights": 8,
+            "invertNormalMapX": false,
+            "invertNormalMapY": false,
+            "twoSidedLighting": false,
+            "applyDecalMapAfterDetailMap": false,
+            "_imageProcessingConfiguration": {
+                "tags": null,
+                "colorCurves": {
+                    "tags": null,
+                    "_globalHue": 30,
+                    "_globalDensity": 0,
+                    "_globalSaturation": 0,
+                    "_globalExposure": 0,
+                    "_highlightsHue": 30,
+                    "_highlightsDensity": 0,
+                    "_highlightsSaturation": 0,
+                    "_highlightsExposure": 0,
+                    "_midtonesHue": 30,
+                    "_midtonesDensity": 0,
+                    "_midtonesSaturation": 0,
+                    "_midtonesExposure": 0
+                },
+                "_colorCurvesEnabled": false,
+                "_colorGradingEnabled": false,
+                "_colorGradingWithGreenDepth": true,
+                "_colorGradingBGR": true,
+                "_exposure": 1,
+                "_toneMappingEnabled": false,
+                "_toneMappingType": 0,
+                "_contrast": 1,
+                "_whiteBalanceEnabled": false,
+                "_temperature": 6500,
+                "_tint": 0,
+                "vignetteStretch": 0,
+                "vignetteCenterX": 0,
+                "vignetteCenterY": 0,
+                "vignetteWeight": 1.5,
+                "vignetteColor": [
+                    0,
+                    0,
+                    0,
+                    0
+                ],
+                "vignetteCameraFov": 0.5,
+                "_vignetteBlendMode": 0,
+                "_vignetteEnabled": false,
+                "_ditheringEnabled": false,
+                "_ditheringIntensity": 0.00392156862745098,
+                "_skipFinalColorClamp": false,
+                "_applyByPostProcess": false,
+                "_isEnabled": true,
+                "outputTextureWidth": 0,
+                "outputTextureHeight": 0
+            },
+            "pointsCloud": false,
+            "fillMode": 0,
+            "id": "a68100f3-56fb-4af8-9fa4-81a076db9d25",
+            "name": "SC_Props",
+            "checkReadyOnEveryCall": false,
+            "checkReadyOnlyOnce": false,
+            "state": "",
+            "alpha": 1,
+            "backFaceCulling": true,
+            "textureRepetitionMode": 0,
+            "textureRepetitionHexTilingParams": [
+                1,
+                0.6,
+                7,
+                0.5
+            ],
+            "cullBackFaces": true,
+            "_alphaMode": [
+                2
+            ],
+            "_needDepthPrePass": false,
+            "disableDepthWrite": false,
+            "disableColorWrite": false,
+            "forceDepthWrite": false,
+            "depthFunction": 0,
+            "separateCullingPass": false,
+            "fogEnabled": true,
+            "pointSize": 1,
+            "zOffset": 0,
+            "zOffsetUnits": 0,
+            "_isVertexOutputInvariant": false,
+            "stencil": {
+                "tags": null,
+                "func": 519,
+                "backFunc": 519,
+                "funcRef": 1,
+                "funcMask": 255,
+                "opStencilFail": 7680,
+                "opDepthFail": 7680,
+                "opStencilDepthPass": 7681,
+                "backOpStencilFail": 7680,
+                "backOpDepthFail": 7680,
+                "backOpStencilDepthPass": 7681,
+                "mask": 255,
+                "enabled": false
+            },
+            "uniqueId": 1798477200281,
+            "plugins": {
+                "DetailMapConfiguration": {
+                    "tags": null,
+                    "normalBlendMethod": 0,
+                    "isEnabled": false,
+                    "diffuseBlendLevel": 1,
+                    "roughnessBlendLevel": 1,
+                    "bumpLevel": 1,
+                    "name": "DetailMap",
+                    "priority": 140,
+                    "resolveIncludes": false,
+                    "registerForExtraEvents": false
+                }
+            }
+        }
+    ],
+    "geometries": {
+        "boxes": [],
+        "spheres": [],
+        "cylinders": [],
+        "toruses": [],
+        "grounds": [],
+        "planes": [],
+        "torusKnots": [],
+        "vertexData": []
+    },
+    "metadata": {
+        "parentId": 1798477200267
+    },
+    "basePoseMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+    ]
+}

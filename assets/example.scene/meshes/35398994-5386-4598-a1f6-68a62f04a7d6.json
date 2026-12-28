@@ -1,0 +1,785 @@
+{
+    "meshes": [
+        {
+            "name": "Reeds",
+            "id": "35398994-5386-4598-a1f6-68a62f04a7d6",
+            "uniqueId": 1798477200549,
+            "type": "Mesh",
+            "position": [
+                -3814.1914846395102,
+                12,
+                5723.717663750852
+            ],
+            "rotation": [
+                0,
+                3.7259725328180915,
+                0
+            ],
+            "scaling": [
+                1.2710809832304162,
+                1.2022010466731488,
+                1.2710809832304162
+            ],
+            "localMatrix": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1
+            ],
+            "isEnabled": true,
+            "isVisible": true,
+            "infiniteDistance": false,
+            "pickable": false,
+            "receiveShadows": false,
+            "billboardMode": 0,
+            "visibility": 1,
+            "alwaysSelectAsActiveMesh": false,
+            "checkCollisions": false,
+            "ellipsoid": [
+                0.5,
+                1,
+                0.5
+            ],
+            "ellipsoidOffset": [
+                0,
+                0,
+                0
+            ],
+            "doNotSyncBoundingInfo": false,
+            "isBlocker": false,
+            "sideOrientation": 1,
+            "isUnIndexed": false,
+            "geometryUniqueId": 667,
+            "geometryId": "5f7b13df-d819-4e57-b6bc-f429c8c6a762",
+            "subMeshes": null,
+            "materialUniqueId": 1798477200281,
+            "materialId": "a68100f3-56fb-4af8-9fa4-81a076db9d25",
+            "metadata": {
+                "parentId": 1798477200268
+            },
+            "instances": [
+                {
+                    "name": "Reeds 1",
+                    "id": "8b7beeb6-0fa4-43f7-80a5-966585c09d67",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3586.0215334436025,
+                        12,
+                        4936.087413372513
+                    ],
+                    "scaling": [
+                        1.1670994100473353,
+                        1.0021580806398593,
+                        1.1670994100473353
+                    ],
+                    "rotation": [
+                        0,
+                        5.995169737743797,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201257,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Reeds 2",
+                    "id": "c9bfd81f-70d9-4e03-aaa5-6fa4027ec558",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3565.1192899910357,
+                        12,
+                        5770.093120662539
+                    ],
+                    "scaling": [
+                        1.1328880113702677,
+                        1.176042337995698,
+                        1.1328880113702677
+                    ],
+                    "rotation": [
+                        0,
+                        3.508799043506566,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201258,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Reeds 3",
+                    "id": "350e4f0f-6cd7-48b5-9ded-47ed260f0111",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3854.0035950364563,
+                        12,
+                        5031.578222281103
+                    ],
+                    "scaling": [
+                        1.198664839891095,
+                        1.2452498566122583,
+                        1.198664839891095
+                    ],
+                    "rotation": [
+                        0,
+                        5.000151560813782,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201259,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Reeds 4",
+                    "id": "ae6b2c9c-d10e-4fc1-9679-fab355d3ba43",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3763.3131828966148,
+                        12,
+                        5945.335056597989
+                    ],
+                    "scaling": [
+                        1.2964221376909046,
+                        1.3576415478758292,
+                        1.2964221376909046
+                    ],
+                    "rotation": [
+                        0,
+                        0.14858577472597154,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201260,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Reeds 5",
+                    "id": "c9c399c1-9d2a-445a-8431-1d55c1b96e3e",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3718.740059844563,
+                        12,
+                        4765.814192432824
+                    ],
+                    "scaling": [
+                        1.0818535490808328,
+                        1.155951471281983,
+                        1.0818535490808328
+                    ],
+                    "rotation": [
+                        0,
+                        3.957744642570412,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201261,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Reeds 6",
+                    "id": "8f206b12-a266-4ce1-84fe-87cc676003fb",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3796.898724817158,
+                        12,
+                        6523.131998024477
+                    ],
+                    "scaling": [
+                        1.155573928288917,
+                        1.151160768747573,
+                        1.155573928288917
+                    ],
+                    "rotation": [
+                        0,
+                        3.4292936502879328,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201262,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Reeds 7",
+                    "id": "3971b704-672e-4e31-8d14-952c7c9255a4",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4018.923154272569,
+                        12,
+                        5188.546140933664
+                    ],
+                    "scaling": [
+                        0.9305295869850226,
+                        0.8955696282161416,
+                        0.9305295869850226
+                    ],
+                    "rotation": [
+                        0,
+                        4.4336876136014505,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201263,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Reeds 8",
+                    "id": "6e89f48a-2a78-4a85-b106-1b230cf8c905",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3297.013789306867,
+                        12,
+                        6139.243119489049
+                    ],
+                    "scaling": [
+                        1.198776096989762,
+                        1.370583959991189,
+                        1.198776096989762
+                    ],
+                    "rotation": [
+                        0,
+                        4.587652903836911,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201264,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Reeds 9",
+                    "id": "31135b63-3eaa-4eb0-99d4-cd769ec5ddbd",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3229.1248599901446,
+                        12,
+                        6058.478145640566
+                    ],
+                    "scaling": [
+                        1.1365329179151602,
+                        1.069992731430489,
+                        1.1365329179151602
+                    ],
+                    "rotation": [
+                        0,
+                        3.279377942587153,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201265,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Reeds 10",
+                    "id": "f7e79b03-50ba-492b-b2c2-4fd55605102d",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3289.724090425169,
+                        12,
+                        5997.212224182306
+                    ],
+                    "scaling": [
+                        0.925691840250833,
+                        0.8274655128232793,
+                        0.925691840250833
+                    ],
+                    "rotation": [
+                        0,
+                        4.985817181414097,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201266,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Reeds 11",
+                    "id": "174764cb-c7ff-4fc3-a1e1-056231c20184",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3531.563506979292,
+                        12,
+                        6512.138199038868
+                    ],
+                    "scaling": [
+                        1.1591113443761651,
+                        1.217454456879626,
+                        1.1591113443761651
+                    ],
+                    "rotation": [
+                        0,
+                        2.500044811894057,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201267,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Reeds 12",
+                    "id": "1afe207e-deba-4c0b-8712-7bf0629e0d26",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3857.125335502031,
+                        12,
+                        4594.486217365827
+                    ],
+                    "scaling": [
+                        1.065075786674896,
+                        0.9840389691440117,
+                        1.065075786674896
+                    ],
+                    "rotation": [
+                        0,
+                        5.887342692298624,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201268,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Reeds 13",
+                    "id": "8365e387-b7af-41b7-a3a7-ca990d97631e",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4197.119642811417,
+                        12,
+                        5780.163268507535
+                    ],
+                    "scaling": [
+                        0.9615236986714991,
+                        0.91864315124208,
+                        0.9615236986714991
+                    ],
+                    "rotation": [
+                        0,
+                        0.3643633359022661,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201269,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Reeds 14",
+                    "id": "313c072a-5a87-4676-8652-862109cf6a64",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3248.9529685391826,
+                        12,
+                        5877.45776195892
+                    ],
+                    "scaling": [
+                        1.1566912875774742,
+                        1.0925404100831047,
+                        1.1566912875774742
+                    ],
+                    "rotation": [
+                        0,
+                        2.5649117845226126,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201270,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Reeds 15",
+                    "id": "a01a12fd-65a4-4f25-b247-eaf555ec19aa",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3925.6878077591246,
+                        12,
+                        4575.014992391232
+                    ],
+                    "scaling": [
+                        1.2705862510812405,
+                        1.2417800224478794,
+                        1.2705862510812405
+                    ],
+                    "rotation": [
+                        0,
+                        2.269226627134129,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477201271,
+                    "billboardMode": 0
+                }
+            ],
+            "animations": [],
+            "ranges": [],
+            "layerMask": 268435455,
+            "alphaIndex": 1.7976931348623157e+308,
+            "hasVertexAlpha": false,
+            "overlayAlpha": 1,
+            "overlayColor": [
+                0,
+                0,
+                0
+            ],
+            "applyFog": true,
+            "delayLoadingFile": "assets/example.scene/geometries/5f7b13df-d819-4e57-b6bc-f429c8c6a762.babylonbinarymeshdata",
+            "boundingBoxMaximum": [
+                10.5,
+                44.5,
+                7.377641201019287
+            ],
+            "boundingBoxMinimum": [
+                -9.022542953491211,
+                0,
+                -10.377641677856445
+            ],
+            "_binaryInfo": {
+                "positionsAttrDesc": {
+                    "count": 720,
+                    "stride": 3,
+                    "offset": 0,
+                    "dataType": 1
+                },
+                "normalsAttrDesc": {
+                    "count": 720,
+                    "stride": 3,
+                    "offset": 2880,
+                    "dataType": 1
+                },
+                "uvsAttrDesc": {
+                    "count": 480,
+                    "stride": 2,
+                    "offset": 5760,
+                    "dataType": 1
+                },
+                "colorsAttrDesc": {
+                    "count": 960,
+                    "stride": 4,
+                    "offset": 7680,
+                    "dataType": 1
+                },
+                "indicesAttrDesc": {
+                    "count": 540,
+                    "stride": 1,
+                    "offset": 11520,
+                    "dataType": 0
+                },
+                "subMeshesAttrDesc": {
+                    "count": 1,
+                    "stride": 5,
+                    "offset": 13680,
+                    "dataType": 0
+                }
+            },
+            "positions": null,
+            "normals": null,
+            "uvs": null,
+            "hasUVs": true,
+            "colors": null,
+            "indices": null
+        }
+    ],
+    "transformNodes": [],
+    "cameras": [],
+    "lights": [],
+    "materials": [
+        {
+            "tags": null,
+            "ambient": [
+                0,
+                0,
+                0
+            ],
+            "diffuse": [
+                1,
+                1,
+                1
+            ],
+            "specular": [
+                0.04,
+                0.04,
+                0.04
+            ],
+            "emissive": [
+                0.3,
+                0.32,
+                0.37
+            ],
+            "specularPower": 64,
+            "useAlphaFromDiffuseTexture": false,
+            "useEmissiveAsIllumination": false,
+            "linkEmissiveWithDiffuse": false,
+            "useSpecularOverAlpha": false,
+            "useReflectionOverAlpha": false,
+            "disableLighting": false,
+            "useObjectSpaceNormalMap": false,
+            "useParallax": false,
+            "useParallaxOcclusion": false,
+            "parallaxScaleBias": 0.05,
+            "roughness": 0,
+            "indexOfRefraction": 0.98,
+            "invertRefractionY": true,
+            "alphaCutOff": 0.4,
+            "useLightmapAsShadowmap": false,
+            "useReflectionFresnelFromSpecular": false,
+            "useGlossinessFromSpecularMapAlpha": false,
+            "maxSimultaneousLights": 8,
+            "invertNormalMapX": false,
+            "invertNormalMapY": false,
+            "twoSidedLighting": false,
+            "applyDecalMapAfterDetailMap": false,
+            "_imageProcessingConfiguration": {
+                "tags": null,
+                "colorCurves": {
+                    "tags": null,
+                    "_globalHue": 30,
+                    "_globalDensity": 0,
+                    "_globalSaturation": 0,
+                    "_globalExposure": 0,
+                    "_highlightsHue": 30,
+                    "_highlightsDensity": 0,
+                    "_highlightsSaturation": 0,
+                    "_highlightsExposure": 0,
+                    "_midtonesHue": 30,
+                    "_midtonesDensity": 0,
+                    "_midtonesSaturation": 0,
+                    "_midtonesExposure": 0
+                },
+                "_colorCurvesEnabled": false,
+                "_colorGradingEnabled": false,
+                "_colorGradingWithGreenDepth": true,
+                "_colorGradingBGR": true,
+                "_exposure": 1,
+                "_toneMappingEnabled": false,
+                "_toneMappingType": 0,
+                "_contrast": 1,
+                "_whiteBalanceEnabled": false,
+                "_temperature": 6500,
+                "_tint": 0,
+                "vignetteStretch": 0,
+                "vignetteCenterX": 0,
+                "vignetteCenterY": 0,
+                "vignetteWeight": 1.5,
+                "vignetteColor": [
+                    0,
+                    0,
+                    0,
+                    0
+                ],
+                "vignetteCameraFov": 0.5,
+                "_vignetteBlendMode": 0,
+                "_vignetteEnabled": false,
+                "_ditheringEnabled": false,
+                "_ditheringIntensity": 0.00392156862745098,
+                "_skipFinalColorClamp": false,
+                "_applyByPostProcess": false,
+                "_isEnabled": true,
+                "outputTextureWidth": 0,
+                "outputTextureHeight": 0
+            },
+            "pointsCloud": false,
+            "fillMode": 0,
+            "id": "a68100f3-56fb-4af8-9fa4-81a076db9d25",
+            "name": "SC_Props",
+            "checkReadyOnEveryCall": false,
+            "checkReadyOnlyOnce": false,
+            "state": "",
+            "alpha": 1,
+            "backFaceCulling": true,
+            "textureRepetitionMode": 0,
+            "textureRepetitionHexTilingParams": [
+                1,
+                0.6,
+                7,
+                0.5
+            ],
+            "cullBackFaces": true,
+            "_alphaMode": [
+                2
+            ],
+            "_needDepthPrePass": false,
+            "disableDepthWrite": false,
+            "disableColorWrite": false,
+            "forceDepthWrite": false,
+            "depthFunction": 0,
+            "separateCullingPass": false,
+            "fogEnabled": true,
+            "pointSize": 1,
+            "zOffset": 0,
+            "zOffsetUnits": 0,
+            "_isVertexOutputInvariant": false,
+            "stencil": {
+                "tags": null,
+                "func": 519,
+                "backFunc": 519,
+                "funcRef": 1,
+                "funcMask": 255,
+                "opStencilFail": 7680,
+                "opDepthFail": 7680,
+                "opStencilDepthPass": 7681,
+                "backOpStencilFail": 7680,
+                "backOpDepthFail": 7680,
+                "backOpStencilDepthPass": 7681,
+                "mask": 255,
+                "enabled": false
+            },
+            "uniqueId": 1798477200281,
+            "plugins": {
+                "DetailMapConfiguration": {
+                    "tags": null,
+                    "normalBlendMethod": 0,
+                    "isEnabled": false,
+                    "diffuseBlendLevel": 1,
+                    "roughnessBlendLevel": 1,
+                    "bumpLevel": 1,
+                    "name": "DetailMap",
+                    "priority": 140,
+                    "resolveIncludes": false,
+                    "registerForExtraEvents": false
+                }
+            }
+        }
+    ],
+    "geometries": {
+        "boxes": [],
+        "spheres": [],
+        "cylinders": [],
+        "toruses": [],
+        "grounds": [],
+        "planes": [],
+        "torusKnots": [],
+        "vertexData": []
+    },
+    "metadata": {
+        "parentId": 1798477200268
+    },
+    "basePoseMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+    ]
+}

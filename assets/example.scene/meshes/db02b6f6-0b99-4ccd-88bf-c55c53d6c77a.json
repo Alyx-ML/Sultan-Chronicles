@@ -1,0 +1,905 @@
+{
+    "meshes": [
+        {
+            "name": "Port - Gonk Island Ferry Terminal",
+            "id": "db02b6f6-0b99-4ccd-88bf-c55c53d6c77a",
+            "uniqueId": 1798477200455,
+            "type": "Mesh",
+            "position": [
+                7680,
+                14,
+                3100
+            ],
+            "rotation": [
+                0,
+                2.130919888301762,
+                0
+            ],
+            "scaling": [
+                1,
+                1,
+                1
+            ],
+            "localMatrix": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1
+            ],
+            "isEnabled": true,
+            "isVisible": true,
+            "infiniteDistance": false,
+            "pickable": false,
+            "receiveShadows": true,
+            "billboardMode": 0,
+            "visibility": 1,
+            "alwaysSelectAsActiveMesh": false,
+            "checkCollisions": false,
+            "ellipsoid": [
+                0.5,
+                1,
+                0.5
+            ],
+            "ellipsoidOffset": [
+                0,
+                0,
+                0
+            ],
+            "doNotSyncBoundingInfo": false,
+            "isBlocker": false,
+            "sideOrientation": 1,
+            "isUnIndexed": false,
+            "geometryUniqueId": 515,
+            "geometryId": "8aa7abe4-1cc2-4b98-b283-f7f78cb75d25",
+            "subMeshes": null,
+            "materialUniqueId": 1798477200281,
+            "materialId": "a68100f3-56fb-4af8-9fa4-81a076db9d25",
+            "metadata": {
+                "parentId": 1798477200267
+            },
+            "instances": [
+                {
+                    "name": "Port - Cultural hub of the world port",
+                    "id": "390a670d-5e6d-4c3c-861f-dd5644208458",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        20,
+                        14,
+                        4230
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.134070189845481,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200502,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - Far Gonk Port",
+                    "id": "330f73e4-f39f-42f6-9edf-c79a60c14d55",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -8670,
+                        14,
+                        -3180
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        0.792746573903092,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200507,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - Gonk on Ponk",
+                    "id": "84826850-ea6f-4385-b4c0-ddcb1cbd17a0",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        5020,
+                        14,
+                        2490
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.611729207671841,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200525,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - Port Gomhorn",
+                    "id": "2dbe5404-0d28-4617-89e2-accf076e29c7",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        3530,
+                        14,
+                        4830
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.6675519496705347,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200528,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - Port",
+                    "id": "0b15cb00-d40d-409b-b8fc-5db763c35f1e",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2100,
+                        14,
+                        -1310
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        2.497754680934129,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200529,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - port outpost",
+                    "id": "7c34bb43-7d54-432c-b7ef-6e59c70b583e",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -1540,
+                        14,
+                        -400
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.80188519309278,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200530,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - South Gonk Port",
+                    "id": "c46f1c46-18b0-47a0-a555-ee8c10bc20e4",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        6670,
+                        14,
+                        4200
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.614445011927778,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200531,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - PONKY ISLAND PORT",
+                    "id": "7a4e0b15-4e4c-4f1f-94f1-65a0fe3e8f6d",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        5390,
+                        14,
+                        -1720
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.1003722471361204,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200532,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - KONKPONK PORT",
+                    "id": "b1e7c259-fa0e-46e6-ac53-6f88e7e6c79a",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        980,
+                        14,
+                        -750
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        2.54199858725102,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200533,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - ponk port",
+                    "id": "ced96a5b-0feb-4ea7-8e3e-3dfe3653d1dc",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2810,
+                        14,
+                        -3090
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.993352413885022,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200534,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - Port Ronk",
+                    "id": "f7812423-9212-4c13-9946-dfa911927c34",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6550,
+                        14,
+                        4390
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.571754180406266,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200535,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - PONKYSLOP PORT",
+                    "id": "315aabcb-40cd-4766-b380-a9b027ae5969",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -1570,
+                        14,
+                        -2950
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        6.161877190747417,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200536,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - Portland",
+                    "id": "12d3f84c-9795-462d-a7da-a67eedfa72f4",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        490,
+                        14,
+                        5810
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.2097119578982474,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200537,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - Tax free Trading port",
+                    "id": "e1d82cc1-f3a8-4d8e-977b-c5403b1022d9",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -1290,
+                        14,
+                        4630
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        4.483014259088624,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200538,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - port hebra",
+                    "id": "f55a7adc-db38-430b-8c28-7732f1aedddf",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6170,
+                        14,
+                        860
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        4.345634112087244,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200539,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - avebrough port",
+                    "id": "23608126-e266-426c-8723-6c541c76b8e7",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4420,
+                        14,
+                        4110
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.3265111947905759,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200540,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - port winder",
+                    "id": "5e42feb0-30c0-4d62-87c7-76d75b0f7e95",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        3800,
+                        14,
+                        5420
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.9321809720384961,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200541,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - Port Gelhorn",
+                    "id": "29fa63ad-7a8e-4354-94b1-f644943d32ec",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        520,
+                        14,
+                        3080
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        2.6639295469074,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200542,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "Port - Chalkis",
+                    "id": "7d60f902-4c4e-4d5b-9fe8-8d5ed169e23a",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4900,
+                        14,
+                        -3360
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        4.968581218110445,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200543,
+                    "billboardMode": 0
+                }
+            ],
+            "animations": [],
+            "ranges": [],
+            "layerMask": 268435455,
+            "alphaIndex": 1.7976931348623157e+308,
+            "hasVertexAlpha": false,
+            "overlayAlpha": 1,
+            "overlayColor": [
+                0,
+                0,
+                0
+            ],
+            "applyFog": true,
+            "delayLoadingFile": "assets/example.scene/geometries/8aa7abe4-1cc2-4b98-b283-f7f78cb75d25.babylonbinarymeshdata",
+            "boundingBoxMaximum": [
+                65,
+                122,
+                15
+            ],
+            "boundingBoxMinimum": [
+                -65,
+                0,
+                -70
+            ],
+            "_binaryInfo": {
+                "positionsAttrDesc": {
+                    "count": 1026,
+                    "stride": 3,
+                    "offset": 0,
+                    "dataType": 1
+                },
+                "normalsAttrDesc": {
+                    "count": 1026,
+                    "stride": 3,
+                    "offset": 4104,
+                    "dataType": 1
+                },
+                "uvsAttrDesc": {
+                    "count": 684,
+                    "stride": 2,
+                    "offset": 8208,
+                    "dataType": 1
+                },
+                "colorsAttrDesc": {
+                    "count": 1368,
+                    "stride": 4,
+                    "offset": 10944,
+                    "dataType": 1
+                },
+                "indicesAttrDesc": {
+                    "count": 792,
+                    "stride": 1,
+                    "offset": 16416,
+                    "dataType": 0
+                },
+                "subMeshesAttrDesc": {
+                    "count": 1,
+                    "stride": 5,
+                    "offset": 19584,
+                    "dataType": 0
+                }
+            },
+            "positions": null,
+            "normals": null,
+            "uvs": null,
+            "hasUVs": true,
+            "colors": null,
+            "indices": null
+        }
+    ],
+    "transformNodes": [],
+    "cameras": [],
+    "lights": [],
+    "materials": [
+        {
+            "tags": null,
+            "ambient": [
+                0,
+                0,
+                0
+            ],
+            "diffuse": [
+                1,
+                1,
+                1
+            ],
+            "specular": [
+                0.04,
+                0.04,
+                0.04
+            ],
+            "emissive": [
+                0.3,
+                0.32,
+                0.37
+            ],
+            "specularPower": 64,
+            "useAlphaFromDiffuseTexture": false,
+            "useEmissiveAsIllumination": false,
+            "linkEmissiveWithDiffuse": false,
+            "useSpecularOverAlpha": false,
+            "useReflectionOverAlpha": false,
+            "disableLighting": false,
+            "useObjectSpaceNormalMap": false,
+            "useParallax": false,
+            "useParallaxOcclusion": false,
+            "parallaxScaleBias": 0.05,
+            "roughness": 0,
+            "indexOfRefraction": 0.98,
+            "invertRefractionY": true,
+            "alphaCutOff": 0.4,
+            "useLightmapAsShadowmap": false,
+            "useReflectionFresnelFromSpecular": false,
+            "useGlossinessFromSpecularMapAlpha": false,
+            "maxSimultaneousLights": 8,
+            "invertNormalMapX": false,
+            "invertNormalMapY": false,
+            "twoSidedLighting": false,
+            "applyDecalMapAfterDetailMap": false,
+            "_imageProcessingConfiguration": {
+                "tags": null,
+                "colorCurves": {
+                    "tags": null,
+                    "_globalHue": 30,
+                    "_globalDensity": 0,
+                    "_globalSaturation": 0,
+                    "_globalExposure": 0,
+                    "_highlightsHue": 30,
+                    "_highlightsDensity": 0,
+                    "_highlightsSaturation": 0,
+                    "_highlightsExposure": 0,
+                    "_midtonesHue": 30,
+                    "_midtonesDensity": 0,
+                    "_midtonesSaturation": 0,
+                    "_midtonesExposure": 0
+                },
+                "_colorCurvesEnabled": false,
+                "_colorGradingEnabled": false,
+                "_colorGradingWithGreenDepth": true,
+                "_colorGradingBGR": true,
+                "_exposure": 1,
+                "_toneMappingEnabled": false,
+                "_toneMappingType": 0,
+                "_contrast": 1,
+                "_whiteBalanceEnabled": false,
+                "_temperature": 6500,
+                "_tint": 0,
+                "vignetteStretch": 0,
+                "vignetteCenterX": 0,
+                "vignetteCenterY": 0,
+                "vignetteWeight": 1.5,
+                "vignetteColor": [
+                    0,
+                    0,
+                    0,
+                    0
+                ],
+                "vignetteCameraFov": 0.5,
+                "_vignetteBlendMode": 0,
+                "_vignetteEnabled": false,
+                "_ditheringEnabled": false,
+                "_ditheringIntensity": 0.00392156862745098,
+                "_skipFinalColorClamp": false,
+                "_applyByPostProcess": false,
+                "_isEnabled": true,
+                "outputTextureWidth": 0,
+                "outputTextureHeight": 0
+            },
+            "pointsCloud": false,
+            "fillMode": 0,
+            "id": "a68100f3-56fb-4af8-9fa4-81a076db9d25",
+            "name": "SC_Props",
+            "checkReadyOnEveryCall": false,
+            "checkReadyOnlyOnce": false,
+            "state": "",
+            "alpha": 1,
+            "backFaceCulling": true,
+            "textureRepetitionMode": 0,
+            "textureRepetitionHexTilingParams": [
+                1,
+                0.6,
+                7,
+                0.5
+            ],
+            "cullBackFaces": true,
+            "_alphaMode": [
+                2
+            ],
+            "_needDepthPrePass": false,
+            "disableDepthWrite": false,
+            "disableColorWrite": false,
+            "forceDepthWrite": false,
+            "depthFunction": 0,
+            "separateCullingPass": false,
+            "fogEnabled": true,
+            "pointSize": 1,
+            "zOffset": 0,
+            "zOffsetUnits": 0,
+            "_isVertexOutputInvariant": false,
+            "stencil": {
+                "tags": null,
+                "func": 519,
+                "backFunc": 519,
+                "funcRef": 1,
+                "funcMask": 255,
+                "opStencilFail": 7680,
+                "opDepthFail": 7680,
+                "opStencilDepthPass": 7681,
+                "backOpStencilFail": 7680,
+                "backOpDepthFail": 7680,
+                "backOpStencilDepthPass": 7681,
+                "mask": 255,
+                "enabled": false
+            },
+            "uniqueId": 1798477200281,
+            "plugins": {
+                "DetailMapConfiguration": {
+                    "tags": null,
+                    "normalBlendMethod": 0,
+                    "isEnabled": false,
+                    "diffuseBlendLevel": 1,
+                    "roughnessBlendLevel": 1,
+                    "bumpLevel": 1,
+                    "name": "DetailMap",
+                    "priority": 140,
+                    "resolveIncludes": false,
+                    "registerForExtraEvents": false
+                }
+            }
+        }
+    ],
+    "geometries": {
+        "boxes": [],
+        "spheres": [],
+        "cylinders": [],
+        "toruses": [],
+        "grounds": [],
+        "planes": [],
+        "torusKnots": [],
+        "vertexData": []
+    },
+    "metadata": {
+        "parentId": 1798477200267
+    },
+    "basePoseMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+    ]
+}

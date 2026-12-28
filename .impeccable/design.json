@@ -1,0 +1,487 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-28T18:35:03+00:00",
+  "title": "Design System: Sultan Chronicles",
+  "extensions": {
+    "colorMeta": {
+      "gilt": {
+        "role": "primary",
+        "displayName": "Gilt",
+        "canonical": "#c99a4b",
+        "tonalRamp": [
+          "#2c2211",
+          "#5c441c",
+          "#896529",
+          "#b68737",
+          "#cea35a",
+          "#dbbc87",
+          "#e9d5b4",
+          "#f4eee4"
+        ]
+      },
+      "gilt-bright": {
+        "role": "primary",
+        "displayName": "Gilt Bright",
+        "canonical": "#e6bd6c",
+        "tonalRamp": [
+          "#30240d",
+          "#664a11",
+          "#996e1a",
+          "#cb9222",
+          "#e0ad48",
+          "#e8c37a",
+          "#f1daac",
+          "#f7efe1"
+        ]
+      },
+      "gilt-deep": {
+        "role": "primary",
+        "displayName": "Gilt Deep",
+        "canonical": "#70481c",
+        "tonalRamp": [
+          "#2d1f10",
+          "#603e18",
+          "#8f5c24",
+          "#be7a2f",
+          "#d49754",
+          "#e0b383",
+          "#ecd0b1",
+          "#f5ece3"
+        ]
+      },
+      "gilt-button": {
+        "role": "primary",
+        "displayName": "Gilt Button",
+        "canonical": "#dcb05c",
+        "tonalRamp": [
+          "#2e240f",
+          "#634815",
+          "#936b20",
+          "#c38f2a",
+          "#d9aa4f",
+          "#e4c17f",
+          "#eed8af",
+          "#f6efe2"
+        ]
+      },
+      "well": {
+        "role": "neutral",
+        "displayName": "Well",
+        "canonical": "#140b0d",
+        "tonalRamp": [
+          "#26171b",
+          "#4d2b32",
+          "#733f4b",
+          "#995463",
+          "#b37583",
+          "#c89ba5",
+          "#ddc0c7",
+          "#f0e7e9"
+        ]
+      },
+      "lacquer": {
+        "role": "neutral",
+        "displayName": "Lacquer",
+        "canonical": "#211416",
+        "tonalRamp": [
+          "#25191a",
+          "#4b2d32",
+          "#6f434a",
+          "#945962",
+          "#ae7a82",
+          "#c49ea4",
+          "#dac3c6",
+          "#f0e8e9"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Raised",
+        "canonical": "#2f1d1f",
+        "tonalRamp": [
+          "#24191a",
+          "#4a2e31",
+          "#6e4449",
+          "#935a61",
+          "#ad7b80",
+          "#c49fa3",
+          "#dac3c6",
+          "#efe8e9"
+        ]
+      },
+      "control": {
+        "role": "neutral",
+        "displayName": "Control",
+        "canonical": "#3b2527",
+        "tonalRamp": [
+          "#24191a",
+          "#4a2e31",
+          "#6e4549",
+          "#925b60",
+          "#ac7b80",
+          "#c39fa3",
+          "#dac3c5",
+          "#efe8e9"
+        ]
+      },
+      "control-hover": {
+        "role": "neutral",
+        "displayName": "Control Hover",
+        "canonical": "#523536",
+        "tonalRamp": [
+          "#24191a",
+          "#492f30",
+          "#6c4647",
+          "#905d5f",
+          "#ab7d7e",
+          "#c2a1a2",
+          "#d9c4c5",
+          "#efe9e9"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "canonical": "#49302f",
+        "tonalRamp": [
+          "#241a19",
+          "#49302f",
+          "#6d4746",
+          "#905f5d",
+          "#ab7e7d",
+          "#c2a2a0",
+          "#d9c5c4",
+          "#efe9e9"
+        ]
+      },
+      "ivory": {
+        "role": "neutral",
+        "displayName": "Ivory",
+        "canonical": "#f4ead3",
+        "tonalRamp": [
+          "#2d2410",
+          "#604a18",
+          "#8f6e24",
+          "#be932f",
+          "#d4ad54",
+          "#e0c483",
+          "#ecdab1",
+          "#f5efe3"
+        ]
+      },
+      "ivory-dim": {
+        "role": "neutral",
+        "displayName": "Ivory Dim",
+        "canonical": "#d3c2a5",
+        "tonalRamp": [
+          "#272116",
+          "#504127",
+          "#78613b",
+          "#9f814e",
+          "#b99d6f",
+          "#ccb897",
+          "#dfd3be",
+          "#f1ede7"
+        ]
+      },
+      "ivory-faint": {
+        "role": "neutral",
+        "displayName": "Ivory Faint",
+        "canonical": "#b39f82",
+        "tonalRamp": [
+          "#252019",
+          "#4b3f2d",
+          "#6f5d43",
+          "#937c5a",
+          "#ae997a",
+          "#c4b59e",
+          "#dad1c3",
+          "#f0ede8"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#eee3c9",
+        "tonalRamp": [
+          "#2b2412",
+          "#5b491d",
+          "#886c2b",
+          "#b49039",
+          "#ccab5c",
+          "#dac289",
+          "#e8d9b5",
+          "#f4efe4"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#2c1812",
+        "tonalRamp": [
+          "#291914",
+          "#552e23",
+          "#7f4534",
+          "#a85c45",
+          "#c17c67",
+          "#d2a091",
+          "#e3c4ba",
+          "#f2e8e5"
+        ]
+      },
+      "ink-dim": {
+        "role": "neutral",
+        "displayName": "Ink Dim",
+        "canonical": "#573d2c",
+        "tonalRamp": [
+          "#271d17",
+          "#503828",
+          "#77533c",
+          "#9d6e50",
+          "#b78d71",
+          "#cbac98",
+          "#decbbf",
+          "#f1ebe7"
+        ]
+      },
+      "rubric": {
+        "role": "primary",
+        "displayName": "Rubric",
+        "canonical": "#8f2418",
+        "tonalRamp": [
+          "#30110d",
+          "#671a11",
+          "#99261a",
+          "#cb3322",
+          "#e05748",
+          "#e9857a",
+          "#f1b3ac",
+          "#f7e3e1"
+        ]
+      },
+      "good": {
+        "role": "state",
+        "displayName": "Good",
+        "canonical": "#a5cf83",
+        "tonalRamp": [
+          "#1d2914",
+          "#395621",
+          "#558132",
+          "#71ab42",
+          "#8fc365",
+          "#aed48f",
+          "#cce4b9",
+          "#ebf3e5"
+        ]
+      },
+      "bad": {
+        "role": "state",
+        "displayName": "Bad",
+        "canonical": "#f59a80",
+        "tonalRamp": [
+          "#34130a",
+          "#6f1f09",
+          "#a52f0d",
+          "#dc3e11",
+          "#ef6138",
+          "#f48c6f",
+          "#f8b8a5",
+          "#f9e5df"
+        ]
+      },
+      "info": {
+        "role": "state",
+        "displayName": "Info",
+        "canonical": "#9dbdf0",
+        "tonalRamp": [
+          "#0d1a31",
+          "#103268",
+          "#184a9b",
+          "#1f63ce",
+          "#4582e3",
+          "#78a4ea",
+          "#abc6f2",
+          "#e1e9f7"
+        ]
+      },
+      "danger": {
+        "role": "state",
+        "displayName": "Danger",
+        "canonical": "#8c2a1c",
+        "tonalRamp": [
+          "#2f120e",
+          "#641e14",
+          "#952d1e",
+          "#c63b28",
+          "#db5e4d",
+          "#e58a7d",
+          "#efb6ae",
+          "#f6e4e2"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The game's title."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Names and panel titles."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Text and tables."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Captions and dates; the smallest size."
+      }
+    },
+    "shadows": [
+      {
+        "name": "standard",
+        "value": "drop-shadow(0 3px 4px rgb(0 0 0 / 0.45))",
+        "purpose": "Realm banner over the top bar (a filter)."
+      },
+      {
+        "name": "selection",
+        "value": "inset 0 0 0 1px #e6bd6c",
+        "purpose": "Selected row."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Panels, cards and toasts, 160 to 220ms."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "ledger-feed",
+        "value": "1500px"
+      },
+      {
+        "name": "compact",
+        "value": "1290px"
+      },
+      {
+        "name": "tight",
+        "value": "1230px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Any ordinary order.",
+      "html": "<button class=\"ds-btn\">Split</button>",
+      "css": ".ds-btn { font: 500 14px/1.2 var(--font-interface), sans-serif; min-height: 32px; padding: 5px 12px; background: var(--sc-control); border: 1px solid var(--sc-edge); border-radius: 2px; color: var(--sc-text); cursor: pointer; } .ds-btn:hover { background: var(--sc-control-hover); } .ds-btn:focus-visible { outline: 2px solid var(--sc-brass); outline-offset: -2px; }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one main action in view.",
+      "html": "<button class=\"ds-primary\">Resume</button>",
+      "css": ".ds-primary { font: 600 14px/1.2 var(--font-interface), sans-serif; min-height: 34px; padding: 4px 24px; border: 0; background: #dcb05c; color: #2a1508; clip-path: polygon(0 50%, 5% 14%, 9% 0, 91% 0, 95% 14%, 100% 50%, 95% 86%, 91% 100%, 9% 100%, 5% 86%); cursor: pointer; } .ds-primary:hover { background: #ecc67a; } .ds-primary:focus-visible { outline: 2px solid #e6bd6c; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Confirms something irreversible.",
+      "html": "<button class=\"ds-danger\">Declare war</button>",
+      "css": ".ds-danger { font: 500 14px/1.2 var(--font-interface), sans-serif; min-height: 32px; padding: 5px 12px; background: #8c2a1c; border: 1px solid #c4664c; border-radius: 2px; color: #ffe3d9; cursor: pointer; } .ds-danger:hover { background: #a53524; } .ds-danger:focus-visible { outline: 2px solid var(--sc-brass); outline-offset: -2px; }"
+    },
+    {
+      "name": "Order Row",
+      "kind": "custom",
+      "refersTo": "button",
+      "description": "An order with its cost, outcome or refusal.",
+      "html": "<button class=\"ds-order\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"currentColor\" fill-opacity=\".36\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linejoin=\"round\"><path d=\"M12 2.8 4 5.8v5.700c0 4.800 3.300 8 8 9.700 4.700-1.700 8-4.900 8-9.700V5.800z\"/></svg><span><strong>Send a gift</strong><small>Costs 20 gold, relations rise by 12</small></span></button>",
+      "css": ".ds-order { font: 400 14px/1.3 var(--font-interface), sans-serif; display: flex; align-items: center; gap: 12px; width: 370px; min-height: 46px; padding: 6px 12px; background: var(--sc-control); border: 1px solid var(--sc-edge); border-radius: 2px; color: var(--sc-text); text-align: left; cursor: pointer; } .ds-order strong { display: block; font-weight: 600; } .ds-order small { display: block; font-size: 13px; color: var(--sc-text-2); } .ds-order:hover { background: var(--sc-control-hover); } .ds-order:focus-visible { outline: 2px solid var(--sc-brass); outline-offset: -2px; }"
+    },
+    {
+      "name": "Rail Button",
+      "kind": "nav",
+      "refersTo": "panel",
+      "description": "Opens a screen; tiled in the realm colour while open.",
+      "html": "<button class=\"ds-rail\" aria-pressed=\"true\"><kbd>A</kbd><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"currentColor\" fill-opacity=\".36\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linejoin=\"round\"><path d=\"M12 2.8 4 5.8v5.700c0 4.800 3.300 8 8 9.700 4.700-1.700 8-4.900 8-9.700V5.800z\"/></svg><span>Armies</span></button>",
+      "css": ".ds-rail { font: 400 13px/1.1 var(--font-interface), sans-serif; position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 80px; padding: 10px 4px 8px; background: var(--sc-panel); border: 0; color: var(--sc-text-2); cursor: pointer; } .ds-rail kbd { position: absolute; top: 5px; left: 7px; font: inherit; color: var(--sc-text-3); } .ds-rail:hover { background: var(--sc-raised); } .ds-rail[aria-pressed=true] { background: var(--sc-control); color: var(--sc-brass); } .ds-rail:focus-visible { outline: 2px solid var(--sc-brass); outline-offset: -2px; }"
+    },
+    {
+      "name": "Alert",
+      "kind": "chip",
+      "refersTo": "button-danger",
+      "description": "Something is going wrong, in two or three words.",
+      "html": "<button class=\"ds-alert\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"currentColor\" fill-opacity=\".36\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linejoin=\"round\"><path d=\"M12 2.8 4 5.8v5.700c0 4.800 3.300 8 8 9.700 4.700-1.700 8-4.900 8-9.700V5.800z\"/></svg><span>1 siege</span></button>",
+      "css": ".ds-alert { font: 500 14px/1.2 var(--font-interface), sans-serif; display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 12px 0 9px; background: #8c2a1c; border: 1px solid #d9785c; border-radius: 0; color: #ffe3d9; cursor: pointer; } .ds-alert:hover { background: #a53524; } .ds-alert:focus-visible { outline: 2px solid var(--sc-brass); outline-offset: -2px; }"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "A screen or card with a realm band.",
+      "html": "<section class=\"ds-panel\"><h2>Sultan of Gonk</h2><p>Nothing is being built.</p></section>",
+      "css": ".ds-panel { width: 372px; background: var(--sc-panel); border: 1px solid var(--sc-edge); border-radius: 0; overflow: hidden; color: var(--sc-text); font: 400 14px/1.4 var(--font-interface), sans-serif; } .ds-panel h2 { margin: 0; padding: 12px 14px; font: 400 21px/1.15 var(--font-names), Georgia, serif; background: color-mix(in oklab, #176a76 62%, #1c0e11); border-bottom: 1px solid color-mix(in oklab, #176a76 55%, var(--sc-text)); } .ds-panel p { margin: 0; padding: 16px; color: var(--sc-text-2); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Sultan's Court",
+    "overview": "Victoria 3's richness and order, set in a 1600s court: brass fittings, painted models, standards, pointed arches and written decrees around a map that fills the screen. It must be easier to read and follow than that game.",
+    "keyCharacteristics": [
+      "The map comes first: compact pieces at the edges, as in Victoria 3",
+      "Warm dark lacquer and ivory paper; never a green or grey ground",
+      "Every realm's colour appears as tilework behind its headings",
+      "Brass, icons and flags are rendered 3D models, lit from the top left",
+      "Clean sans figures; the lettered face is for names and headings only"
+    ],
+    "rules": [
+      {
+        "name": "The Two Materials Rule",
+        "body": "Commanding happens on lacquer, reading happens on paper. `data-paper` on a panel swaps every colour name to its ink version; components need no second style.",
+        "section": "colors"
+      },
+      {
+        "name": "The Realm Band Rule",
+        "body": "A tiled band in a realm's colour says whose thing this is. Never colour a band for decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The Red Fill Rule",
+        "body": "An order that opens a confirmation is a normal control with a red label. Only the confirming button and urgent alerts are filled red.",
+        "section": "colors"
+      },
+      {
+        "name": "The Steady Figures Rule",
+        "body": "Numbers are always Fira Sans, tabular and lining, so a ticking value does not move its neighbours.",
+        "section": "typography"
+      },
+      {
+        "name": "The Small Frame, Readable Text Rule",
+        "body": "Save space with padding, icons and fewer words, never with type below 13px.",
+        "section": "layout"
+      }
+    ],
+    "dos": [
+      "Do give every figure a tooltip that says where it comes from.",
+      "Do show a refusal on the order itself, before the player clicks.",
+      "Do put new written content on paper and new commands on lacquer.",
+      "Do check new screens at 1024x768, 1200x750, 1440x900 and 1920x1080, with a panel and a province card open."
+    ],
+    "donts": [
+      "Don't use a green, teal or grey ground for the interface. The user rejected it for this setting.",
+      "Don't go back to flat boxes and line icons for things of the world; model them in tools/interface-art/icons.py.",
+      "Don't set text below 13px, or run tilework directly behind small text without a solid ground.",
+      "Don't import React or CSS into `strategy-game.ts`; Babylon Editor compiles it. The two sides meet in `ui-state.ts`."
+    ]
+  }
+}

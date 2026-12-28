@@ -1,0 +1,419 @@
+{
+    "clearColor": [
+        0.2,
+        0.2,
+        0.3,
+        1
+    ],
+    "ambientColor": [
+        0,
+        0,
+        0
+    ],
+    "environment": {
+        "iblIntensity": 1,
+        "environmentIntensity": 1,
+        "environmentTexture": {
+            "tags": null,
+            "rotationY": 0,
+            "url": "assets/country.env",
+            "boundingBoxPosition": [
+                0,
+                0,
+                0
+            ],
+            "files": [],
+            "textureMatrix": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1
+            ],
+            "textureMatrixRefraction": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+            ],
+            "wrapU": 0,
+            "wrapV": 0,
+            "isCube": true,
+            "is3D": false,
+            "is2DArray": false,
+            "gammaSpace": false,
+            "lodGenerationOffset": 0,
+            "lodGenerationScale": 0.8,
+            "linearSpecularLOD": false,
+            "name": "assets/country.env",
+            "hasAlpha": false,
+            "getAlphaFromRGB": false,
+            "level": 1,
+            "coordinatesIndex": 0,
+            "optimizeUVAllocation": true,
+            "coordinatesMode": 3,
+            "wrapR": 1,
+            "anisotropicFilteringLevel": 1,
+            "invertZ": false,
+            "lodLevelInAlpha": false,
+            "isRenderTarget": false,
+            "animations": []
+        }
+    },
+    "fog": {
+        "fogEnabled": false,
+        "fogMode": 0,
+        "fogStart": 10,
+        "fogEnd": 1000,
+        "fogDensity": 0.001,
+        "fogColor": [
+            0.640006735140596,
+            0.640006735140596,
+            0.640006735140596
+        ]
+    },
+    "physics": {
+        "gravity": [
+            0,
+            -981,
+            0
+        ]
+    },
+    "volumetricLightingRenderingPipelineConfiguration": null,
+    "rendering": [
+        {
+            "cameraId": "3cc9ef80-8c60-43e0-bcc4-1b55ff36010d",
+            "ssao2RenderingPipeline": null,
+            "vlsPostProcess": null,
+            "ssrRenderingPipeline": null,
+            "motionBlurPostProcess": null,
+            "defaultRenderingPipeline": null,
+            "taaRenderingPipeline": null,
+            "iblShadowsRenderPipeline": null
+        },
+        {
+            "cameraId": "03848d77-00bd-41ff-9410-5b1842dfacf2",
+            "ssao2RenderingPipeline": null,
+            "vlsPostProcess": null,
+            "ssrRenderingPipeline": null,
+            "motionBlurPostProcess": null,
+            "defaultRenderingPipeline": {
+                "samples": 1,
+                "fxaaEnabled": true,
+                "imageProcessingEnabled": true,
+                "exposure": 1.12,
+                "contrast": 1.1,
+                "fromLinearSpace": false,
+                "toneMappingEnabled": false,
+                "toneMappingType": 0,
+                "ditheringEnabled": true,
+                "ditheringIntensity": 0.004,
+                "bloomEnabled": false,
+                "bloomThreshold": 0.9,
+                "bloomWeight": 0.15,
+                "bloomScale": 0.5,
+                "bloomKernel": 64,
+                "sharpenEnabled": false,
+                "sharpenEdgeAmount": 0.3,
+                "sharpenColorAmount": 1,
+                "grainEnabled": false,
+                "grainIntensity": 30,
+                "grainAnimated": false,
+                "depthOfFieldEnabled": false,
+                "depthOfFieldBlurLevel": 0,
+                "lensSize": 512,
+                "fStop": 0.25,
+                "focusDistance": 55000,
+                "focalLength": 50,
+                "vignetteEnabled": true,
+                "vignetteColor": [
+                    0.02,
+                    0.03,
+                    0.05,
+                    0
+                ],
+                "vignetteWeight": 2.2,
+                "chromaticAberrationEnabled": false,
+                "aberrationAmount": 30,
+                "radialIntensity": 0,
+                "direction": [
+                    0.707,
+                    0.707
+                ],
+                "centerPosition": [
+                    0.5,
+                    0.5
+                ],
+                "glowLayerEnabled": false,
+                "colorGradingEnabled": false,
+                "colorGradingWithGreenDepth": true,
+                "colorCurvesEnabled": true,
+                "globalHue": 30,
+                "globalDensity": 0,
+                "globalExposure": 0,
+                "globalSaturation": 4,
+                "highlightsHue": 38,
+                "highlightsDensity": 18,
+                "highlightsExposure": 0,
+                "highlightsSaturation": 0,
+                "midtonesHue": 30,
+                "midtonesDensity": 0,
+                "midtonesExposure": 0,
+                "midtonesSaturation": 0,
+                "shadowsHue": 215,
+                "shadowsDensity": 25,
+                "shadowsExposure": 0,
+                "shadowsSaturation": 0
+            },
+            "taaRenderingPipeline": null,
+            "iblShadowsRenderPipeline": null
+        },
+        {
+            "cameraId": "3ee0f345-7bea-4f59-a657-28c90a7d5e74",
+            "ssao2RenderingPipeline": null,
+            "vlsPostProcess": null,
+            "ssrRenderingPipeline": null,
+            "motionBlurPostProcess": null,
+            "defaultRenderingPipeline": null,
+            "taaRenderingPipeline": null,
+            "iblShadowsRenderPipeline": null
+        }
+    ],
+    "metadata": {
+        "rendering": [
+            {
+                "cameraId": "03848d77-00bd-41ff-9410-5b1842dfacf2",
+                "ssao2RenderingPipeline": {
+                    "radius": 80,
+                    "totalStrength": 1.1,
+                    "samples": 8,
+                    "maxZ": 40000,
+                    "minZAspect": 0.5,
+                    "epsilon": 0.02,
+                    "textureSamples": 1,
+                    "bypassBlur": false,
+                    "bilateralSamples": 6,
+                    "bilateralSoften": 0,
+                    "bilateralTolerance": 0,
+                    "expensiveBlur": true
+                },
+                "vlsPostProcess": null,
+                "ssrRenderingPipeline": null,
+                "motionBlurPostProcess": null,
+                "defaultRenderingPipeline": {
+                    "samples": 1,
+                    "fxaaEnabled": true,
+                    "imageProcessingEnabled": true,
+                    "exposure": 1.12,
+                    "contrast": 1.1,
+                    "fromLinearSpace": false,
+                    "toneMappingEnabled": false,
+                    "toneMappingType": 0,
+                    "ditheringEnabled": true,
+                    "ditheringIntensity": 0.004,
+                    "bloomEnabled": false,
+                    "bloomThreshold": 0.9,
+                    "bloomWeight": 0.15,
+                    "bloomScale": 0.5,
+                    "bloomKernel": 64,
+                    "sharpenEnabled": false,
+                    "sharpenEdgeAmount": 0.3,
+                    "sharpenColorAmount": 1,
+                    "grainEnabled": false,
+                    "grainIntensity": 30,
+                    "grainAnimated": false,
+                    "depthOfFieldEnabled": false,
+                    "depthOfFieldBlurLevel": 0,
+                    "lensSize": 512,
+                    "fStop": 0.25,
+                    "focusDistance": 55000,
+                    "focalLength": 50,
+                    "vignetteEnabled": true,
+                    "vignetteColor": [
+                        0.02,
+                        0.03,
+                        0.05,
+                        0
+                    ],
+                    "vignetteWeight": 2.2,
+                    "chromaticAberrationEnabled": false,
+                    "aberrationAmount": 30,
+                    "radialIntensity": 0,
+                    "direction": [
+                        0.707,
+                        0.707
+                    ],
+                    "centerPosition": [
+                        0.5,
+                        0.5
+                    ],
+                    "glowLayerEnabled": false,
+                    "colorGradingEnabled": false,
+                    "colorGradingWithGreenDepth": true,
+                    "colorCurvesEnabled": true,
+                    "globalHue": 30,
+                    "globalDensity": 0,
+                    "globalExposure": 0,
+                    "globalSaturation": 4,
+                    "highlightsHue": 38,
+                    "highlightsDensity": 18,
+                    "highlightsExposure": 0,
+                    "highlightsSaturation": 0,
+                    "midtonesHue": 30,
+                    "midtonesDensity": 0,
+                    "midtonesExposure": 0,
+                    "midtonesSaturation": 0,
+                    "shadowsHue": 215,
+                    "shadowsDensity": 25,
+                    "shadowsExposure": 0,
+                    "shadowsSaturation": 0
+                },
+                "taaRenderingPipeline": null
+            },
+            {
+                "cameraId": "3ee0f345-7bea-4f59-a657-28c90a7d5e74",
+                "ssao2RenderingPipeline": null,
+                "vlsPostProcess": null,
+                "ssrRenderingPipeline": null,
+                "motionBlurPostProcess": null,
+                "defaultRenderingPipeline": null,
+                "taaRenderingPipeline": null
+            }
+        ],
+        "volumetricLightingRenderingPipelineConfiguration": null,
+        "physicsGravity": [
+            0,
+            -981,
+            0
+        ]
+    },
+    "editorCamera": {
+        "tags": null,
+        "ellipsoid": [
+            0.5,
+            1,
+            0.5
+        ],
+        "ellipsoidOffset": [
+            0,
+            0,
+            0
+        ],
+        "checkCollisions": false,
+        "applyGravity": false,
+        "updateUpVectorFromRotation": false,
+        "rotation": [
+            0.1371668477935948,
+            -0.7570271652108816,
+            0
+        ],
+        "speed": 200,
+        "inertia": 0.5,
+        "mode": 0,
+        "position": [
+            437.7356318570119,
+            135.84986020352977,
+            -463.3617259142318
+        ],
+        "upVector": [
+            0,
+            1,
+            0
+        ],
+        "fov": 0.8,
+        "projectionPlaneTilt": 0,
+        "minZ": 1,
+        "maxZ": 1500000,
+        "layerMask": 268435455,
+        "fovMode": 0,
+        "cameraRigMode": 0,
+        "ignoreCameraMaxZ": false,
+        "name": "Editor preview",
+        "id": "3cc9ef80-8c60-43e0-bcc4-1b55ff36010d",
+        "state": "",
+        "metadata": {},
+        "type": "EditorCamera",
+        "inputsmgr": {
+            "FreeCameraKeyboardMoveInput": {
+                "tags": null,
+                "keysUp": [
+                    87
+                ],
+                "keysUpward": [
+                    69
+                ],
+                "keysDown": [
+                    83
+                ],
+                "keysDownward": [
+                    81
+                ],
+                "keysLeft": [
+                    65
+                ],
+                "keysRight": [
+                    68
+                ],
+                "rotationSpeed": 0.5,
+                "keysRotateLeft": [],
+                "keysRotateRight": [],
+                "keysRotateUp": [],
+                "keysRotateDown": []
+            },
+            "FreeCameraMouseInput": {
+                "tags": null,
+                "buttons": [
+                    0,
+                    1,
+                    2
+                ],
+                "angularSensibility": 500
+            },
+            "FreeCameraMouseWheelInput": {
+                "tags": null,
+                "wheelXMoveRelative": 0,
+                "wheelYMoveRelative": 2,
+                "wheelPrecisionX": 3,
+                "wheelPrecisionY": 3,
+                "wheelPrecisionZ": 3
+            },
+            "EditorFreeCameraPanInput": {
+                "tags": null
+            }
+        },
+        "animations": [],
+        "ranges": [],
+        "isEnabled": true
+    },
+    "animations": [],
+    "clusteredLight": {
+        "maxRange": 16383,
+        "depthSlices": 16,
+        "verticalTiles": 64,
+        "horizontalTiles": 64,
+        "lights": []
+    }
+}

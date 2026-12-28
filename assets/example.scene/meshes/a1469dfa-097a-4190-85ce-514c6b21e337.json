@@ -1,0 +1,2405 @@
+{
+    "meshes": [
+        {
+            "name": "PalmTree",
+            "id": "a1469dfa-097a-4190-85ce-514c6b21e337",
+            "uniqueId": 1798477200546,
+            "type": "Mesh",
+            "position": [
+                70.61339494800819,
+                12,
+                6219.328891173624
+            ],
+            "rotation": [
+                0,
+                2.69600772699301,
+                0
+            ],
+            "scaling": [
+                0.9028415343271762,
+                0.9751182093067363,
+                0.9028415343271762
+            ],
+            "localMatrix": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1
+            ],
+            "isEnabled": true,
+            "isVisible": true,
+            "infiniteDistance": false,
+            "pickable": false,
+            "receiveShadows": false,
+            "billboardMode": 0,
+            "visibility": 1,
+            "alwaysSelectAsActiveMesh": false,
+            "checkCollisions": false,
+            "ellipsoid": [
+                0.5,
+                1,
+                0.5
+            ],
+            "ellipsoidOffset": [
+                0,
+                0,
+                0
+            ],
+            "doNotSyncBoundingInfo": false,
+            "isBlocker": false,
+            "sideOrientation": 1,
+            "isUnIndexed": false,
+            "geometryUniqueId": 633,
+            "geometryId": "f75820fb-7e08-4166-b3b2-c78ef84a7f2a",
+            "subMeshes": null,
+            "materialUniqueId": 1798477200281,
+            "materialId": "a68100f3-56fb-4af8-9fa4-81a076db9d25",
+            "metadata": {
+                "parentId": 1798477200268
+            },
+            "instances": [
+                {
+                    "name": "PalmTree 1",
+                    "id": "cdf5afc3-66e3-475b-98e6-6938ae576439",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -32.36694583779524,
+                        12,
+                        5618.7413041753425
+                    ],
+                    "scaling": [
+                        1.1986238122911304,
+                        1.2444646553680008,
+                        1.1986238122911304
+                    ],
+                    "rotation": [
+                        0,
+                        0.5520566735305595,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200903,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 2",
+                    "id": "2f44db9e-e4a3-43bd-a921-699a05fa830f",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -49.84786962617555,
+                        12,
+                        5596.855192867506
+                    ],
+                    "scaling": [
+                        1.252925977368339,
+                        1.3960087849691936,
+                        1.252925977368339
+                    ],
+                    "rotation": [
+                        0,
+                        1.9150769697973278,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200904,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 3",
+                    "id": "0ee1f82b-54b0-4329-b39c-f92d2a23c02d",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -690.7832102201801,
+                        12,
+                        5246.585829433327
+                    ],
+                    "scaling": [
+                        1.2360944969281995,
+                        1.4032943794906243,
+                        1.2360944969281995
+                    ],
+                    "rotation": [
+                        0,
+                        2.9924361901320795,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200905,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 4",
+                    "id": "7a802f17-279e-4585-b761-c8b05fea514a",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6616.975300427049,
+                        12,
+                        726.1257225862358
+                    ],
+                    "scaling": [
+                        1.159410531846532,
+                        1.2900138401704015,
+                        1.159410531846532
+                    ],
+                    "rotation": [
+                        0,
+                        2.0187703295474035,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200906,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 5",
+                    "id": "d2f5c02e-8344-4355-aaf5-6725718c3ddb",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6278.019657576466,
+                        12,
+                        813.6151123389673
+                    ],
+                    "scaling": [
+                        0.921666552881555,
+                        0.8469637346676917,
+                        0.921666552881555
+                    ],
+                    "rotation": [
+                        0,
+                        4.415938005130747,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200907,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 6",
+                    "id": "fc111978-af75-49f0-a943-b423d9bb5744",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -228.77670223302056,
+                        12,
+                        6409.96556962373
+                    ],
+                    "scaling": [
+                        1.0341042596074306,
+                        0.9668512841396953,
+                        1.0341042596074306
+                    ],
+                    "rotation": [
+                        0,
+                        0.1397934147019336,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200908,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 7",
+                    "id": "b5e89d44-f4dc-4454-b748-7538dd99f88a",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -130.74974438210472,
+                        12,
+                        5499.046169966015
+                    ],
+                    "scaling": [
+                        1.3678997220322022,
+                        1.254828640097137,
+                        1.3678997220322022
+                    ],
+                    "rotation": [
+                        0,
+                        3.7143741818091027,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200909,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 8",
+                    "id": "f3ffade0-d04c-49c4-a0e2-c76db21841ad",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        137.21666065846415,
+                        12,
+                        6360.415686806858
+                    ],
+                    "scaling": [
+                        1.2215603741451913,
+                        1.0974024697278169,
+                        1.2215603741451913
+                    ],
+                    "rotation": [
+                        0,
+                        2.2420086383429716,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200910,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 9",
+                    "id": "86939126-b814-4472-8b50-14f8a1dd1432",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        34.12850650219643,
+                        12,
+                        6327.808782415375
+                    ],
+                    "scaling": [
+                        0.9936545252770439,
+                        1.0100949508873998,
+                        0.9936545252770439
+                    ],
+                    "rotation": [
+                        0,
+                        2.6970587897459106,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200911,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 10",
+                    "id": "d4939643-01e9-4631-a69b-8933f2a40d7b",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -123.27400142479408,
+                        12,
+                        5973.8580534857965
+                    ],
+                    "scaling": [
+                        1.10437669274601,
+                        1.206296324912878,
+                        1.10437669274601
+                    ],
+                    "rotation": [
+                        0,
+                        4.564070049962551,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200912,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 11",
+                    "id": "2a5d2fb2-c5a4-409a-8921-913790d3b5ac",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6396.939637189237,
+                        12,
+                        1265.5177604898427
+                    ],
+                    "scaling": [
+                        1.1545762631364986,
+                        1.3017895234468457,
+                        1.1545762631364986
+                    ],
+                    "rotation": [
+                        0,
+                        4.44389131506561,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200913,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 12",
+                    "id": "280f8776-1a07-4c33-8a2d-fe4bcd62fbc2",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        190.833583046139,
+                        12,
+                        6180.030256458572
+                    ],
+                    "scaling": [
+                        0.9204980317598666,
+                        0.9102825693671112,
+                        0.9204980317598666
+                    ],
+                    "rotation": [
+                        0,
+                        4.817482992763936,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200914,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 13",
+                    "id": "e0e03c45-40f5-425b-a3bf-23fa724a9bd8",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        136.98425909829524,
+                        12,
+                        6244.44266504815
+                    ],
+                    "scaling": [
+                        1.0838869104086826,
+                        0.985292201864425,
+                        1.0838869104086826
+                    ],
+                    "rotation": [
+                        0,
+                        2.4661015838808455,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200915,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 14",
+                    "id": "c967f4ed-bb26-4dd8-8aa2-59f92a1f84f6",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -846.206664664767,
+                        12,
+                        4744.586979260011
+                    ],
+                    "scaling": [
+                        1.2086837280116434,
+                        1.2391463924243378,
+                        1.2086837280116434
+                    ],
+                    "rotation": [
+                        0,
+                        2.926269207055122,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200916,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 15",
+                    "id": "3be2965f-2b26-4057-82b4-8da929f8083c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -328.47545056067196,
+                        12,
+                        6203.102426786489
+                    ],
+                    "scaling": [
+                        1.163812343479978,
+                        1.2728062835296907,
+                        1.163812343479978
+                    ],
+                    "rotation": [
+                        0,
+                        1.4165071881896996,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200917,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 16",
+                    "id": "db4779f6-2e88-4e73-b67d-a95b664401f6",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6582.238288015238,
+                        12,
+                        911.093327892522
+                    ],
+                    "scaling": [
+                        0.9196701982150182,
+                        0.8200829494350864,
+                        0.9196701982150182
+                    ],
+                    "rotation": [
+                        0,
+                        6.075651903809394,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200918,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 17",
+                    "id": "2fbc2f55-ee4d-4fae-a406-4cb7655969fa",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -896.1459360672841,
+                        12,
+                        4605.252517156886
+                    ],
+                    "scaling": [
+                        1.3326722898672672,
+                        1.323235528629877,
+                        1.3326722898672672
+                    ],
+                    "rotation": [
+                        0,
+                        4.9901364177867835,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200919,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 18",
+                    "id": "ca590341-27f1-4dce-afa3-37a1f271b0bf",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -187.7887682699546,
+                        12,
+                        5394.17168687292
+                    ],
+                    "scaling": [
+                        1.0006888582374383,
+                        0.9522150383661769,
+                        1.0006888582374383
+                    ],
+                    "rotation": [
+                        0,
+                        4.426201390726733,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200920,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 19",
+                    "id": "e6aa9ea4-def8-4fdd-ab6f-ae86ad567073",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        48.644283417912334,
+                        12,
+                        5384.471404852565
+                    ],
+                    "scaling": [
+                        1.260957223391606,
+                        1.36405331037904,
+                        1.260957223391606
+                    ],
+                    "rotation": [
+                        0,
+                        6.143091502730789,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200921,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 20",
+                    "id": "6bcc561c-0de3-4d94-9bf9-83f12384b949",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -818.1155789215655,
+                        12,
+                        4791.46506524713
+                    ],
+                    "scaling": [
+                        1.0303414384044434,
+                        0.9016899811915344,
+                        1.0303414384044434
+                    ],
+                    "rotation": [
+                        0,
+                        1.6468753705707266,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200922,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 21",
+                    "id": "80cef377-2e0f-4c7f-9fed-c803282e9ef5",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -686.2829610129273,
+                        12,
+                        4492.274255730339
+                    ],
+                    "scaling": [
+                        1.027568659664862,
+                        1.1309630791808938,
+                        1.027568659664862
+                    ],
+                    "rotation": [
+                        0,
+                        3.7255065934096283,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200923,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 22",
+                    "id": "c005b610-2704-4b85-a796-336a3bbb19c5",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        98.26799458743446,
+                        12,
+                        6020.185031010856
+                    ],
+                    "scaling": [
+                        1.1106996102774047,
+                        1.2757734478069025,
+                        1.1106996102774047
+                    ],
+                    "rotation": [
+                        0,
+                        4.848124698476812,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200924,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 23",
+                    "id": "6e9db303-4bf9-40db-8274-66945a8872f6",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -229.32457626765807,
+                        12,
+                        5121.8466694708195
+                    ],
+                    "scaling": [
+                        1.0658986400188406,
+                        1.1216488381277523,
+                        1.0658986400188406
+                    ],
+                    "rotation": [
+                        0,
+                        4.490995512960743,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200925,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 24",
+                    "id": "0e29d86c-ca91-4f54-ae48-b3afa0cd8952",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -696.293667907032,
+                        12,
+                        4752.323486512678
+                    ],
+                    "scaling": [
+                        0.9204109198043174,
+                        0.7881328120441874,
+                        0.9204109198043174
+                    ],
+                    "rotation": [
+                        0,
+                        0.19112190851220065,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200926,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 25",
+                    "id": "947ebcd2-e2be-44f1-8bd9-594543f405be",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -194.88975492999413,
+                        12,
+                        5717.888891588845
+                    ],
+                    "scaling": [
+                        1.0176333597943341,
+                        1.0832778378408332,
+                        1.0176333597943341
+                    ],
+                    "rotation": [
+                        0,
+                        2.4964561070712823,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200927,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 26",
+                    "id": "98885c21-0577-44c7-8076-b339b540a41c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -480.917796204294,
+                        12,
+                        4674.599194431025
+                    ],
+                    "scaling": [
+                        1.3066007334769707,
+                        1.3914723126702198,
+                        1.3066007334769707
+                    ],
+                    "rotation": [
+                        0,
+                        3.471969656597622,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200928,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 27",
+                    "id": "ba85b964-e37b-4bf6-9522-ea6e1b215dae",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -93.2528504697852,
+                        12,
+                        5379.342154320023
+                    ],
+                    "scaling": [
+                        1.015552111582622,
+                        1.0428780035652436,
+                        1.015552111582622
+                    ],
+                    "rotation": [
+                        0,
+                        5.928962770189878,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200929,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 28",
+                    "id": "332e65b6-f90a-4e39-8af0-8def2b0c2f08",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -530.4359507050533,
+                        12,
+                        5252.976500169829
+                    ],
+                    "scaling": [
+                        1.1420342446966256,
+                        1.1937543002417421,
+                        1.1420342446966256
+                    ],
+                    "rotation": [
+                        0,
+                        4.181604846619274,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200930,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 29",
+                    "id": "02f71a4e-e578-45ba-a96a-0e29d6558d53",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6304.6912329619245,
+                        12,
+                        784.4476089367864
+                    ],
+                    "scaling": [
+                        1.1232145153559812,
+                        1.0470892179883553,
+                        1.1232145153559812
+                    ],
+                    "rotation": [
+                        0,
+                        3.4358630038852236,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200931,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 30",
+                    "id": "26786508-416b-47d5-ae1f-1312f0bab6f2",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -584.4480439575613,
+                        12,
+                        4731.725205267651
+                    ],
+                    "scaling": [
+                        1.2244002141637729,
+                        1.18330567057074,
+                        1.2244002141637729
+                    ],
+                    "rotation": [
+                        0,
+                        1.1868918614884838,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200932,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 31",
+                    "id": "e5ae4215-1734-497b-be23-498e6c32bb6b",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -142.87839571613745,
+                        12,
+                        6122.803198878096
+                    ],
+                    "scaling": [
+                        1.318685013390465,
+                        1.1541481759514285,
+                        1.318685013390465
+                    ],
+                    "rotation": [
+                        0,
+                        1.7414948492672955,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200933,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 32",
+                    "id": "5586bf92-6dab-4af8-976f-c37b8c710759",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6362.906586799261,
+                        12,
+                        818.9956648130881
+                    ],
+                    "scaling": [
+                        1.0772007894130426,
+                        1.159109900584442,
+                        1.0772007894130426
+                    ],
+                    "rotation": [
+                        0,
+                        2.8270561889942045,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200934,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 33",
+                    "id": "a7bf7f1a-5d85-4c9c-b52b-64256f16a635",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -12.85512340853695,
+                        12,
+                        5943.940872719484
+                    ],
+                    "scaling": [
+                        0.9705116505597307,
+                        1.0742190433137697,
+                        0.9705116505597307
+                    ],
+                    "rotation": [
+                        0,
+                        0.42623707573498226,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200935,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 34",
+                    "id": "10e5cbb6-6dd3-494a-bb61-911869482399",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6227.959162559341,
+                        12,
+                        1020.3548651516228
+                    ],
+                    "scaling": [
+                        0.9744273523215332,
+                        0.9321757193986672,
+                        0.9744273523215332
+                    ],
+                    "rotation": [
+                        0,
+                        1.8953314817092979,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200936,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 35",
+                    "id": "c710df76-6bd0-4224-8577-5bb1cfeb34bf",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -359.46397826050594,
+                        12,
+                        5928.917375676761
+                    ],
+                    "scaling": [
+                        1.3273223478474292,
+                        1.4700061752021476,
+                        1.3273223478474292
+                    ],
+                    "rotation": [
+                        0,
+                        5.453747132769828,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200937,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 36",
+                    "id": "1e038d76-711a-4973-83d8-4bdb52ef7789",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -391.1707058274982,
+                        12,
+                        6383.947157237654
+                    ],
+                    "scaling": [
+                        1.0608101009208757,
+                        1.2189107978633917,
+                        1.0608101009208757
+                    ],
+                    "rotation": [
+                        0,
+                        0.5573987822247455,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200938,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 37",
+                    "id": "02704bcc-efae-451c-b29d-d86489355093",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        88.35626311989327,
+                        12,
+                        6013.714256046207
+                    ],
+                    "scaling": [
+                        1.3977750016831676,
+                        1.4554475679415533,
+                        1.3977750016831676
+                    ],
+                    "rotation": [
+                        0,
+                        0.23593738570043574,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200939,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 38",
+                    "id": "f2fcb2ec-2d8a-4b6b-a53c-fd599a566c26",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -313.10044792625143,
+                        12,
+                        6210.771703492278
+                    ],
+                    "scaling": [
+                        0.9564771371690916,
+                        0.956624874995543,
+                        0.9564771371690916
+                    ],
+                    "rotation": [
+                        0,
+                        0.9637502252454752,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200940,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 39",
+                    "id": "657a7c06-1900-4ab2-8239-f8206ab2029e",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -569.4242382605673,
+                        12,
+                        4996.827554645402
+                    ],
+                    "scaling": [
+                        1.375992574345317,
+                        1.1769303974273175,
+                        1.375992574345317
+                    ],
+                    "rotation": [
+                        0,
+                        4.480080599242836,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200941,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 40",
+                    "id": "0bcc4a2e-638c-4108-bc98-58eb05233804",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -252.3627138940444,
+                        12,
+                        5069.86758279608
+                    ],
+                    "scaling": [
+                        1.3221660894910645,
+                        1.4655951995196073,
+                        1.3221660894910645
+                    ],
+                    "rotation": [
+                        0,
+                        5.867045242293193,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200942,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 41",
+                    "id": "696b5097-8252-4524-81c2-5e56b30a8614",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -655.2112507099338,
+                        12,
+                        4514.509318142435
+                    ],
+                    "scaling": [
+                        1.3299062806786532,
+                        1.31105505772171,
+                        1.3299062806786532
+                    ],
+                    "rotation": [
+                        0,
+                        2.37262493093666,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200943,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 42",
+                    "id": "00b900a7-f58b-45bb-94e3-520f22e725db",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -893.7041131005176,
+                        12,
+                        5104.9711196008
+                    ],
+                    "scaling": [
+                        1.1875336882600251,
+                        1.1840345963672496,
+                        1.1875336882600251
+                    ],
+                    "rotation": [
+                        0,
+                        2.6774019223093277,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200944,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 43",
+                    "id": "238a5ae7-5a28-4d63-bb61-51638d0aba2c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6656.032166730627,
+                        12,
+                        917.3737583436881
+                    ],
+                    "scaling": [
+                        1.314130992914611,
+                        1.4201466943028112,
+                        1.314130992914611
+                    ],
+                    "rotation": [
+                        0,
+                        0.6595967880752043,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200945,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 44",
+                    "id": "647a3bc7-9fe3-4f85-b52d-f550d27f4c11",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -293.7598217668756,
+                        12,
+                        6578.67556412177
+                    ],
+                    "scaling": [
+                        1.0833731779751243,
+                        1.0037955822127167,
+                        1.0833731779751243
+                    ],
+                    "rotation": [
+                        0,
+                        2.4366689975160645,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200946,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 45",
+                    "id": "142d1c3e-3894-4ea3-abf4-06806c543953",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6368.69075360647,
+                        12,
+                        854.5041360633933
+                    ],
+                    "scaling": [
+                        1.3438190257380804,
+                        1.1524741543613095,
+                        1.3438190257380804
+                    ],
+                    "rotation": [
+                        0,
+                        2.519069321287237,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200947,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 46",
+                    "id": "883a5803-e7a6-4486-8c9d-574a233d19d4",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -649.5917139712683,
+                        12,
+                        5282.063284894481
+                    ],
+                    "scaling": [
+                        1.0508377523398202,
+                        1.1109658074666724,
+                        1.0508377523398202
+                    ],
+                    "rotation": [
+                        0,
+                        0.6795972159711905,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200948,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 47",
+                    "id": "f547b1fd-e5b9-4b74-a60e-eb48ec715d0a",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -338.53377106065574,
+                        12,
+                        5242.909783559344
+                    ],
+                    "scaling": [
+                        1.33311675658129,
+                        1.2804481319626448,
+                        1.33311675658129
+                    ],
+                    "rotation": [
+                        0,
+                        0.8579236178703655,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200949,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 48",
+                    "id": "3c41ccbf-9203-450a-9ddb-09c221bc3742",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6497.071778884657,
+                        12,
+                        1164.6122855761146
+                    ],
+                    "scaling": [
+                        1.337290212575947,
+                        1.4243846921327301,
+                        1.337290212575947
+                    ],
+                    "rotation": [
+                        0,
+                        1.0323383289672388,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200950,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 49",
+                    "id": "0e19f26e-4a09-4402-83ba-34540e3b4658",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -612.9210839015064,
+                        12,
+                        4785.342867381565
+                    ],
+                    "scaling": [
+                        1.1097393042453283,
+                        1.1727620814791495,
+                        1.1097393042453283
+                    ],
+                    "rotation": [
+                        0,
+                        0.6254093317402178,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200951,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 50",
+                    "id": "c8072703-6e12-4f10-b5ff-b0e8665ab1fb",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -996.9927379102412,
+                        12,
+                        4843.053942575611
+                    ],
+                    "scaling": [
+                        1.3590669120471304,
+                        1.4366648924447234,
+                        1.3590669120471304
+                    ],
+                    "rotation": [
+                        0,
+                        1.4886746399101984,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200952,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 51",
+                    "id": "e0ae9926-d528-4161-aef0-3b81faab6635",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -38.25653222773994,
+                        12,
+                        6512.462848374836
+                    ],
+                    "scaling": [
+                        0.9406465635358573,
+                        0.9624646432555457,
+                        0.9406465635358573
+                    ],
+                    "rotation": [
+                        0,
+                        5.958177247172284,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200953,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 52",
+                    "id": "9117d914-8119-4bb8-9836-b9e1e3d466ba",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6202.590058582178,
+                        12,
+                        948.8854093285676
+                    ],
+                    "scaling": [
+                        1.2151866855636178,
+                        1.2796637489333058,
+                        1.2151866855636178
+                    ],
+                    "rotation": [
+                        0,
+                        0.4011865873327825,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200954,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 53",
+                    "id": "0ce953b8-9d77-431d-aaaa-9cf75686c00a",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6363.093382554638,
+                        12,
+                        1009.5194042006132
+                    ],
+                    "scaling": [
+                        0.9704370995845819,
+                        0.9895527674353656,
+                        0.9704370995845819
+                    ],
+                    "rotation": [
+                        0,
+                        0.29843019442871593,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200955,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 54",
+                    "id": "5eb43192-1894-4633-a1b0-38c12fcb7934",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -404.6674480217823,
+                        12,
+                        6034.201097904798
+                    ],
+                    "scaling": [
+                        1.0380193762658254,
+                        1.177003573687704,
+                        1.0380193762658254
+                    ],
+                    "rotation": [
+                        0,
+                        4.198932894764386,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200956,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 55",
+                    "id": "bcfd7a0d-a095-454f-8bda-2f9b4738e4b6",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -432.03196978291123,
+                        12,
+                        5188.683858611008
+                    ],
+                    "scaling": [
+                        1.2987609091674726,
+                        1.3923854194535359,
+                        1.2987609091674726
+                    ],
+                    "rotation": [
+                        0,
+                        0.5380453971438482,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200957,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 56",
+                    "id": "f0568c45-1e07-4a64-bb14-f2cd4844690c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -224.1188961892011,
+                        12,
+                        6183.711748096957
+                    ],
+                    "scaling": [
+                        1.0134243775687295,
+                        0.8868750269166024,
+                        1.0134243775687295
+                    ],
+                    "rotation": [
+                        0,
+                        4.384626359008996,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200958,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 57",
+                    "id": "5ce218db-3cc7-4fb2-a96d-6a8834c11d04",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6381.8079586009535,
+                        12,
+                        1133.6397937795332
+                    ],
+                    "scaling": [
+                        1.1560749925934126,
+                        1.2775847108959868,
+                        1.1560749925934126
+                    ],
+                    "rotation": [
+                        0,
+                        5.369344515948467,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200959,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 58",
+                    "id": "b9e88fe4-286f-408a-bd30-16e6d3afda9d",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -350.42086496968795,
+                        12,
+                        5876.522454454806
+                    ],
+                    "scaling": [
+                        1.175807386159807,
+                        1.2013108418327474,
+                        1.175807386159807
+                    ],
+                    "rotation": [
+                        0,
+                        4.117484863369029,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200960,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 59",
+                    "id": "89b2d1d2-398a-46ee-aa7a-a08c4c7fab0c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -450.14415048535176,
+                        12,
+                        4917.262792693108
+                    ],
+                    "scaling": [
+                        1.3653937762907677,
+                        1.219536880484933,
+                        1.3653937762907677
+                    ],
+                    "rotation": [
+                        0,
+                        5.406837178211514,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200961,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 60",
+                    "id": "785e35f2-453f-4ea3-a8ca-093973024843",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -117.55477340778093,
+                        12,
+                        5426.923335425986
+                    ],
+                    "scaling": [
+                        1.320689627258428,
+                        1.4246791226272502,
+                        1.320689627258428
+                    ],
+                    "rotation": [
+                        0,
+                        4.45569298242935,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200962,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 61",
+                    "id": "33ad3045-29e1-48a5-8e6f-82e0421e666b",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -339.96868831104075,
+                        12,
+                        5326.255556338586
+                    ],
+                    "scaling": [
+                        1.204739120092587,
+                        1.3595666133524804,
+                        1.204739120092587
+                    ],
+                    "rotation": [
+                        0,
+                        2.2581023083964213,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200963,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 62",
+                    "id": "df466ba2-d141-45c9-8ce8-b9ad3229f60e",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -617.0483076093012,
+                        12,
+                        4969.09401047467
+                    ],
+                    "scaling": [
+                        1.0182713688436296,
+                        1.0414424986973658,
+                        1.0182713688436296
+                    ],
+                    "rotation": [
+                        0,
+                        2.079882992100699,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200964,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 63",
+                    "id": "e57ca390-2594-43c4-82a4-68a1cdb9a0c1",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -627.1884581899217,
+                        12,
+                        4663.583201986544
+                    ],
+                    "scaling": [
+                        1.1573204702964612,
+                        1.2690810665497303,
+                        1.1573204702964612
+                    ],
+                    "rotation": [
+                        0,
+                        3.6703477119322705,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200965,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 64",
+                    "id": "8c7adde4-3171-4414-a2a5-7ff183d54955",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -18.021015165383467,
+                        12,
+                        5790.798115400038
+                    ],
+                    "scaling": [
+                        1.3379811826804564,
+                        1.1766761291142096,
+                        1.3379811826804564
+                    ],
+                    "rotation": [
+                        0,
+                        2.569258415499264,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200966,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 65",
+                    "id": "9318c8e7-2fce-4261-a01e-b71fc29098b8",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -138.38065367116624,
+                        12,
+                        5316.353748709128
+                    ],
+                    "scaling": [
+                        1.1766716393067835,
+                        1.1542079862165389,
+                        1.1766716393067835
+                    ],
+                    "rotation": [
+                        0,
+                        6.0781012938831775,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200967,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 66",
+                    "id": "b80e27df-51d4-45ea-b38c-dd4d11fea136",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -74.41857027095676,
+                        12,
+                        5337.089456029744
+                    ],
+                    "scaling": [
+                        1.1086300212930096,
+                        1.129312832788957,
+                        1.1086300212930096
+                    ],
+                    "rotation": [
+                        0,
+                        4.284564453473826,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200968,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 67",
+                    "id": "ef04280c-e311-474e-a7f6-32eb2c73859b",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        235.16585184967417,
+                        12,
+                        5732.472037473914
+                    ],
+                    "scaling": [
+                        1.3274224771314405,
+                        1.302870046824793,
+                        1.3274224771314405
+                    ],
+                    "rotation": [
+                        0,
+                        1.7248899244549374,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200969,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 68",
+                    "id": "5dc246d5-6b10-4c6a-9b62-14b192a609cd",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -1217.7307551110773,
+                        12,
+                        4709.198848125152
+                    ],
+                    "scaling": [
+                        1.3688018900197008,
+                        1.2152268291081159,
+                        1.3688018900197008
+                    ],
+                    "rotation": [
+                        0,
+                        5.445232182975455,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200970,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "PalmTree 69",
+                    "id": "91c0b48d-0363-45e0-a691-39791ad08238",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -618.2265901184765,
+                        12,
+                        4625.699878766061
+                    ],
+                    "scaling": [
+                        1.172417574083627,
+                        1.3294841980512846,
+                        1.172417574083627
+                    ],
+                    "rotation": [
+                        0,
+                        5.2956392096322915,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200268
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200971,
+                    "billboardMode": 0
+                }
+            ],
+            "animations": [],
+            "ranges": [],
+            "layerMask": 268435455,
+            "alphaIndex": 1.7976931348623157e+308,
+            "hasVertexAlpha": false,
+            "overlayAlpha": 1,
+            "overlayColor": [
+                0,
+                0,
+                0
+            ],
+            "applyFog": true,
+            "delayLoadingFile": "assets/example.scene/geometries/f75820fb-7e08-4166-b3b2-c78ef84a7f2a.babylonbinarymeshdata",
+            "boundingBoxMaximum": [
+                31.301801681518555,
+                68.26701354980469,
+                35.11909103393555
+            ],
+            "boundingBoxMinimum": [
+                -35.49868392944336,
+                -0.32296401262283325,
+                -35.11909103393555
+            ],
+            "_binaryInfo": {
+                "positionsAttrDesc": {
+                    "count": 450,
+                    "stride": 3,
+                    "offset": 0,
+                    "dataType": 1
+                },
+                "normalsAttrDesc": {
+                    "count": 450,
+                    "stride": 3,
+                    "offset": 1800,
+                    "dataType": 1
+                },
+                "uvsAttrDesc": {
+                    "count": 300,
+                    "stride": 2,
+                    "offset": 3600,
+                    "dataType": 1
+                },
+                "colorsAttrDesc": {
+                    "count": 600,
+                    "stride": 4,
+                    "offset": 4800,
+                    "dataType": 1
+                },
+                "indicesAttrDesc": {
+                    "count": 252,
+                    "stride": 1,
+                    "offset": 7200,
+                    "dataType": 0
+                },
+                "subMeshesAttrDesc": {
+                    "count": 1,
+                    "stride": 5,
+                    "offset": 8208,
+                    "dataType": 0
+                }
+            },
+            "positions": null,
+            "normals": null,
+            "uvs": null,
+            "hasUVs": true,
+            "colors": null,
+            "indices": null
+        }
+    ],
+    "transformNodes": [],
+    "cameras": [],
+    "lights": [],
+    "materials": [
+        {
+            "tags": null,
+            "ambient": [
+                0,
+                0,
+                0
+            ],
+            "diffuse": [
+                1,
+                1,
+                1
+            ],
+            "specular": [
+                0.04,
+                0.04,
+                0.04
+            ],
+            "emissive": [
+                0.3,
+                0.32,
+                0.37
+            ],
+            "specularPower": 64,
+            "useAlphaFromDiffuseTexture": false,
+            "useEmissiveAsIllumination": false,
+            "linkEmissiveWithDiffuse": false,
+            "useSpecularOverAlpha": false,
+            "useReflectionOverAlpha": false,
+            "disableLighting": false,
+            "useObjectSpaceNormalMap": false,
+            "useParallax": false,
+            "useParallaxOcclusion": false,
+            "parallaxScaleBias": 0.05,
+            "roughness": 0,
+            "indexOfRefraction": 0.98,
+            "invertRefractionY": true,
+            "alphaCutOff": 0.4,
+            "useLightmapAsShadowmap": false,
+            "useReflectionFresnelFromSpecular": false,
+            "useGlossinessFromSpecularMapAlpha": false,
+            "maxSimultaneousLights": 8,
+            "invertNormalMapX": false,
+            "invertNormalMapY": false,
+            "twoSidedLighting": false,
+            "applyDecalMapAfterDetailMap": false,
+            "_imageProcessingConfiguration": {
+                "tags": null,
+                "colorCurves": {
+                    "tags": null,
+                    "_globalHue": 30,
+                    "_globalDensity": 0,
+                    "_globalSaturation": 0,
+                    "_globalExposure": 0,
+                    "_highlightsHue": 30,
+                    "_highlightsDensity": 0,
+                    "_highlightsSaturation": 0,
+                    "_highlightsExposure": 0,
+                    "_midtonesHue": 30,
+                    "_midtonesDensity": 0,
+                    "_midtonesSaturation": 0,
+                    "_midtonesExposure": 0
+                },
+                "_colorCurvesEnabled": false,
+                "_colorGradingEnabled": false,
+                "_colorGradingWithGreenDepth": true,
+                "_colorGradingBGR": true,
+                "_exposure": 1,
+                "_toneMappingEnabled": false,
+                "_toneMappingType": 0,
+                "_contrast": 1,
+                "_whiteBalanceEnabled": false,
+                "_temperature": 6500,
+                "_tint": 0,
+                "vignetteStretch": 0,
+                "vignetteCenterX": 0,
+                "vignetteCenterY": 0,
+                "vignetteWeight": 1.5,
+                "vignetteColor": [
+                    0,
+                    0,
+                    0,
+                    0
+                ],
+                "vignetteCameraFov": 0.5,
+                "_vignetteBlendMode": 0,
+                "_vignetteEnabled": false,
+                "_ditheringEnabled": false,
+                "_ditheringIntensity": 0.00392156862745098,
+                "_skipFinalColorClamp": false,
+                "_applyByPostProcess": false,
+                "_isEnabled": true,
+                "outputTextureWidth": 0,
+                "outputTextureHeight": 0
+            },
+            "pointsCloud": false,
+            "fillMode": 0,
+            "id": "a68100f3-56fb-4af8-9fa4-81a076db9d25",
+            "name": "SC_Props",
+            "checkReadyOnEveryCall": false,
+            "checkReadyOnlyOnce": false,
+            "state": "",
+            "alpha": 1,
+            "backFaceCulling": true,
+            "textureRepetitionMode": 0,
+            "textureRepetitionHexTilingParams": [
+                1,
+                0.6,
+                7,
+                0.5
+            ],
+            "cullBackFaces": true,
+            "_alphaMode": [
+                2
+            ],
+            "_needDepthPrePass": false,
+            "disableDepthWrite": false,
+            "disableColorWrite": false,
+            "forceDepthWrite": false,
+            "depthFunction": 0,
+            "separateCullingPass": false,
+            "fogEnabled": true,
+            "pointSize": 1,
+            "zOffset": 0,
+            "zOffsetUnits": 0,
+            "_isVertexOutputInvariant": false,
+            "stencil": {
+                "tags": null,
+                "func": 519,
+                "backFunc": 519,
+                "funcRef": 1,
+                "funcMask": 255,
+                "opStencilFail": 7680,
+                "opDepthFail": 7680,
+                "opStencilDepthPass": 7681,
+                "backOpStencilFail": 7680,
+                "backOpDepthFail": 7680,
+                "backOpStencilDepthPass": 7681,
+                "mask": 255,
+                "enabled": false
+            },
+            "uniqueId": 1798477200281,
+            "plugins": {
+                "DetailMapConfiguration": {
+                    "tags": null,
+                    "normalBlendMethod": 0,
+                    "isEnabled": false,
+                    "diffuseBlendLevel": 1,
+                    "roughnessBlendLevel": 1,
+                    "bumpLevel": 1,
+                    "name": "DetailMap",
+                    "priority": 140,
+                    "resolveIncludes": false,
+                    "registerForExtraEvents": false
+                }
+            }
+        }
+    ],
+    "geometries": {
+        "boxes": [],
+        "spheres": [],
+        "cylinders": [],
+        "toruses": [],
+        "grounds": [],
+        "planes": [],
+        "torusKnots": [],
+        "vertexData": []
+    },
+    "metadata": {
+        "parentId": 1798477200268
+    },
+    "basePoseMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+    ]
+}

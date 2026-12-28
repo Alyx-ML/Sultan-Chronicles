@@ -1,0 +1,1715 @@
+{
+    "meshes": [
+        {
+            "name": "City - Ronky City",
+            "id": "5c73c397-9651-4232-9270-afcf61cfdad3",
+            "uniqueId": 1798477200453,
+            "type": "Mesh",
+            "position": [
+                -3230,
+                14,
+                -3610
+            ],
+            "rotation": [
+                0,
+                0.6070595523497075,
+                0
+            ],
+            "scaling": [
+                1,
+                1,
+                1
+            ],
+            "localMatrix": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1
+            ],
+            "isEnabled": true,
+            "isVisible": true,
+            "infiniteDistance": false,
+            "pickable": false,
+            "receiveShadows": true,
+            "billboardMode": 0,
+            "visibility": 1,
+            "alwaysSelectAsActiveMesh": false,
+            "checkCollisions": false,
+            "ellipsoid": [
+                0.5,
+                1,
+                0.5
+            ],
+            "ellipsoidOffset": [
+                0,
+                0,
+                0
+            ],
+            "doNotSyncBoundingInfo": false,
+            "isBlocker": false,
+            "sideOrientation": 1,
+            "isUnIndexed": false,
+            "geometryUniqueId": 449,
+            "geometryId": "506d96cb-eee3-4345-b2ab-3c977b081919",
+            "subMeshes": null,
+            "materialUniqueId": 1798477200281,
+            "materialId": "a68100f3-56fb-4af8-9fa4-81a076db9d25",
+            "metadata": {
+                "parentId": 1798477200267
+            },
+            "instances": [
+                {
+                    "name": "City - Eastyyboi",
+                    "id": "d84a8429-598c-48ab-9816-c969ac6dc233",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        8600,
+                        14,
+                        6000
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.240142789066348,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200456,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Ronk's Expansion",
+                    "id": "8d9b6d5f-8aac-463f-aaa9-e3e6aee1c7f5",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5000,
+                        14,
+                        -3900
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.954590409032979,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200457,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - A New City Because My Other Cities Were Stolen",
+                    "id": "b74dcfbc-192a-412d-867e-ad5dce62ab70",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -1930,
+                        14,
+                        -4410
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        0.22543186082969346,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200458,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Steal",
+                    "id": "2b242c66-291e-4f77-a34c-7453bb3cda55",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -1700,
+                        14,
+                        4900
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        0.07254473536748136,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200459,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Tonk City Bish",
+                    "id": "1b1398eb-e2e2-412f-af09-3546a315737c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        1850,
+                        14,
+                        2970
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        0.3214177284196233,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200460,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Cultural Hub of the World",
+                    "id": "c93a595a-c370-4d73-a91c-27b3b31b7f54",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -520,
+                        14,
+                        4650
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        4.81158268134382,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200461,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Hildegar City",
+                    "id": "061db941-600f-4c6f-82b5-291331bfd2fe",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -1450,
+                        14,
+                        5320
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.675221944314455,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200462,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Gonkarama City",
+                    "id": "a312be97-a6eb-4f73-bd1e-42764c9bf0a2",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        5810,
+                        14,
+                        5250
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.743648517718281,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200463,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Coast Lyf",
+                    "id": "93456cd6-db75-47ee-95cc-05f039fe2299",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        3020,
+                        14,
+                        5520
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        4.924763091174887,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200464,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Outpost City",
+                    "id": "0ef7f9b6-55d9-4b3c-a884-a9184f01e85a",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2340,
+                        14,
+                        790
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        2.0932218996345213,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200465,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Fuckwit City",
+                    "id": "d01c7706-96c6-4459-a1d3-b78bfa075fc0",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        6970,
+                        14,
+                        5360
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.2259322588959192,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200466,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Avebroug",
+                    "id": "9336123f-70db-4d90-9751-243906375684",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4120,
+                        14,
+                        4790
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.6788530218517193,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200467,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - City of Ronk",
+                    "id": "a66bc7a0-c315-4949-8e03-8619d045fd3c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6830,
+                        14,
+                        5820
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        4.980709025505092,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200468,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Gonk Island City",
+                    "id": "85206e9e-639d-4a5d-be44-163888d772f2",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        7830,
+                        14,
+                        2920
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        6.181929417646778,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200469,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Island East",
+                    "id": "9f48b99c-b732-40fb-b1ba-a963c9baa8ee",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        8090,
+                        14,
+                        2790
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        0.9354828677605538,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200470,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Treaty City",
+                    "id": "41ab5ca7-6042-4fd0-88be-f22078e1e0c3",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3640,
+                        14,
+                        -5940
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        0.21431176407356484,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200471,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Outpost City",
+                    "id": "26973ce8-2aab-4ae2-addc-53705158402b",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -7500,
+                        14,
+                        4150
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.672637770501516,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200472,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Pro Slop City",
+                    "id": "81e61947-88f7-4249-8fc7-bc487e2e79cd",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -4530,
+                        14,
+                        -4090
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.0519444975148426,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200473,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - PONKY ISLAND CITY",
+                    "id": "a0f10144-eabb-4d4b-ad02-17374bbc0bde",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        5780,
+                        14,
+                        -2180
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.430900635785172,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200474,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - CITY FUCK YEAHH",
+                    "id": "70be23b1-c5cb-4ae8-88be-b010d4675182",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        5100,
+                        14,
+                        -6540
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.3140282435511674,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200475,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Outpost City",
+                    "id": "49f95a2d-c7d9-44ce-aa1d-6099fbe6db34",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3930,
+                        14,
+                        -4010
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.759519935405353,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200476,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Uptown Gonk",
+                    "id": "299b07d6-7c50-4b95-bc3f-b0f8bfa5b07e",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        7140,
+                        14,
+                        6570
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.4987119490719447,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200477,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - PONK CITY",
+                    "id": "6da8af51-c2b8-4d31-b134-a9e5c2ccd433",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2950,
+                        14,
+                        -4250
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.845016876393076,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200478,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Ludinburg",
+                    "id": "f545c45d-3e7c-4085-8838-c3c1386c5b43",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5050,
+                        14,
+                        5620
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.879549092780292,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200479,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Border Duty Free Shopping City",
+                    "id": "3a5f8d67-d012-4811-800c-3e04e3e97841",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -7290,
+                        14,
+                        -4490
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.9262763450100449,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200480,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - middleton",
+                    "id": "208fa8d2-a381-49fb-ac18-d6774c06eb87",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -5640,
+                        14,
+                        -5120
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.955827994596295,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200481,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Outpost City",
+                    "id": "f671b352-320d-4759-802c-ec3da75411c6",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        7480,
+                        14,
+                        5910
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.2173699127263697,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200482,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - SLOPPYGONKYCITY",
+                    "id": "b948dcc1-3e93-4658-9d1b-ab59b525390d",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -2140,
+                        14,
+                        -2850
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.2433696045766212,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200483,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - eastern city",
+                    "id": "7bb0aa05-3160-47ff-b7f5-b7a3e493eb4e",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2980,
+                        14,
+                        3650
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.721797747147234,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200484,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Outpost City",
+                    "id": "a4a63fe2-4d24-4aac-9f20-e516c3bf5eb2",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6940,
+                        14,
+                        -5290
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        6.171387234974788,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200485,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Outpost City",
+                    "id": "d41d4c8a-42c0-4404-9efb-4248f8c59889",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6940,
+                        14,
+                        -5290
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.9653926078386625,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200486,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Lander",
+                    "id": "448526c3-3374-4225-acc7-5e773c7d5ccd",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -2690,
+                        14,
+                        5280
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.848798586923975,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200487,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Olympia",
+                    "id": "45570323-1600-4d6d-970a-a24d4c0326e7",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -6810,
+                        14,
+                        6390
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        0.32371960661173277,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200488,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Vicks Vapogonk City",
+                    "id": "88764f6b-cd21-45b5-9f7c-f311b80e9178",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        5060,
+                        14,
+                        6080
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.800137613050719,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200489,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Drevous",
+                    "id": "5d581383-1527-47e9-bf8c-ac3f589f953c",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -1090,
+                        14,
+                        5410
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        5.576006959336416,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200490,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - PONKYKONKY",
+                    "id": "8c821be0-5f51-44ae-b2ca-463a07acb0ad",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        1640,
+                        14,
+                        780
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        2.2401089836252717,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200491,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Outpost City",
+                    "id": "3c4a0d4f-8afc-403e-885a-103351feae5f",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        3630,
+                        14,
+                        1110
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        0.6653271698569893,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200492,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Outpost City",
+                    "id": "1a0a4770-2cc2-4dab-9b86-bf6a19ed01dd",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        3420,
+                        14,
+                        1110
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        4.367082313935215,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200493,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - CITY HELL YEAH",
+                    "id": "bd0ece4e-b3dc-4075-8146-dd7df1610731",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        3180,
+                        14,
+                        -5900
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.664877144401485,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200494,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Far Kew",
+                    "id": "72788849-9811-4e0a-bb3a-d44b8dfd1d4a",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -7460,
+                        14,
+                        -5950
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.5245996742688073,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200495,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - WEST PONK CITY",
+                    "id": "ae096753-0757-4001-afa0-acf7a9c3e86b",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        2540,
+                        14,
+                        -4470
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.1170427574918387,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200496,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - CITY YEAH",
+                    "id": "08bb0232-3b22-450e-ae13-e51823b5fd06",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        4090,
+                        14,
+                        -5670
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        6.263112619907959,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200497,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Outpost City",
+                    "id": "b7b70bec-53fe-4936-984b-7eba285aae5f",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        -3220,
+                        14,
+                        -5290
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        1.930351613460374,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200498,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - Outpost City",
+                    "id": "dd08b70d-8f8b-4395-887d-128b502f1656",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        3240,
+                        14,
+                        470
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.333826460303249,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200499,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - PONKER CITY",
+                    "id": "7561b466-1e2f-4bae-a37b-13854f1db66e",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        5980,
+                        14,
+                        -1350
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        4.45793419633452,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200500,
+                    "billboardMode": 0
+                },
+                {
+                    "name": "City - revia",
+                    "id": "000985b1-012f-4980-b924-87e8172d36ca",
+                    "isEnabled": true,
+                    "isVisible": true,
+                    "isPickable": false,
+                    "checkCollisions": false,
+                    "position": [
+                        0,
+                        14,
+                        4360
+                    ],
+                    "scaling": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "rotation": [
+                        0,
+                        3.7984349848952483,
+                        0
+                    ],
+                    "metadata": {
+                        "parentId": 1798477200267
+                    },
+                    "animations": [],
+                    "ranges": [],
+                    "uniqueId": 1798477200501,
+                    "billboardMode": 0
+                }
+            ],
+            "animations": [],
+            "ranges": [],
+            "layerMask": 268435455,
+            "alphaIndex": 1.7976931348623157e+308,
+            "hasVertexAlpha": false,
+            "overlayAlpha": 1,
+            "overlayColor": [
+                0,
+                0,
+                0
+            ],
+            "applyFog": true,
+            "delayLoadingFile": "assets/example.scene/geometries/506d96cb-eee3-4345-b2ab-3c977b081919.babylonbinarymeshdata",
+            "boundingBoxMaximum": [
+                75,
+                115,
+                75
+            ],
+            "boundingBoxMinimum": [
+                -75,
+                0,
+                -75
+            ],
+            "_binaryInfo": {
+                "positionsAttrDesc": {
+                    "count": 2031,
+                    "stride": 3,
+                    "offset": 0,
+                    "dataType": 1
+                },
+                "normalsAttrDesc": {
+                    "count": 2031,
+                    "stride": 3,
+                    "offset": 8124,
+                    "dataType": 1
+                },
+                "uvsAttrDesc": {
+                    "count": 1354,
+                    "stride": 2,
+                    "offset": 16248,
+                    "dataType": 1
+                },
+                "colorsAttrDesc": {
+                    "count": 2708,
+                    "stride": 4,
+                    "offset": 21664,
+                    "dataType": 1
+                },
+                "indicesAttrDesc": {
+                    "count": 2160,
+                    "stride": 1,
+                    "offset": 32496,
+                    "dataType": 0
+                },
+                "subMeshesAttrDesc": {
+                    "count": 1,
+                    "stride": 5,
+                    "offset": 41136,
+                    "dataType": 0
+                }
+            },
+            "positions": null,
+            "normals": null,
+            "uvs": null,
+            "hasUVs": true,
+            "colors": null,
+            "indices": null
+        }
+    ],
+    "transformNodes": [],
+    "cameras": [],
+    "lights": [],
+    "materials": [
+        {
+            "tags": null,
+            "ambient": [
+                0,
+                0,
+                0
+            ],
+            "diffuse": [
+                1,
+                1,
+                1
+            ],
+            "specular": [
+                0.04,
+                0.04,
+                0.04
+            ],
+            "emissive": [
+                0.3,
+                0.32,
+                0.37
+            ],
+            "specularPower": 64,
+            "useAlphaFromDiffuseTexture": false,
+            "useEmissiveAsIllumination": false,
+            "linkEmissiveWithDiffuse": false,
+            "useSpecularOverAlpha": false,
+            "useReflectionOverAlpha": false,
+            "disableLighting": false,
+            "useObjectSpaceNormalMap": false,
+            "useParallax": false,
+            "useParallaxOcclusion": false,
+            "parallaxScaleBias": 0.05,
+            "roughness": 0,
+            "indexOfRefraction": 0.98,
+            "invertRefractionY": true,
+            "alphaCutOff": 0.4,
+            "useLightmapAsShadowmap": false,
+            "useReflectionFresnelFromSpecular": false,
+            "useGlossinessFromSpecularMapAlpha": false,
+            "maxSimultaneousLights": 8,
+            "invertNormalMapX": false,
+            "invertNormalMapY": false,
+            "twoSidedLighting": false,
+            "applyDecalMapAfterDetailMap": false,
+            "_imageProcessingConfiguration": {
+                "tags": null,
+                "colorCurves": {
+                    "tags": null,
+                    "_globalHue": 30,
+                    "_globalDensity": 0,
+                    "_globalSaturation": 0,
+                    "_globalExposure": 0,
+                    "_highlightsHue": 30,
+                    "_highlightsDensity": 0,
+                    "_highlightsSaturation": 0,
+                    "_highlightsExposure": 0,
+                    "_midtonesHue": 30,
+                    "_midtonesDensity": 0,
+                    "_midtonesSaturation": 0,
+                    "_midtonesExposure": 0
+                },
+                "_colorCurvesEnabled": false,
+                "_colorGradingEnabled": false,
+                "_colorGradingWithGreenDepth": true,
+                "_colorGradingBGR": true,
+                "_exposure": 1,
+                "_toneMappingEnabled": false,
+                "_toneMappingType": 0,
+                "_contrast": 1,
+                "_whiteBalanceEnabled": false,
+                "_temperature": 6500,
+                "_tint": 0,
+                "vignetteStretch": 0,
+                "vignetteCenterX": 0,
+                "vignetteCenterY": 0,
+                "vignetteWeight": 1.5,
+                "vignetteColor": [
+                    0,
+                    0,
+                    0,
+                    0
+                ],
+                "vignetteCameraFov": 0.5,
+                "_vignetteBlendMode": 0,
+                "_vignetteEnabled": false,
+                "_ditheringEnabled": false,
+                "_ditheringIntensity": 0.00392156862745098,
+                "_skipFinalColorClamp": false,
+                "_applyByPostProcess": false,
+                "_isEnabled": true,
+                "outputTextureWidth": 0,
+                "outputTextureHeight": 0
+            },
+            "pointsCloud": false,
+            "fillMode": 0,
+            "id": "a68100f3-56fb-4af8-9fa4-81a076db9d25",
+            "name": "SC_Props",
+            "checkReadyOnEveryCall": false,
+            "checkReadyOnlyOnce": false,
+            "state": "",
+            "alpha": 1,
+            "backFaceCulling": true,
+            "textureRepetitionMode": 0,
+            "textureRepetitionHexTilingParams": [
+                1,
+                0.6,
+                7,
+                0.5
+            ],
+            "cullBackFaces": true,
+            "_alphaMode": [
+                2
+            ],
+            "_needDepthPrePass": false,
+            "disableDepthWrite": false,
+            "disableColorWrite": false,
+            "forceDepthWrite": false,
+            "depthFunction": 0,
+            "separateCullingPass": false,
+            "fogEnabled": true,
+            "pointSize": 1,
+            "zOffset": 0,
+            "zOffsetUnits": 0,
+            "_isVertexOutputInvariant": false,
+            "stencil": {
+                "tags": null,
+                "func": 519,
+                "backFunc": 519,
+                "funcRef": 1,
+                "funcMask": 255,
+                "opStencilFail": 7680,
+                "opDepthFail": 7680,
+                "opStencilDepthPass": 7681,
+                "backOpStencilFail": 7680,
+                "backOpDepthFail": 7680,
+                "backOpStencilDepthPass": 7681,
+                "mask": 255,
+                "enabled": false
+            },
+            "uniqueId": 1798477200281,
+            "plugins": {
+                "DetailMapConfiguration": {
+                    "tags": null,
+                    "normalBlendMethod": 0,
+                    "isEnabled": false,
+                    "diffuseBlendLevel": 1,
+                    "roughnessBlendLevel": 1,
+                    "bumpLevel": 1,
+                    "name": "DetailMap",
+                    "priority": 140,
+                    "resolveIncludes": false,
+                    "registerForExtraEvents": false
+                }
+            }
+        }
+    ],
+    "geometries": {
+        "boxes": [],
+        "spheres": [],
+        "cylinders": [],
+        "toruses": [],
+        "grounds": [],
+        "planes": [],
+        "torusKnots": [],
+        "vertexData": []
+    },
+    "metadata": {
+        "parentId": 1798477200267
+    },
+    "basePoseMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+    ]
+}
