@@ -233,24 +233,31 @@ function pourPacked(t, { width, height, layerCount, mipmaps, transcodedFormat: f
 
 // The Khronos decoder in public/ktx works beside the page, in up to four workers.
 const helpers = new Set(), waiting = [];
+const most = Math.max(1, Math.min(Math.floor((navigator.hardwareConcurrency || 2) * 0.5), 4));
 let packs = 0; // pictures that have been asked for and are not unpacked yet
+function hire() {
+	const worker = new Worker("unpack.js");
+	const helper = { worker, job: null };
+	const end = (use) => {
+		const { job } = helper;
+		helper.job = null;
+		if (job) { packs--; use(job); }
+		handOut();
+	};
+	worker.onmessage = ({ data }) => end((job) => data.picture ? job.done(data.picture) : job.failed(new Error(data.problem)));
+	worker.onerror = (event) => end((job) => job.failed(new Error(event.message)));
+	helpers.add(helper);
+}
+/** The workers and what they load one after another are on their way before the first picture is there. */
+function hireEarly() {
+	const own = packed.astc ? "uastc_astc.wasm" : packed.bptc ? "uastc_bc7.wasm" : "uastc_rgba8_srgb_v2.wasm";
+	for (const part of ["msc_basis_transcoder.wasm", "msc_basis_transcoder.js", "zstddec.wasm", own]) fetched(`/ktx/${part}`).then(release, () => {});
+	while (helpers.size < most) hire();
+}
 function unpack(bytes) {
 	return new Promise((done, failed) => {
 		waiting.push({ bytes, done, failed });
-		const most = Math.max(1, Math.min(Math.floor((navigator.hardwareConcurrency || 2) * 0.5), 4));
-		if (helpers.size < most && ![...helpers].some((h) => !h.job)) {
-			const worker = new Worker("unpack.js");
-			const helper = { worker, job: null };
-			const end = (use) => {
-				const { job } = helper;
-				helper.job = null;
-				if (job) { packs--; use(job); }
-				handOut();
-			};
-			worker.onmessage = ({ data }) => end((job) => data.picture ? job.done(data.picture) : job.failed(new Error(data.problem)));
-			worker.onerror = (event) => end((job) => job.failed(new Error(event.message)));
-			helpers.add(helper);
-		}
+		if (helpers.size < most && ![...helpers].some((h) => !h.job)) hire();
 		handOut();
 	});
 }
@@ -1032,6 +1039,7 @@ async function start() {
 	if (!gl) throw new Error("This browser has no WebGL 2");
 	const files = FILES.map((name) => fetched(`/data/${name}`));
 	for (const file of files) file.catch(() => {}); // the first failure is reported below
+	hireEarly();
 	const env = { ...shell, ...graphics, ...pens, ...page, ...dom, ...sound };
 	const module = await WebAssembly.instantiateStreaming(fetch("sultan.wasm"), { env });
 	game = module.instance.exports;
