@@ -19,6 +19,9 @@ struct Stand { at: [f64; 3], yaw: f64, size: f64, long: f64 }
 @derive(Copy)
 struct Axle { at: [f64; 3], yaw: f64, speed: f64 }
 
+/// Buildings are drawn in squares of this size.
+const BLOCK: f64 = 3000.0
+
 struct Turning { crowd: sultan.throng.Throng, axles: Vec<Axle> }
 
 struct Square { column: f64, row: f64, hedges: sultan.model.Sculpt, fruit: Vec<Stand>, planted: bool }
@@ -58,9 +61,15 @@ pub fn Country.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sul
     ground.bind(mut m)
     let material = s.add_material(move m)
     let c = Country { lights: [], hearths: [], orchards: [], quarters: [], material, small: [], built: [], turning: [], low: false, span: 1.0, fades: sultan.fades.Fades.new() }
-    let laid = s.shape(lay_ground(relief, land), false)
+    // over the tints of the realms, under the borders; fields in squares, so that those off screen cost nothing
+    for part in lay_fields(relief, land) {
+        let laid = s.shape(part, false)
+        let mesh = s.mesh("Fields", laid, material)
+        s.meshes[mesh].alpha_index = 1.5
+    }
+    let laid = s.shape(lay_ways(relief, land), false)
     let mesh = s.mesh("Countryside", laid, material)
-    s.meshes[mesh].alpha_index = 1.5 // over the tints of the realms, under the borders
+    s.meshes[mesh].alpha_index = 1.55
     c.plant(mut s, kit, paints, relief, land)
     c.build(mut s, kit, paints, relief, land)
     c
@@ -145,18 +154,34 @@ priv fn corners_of(f: Vec<f64>) -> [[f64; 2]; 4] {
 
 priv fn far(a: [f64; 2], b: [f64; 2]) -> f64 { sultan.number.hypot(b[0] - a[0], b[1] - a[1]) }
 
-/// Fields, rivers and roads in one mesh: later ones cover earlier ones.
-priv fn lay_ground(relief: sultan.relief.Relief, land: sultan.countryside.Countryside) -> sultan.shape.Shape {
-    let q = Quilt { points: [], order: [] }
+priv fn lay_fields(relief: sultan.relief.Relief, land: sultan.countryside.Countryside) -> Vec<sultan.shape.Shape> {
     let dice = sultan.chance.Dice.new(97)
+    let known = Map.new<(i64, i64), u64>()
+    let quilts = Vec.new<Quilt>()
     for f in land.fields {
+        let mid = sultan.countryside.middle_of(f)
+        let key = (std.f64.floor(mid[0] / 2600.0).to_i64(), std.f64.floor(mid[1] / 2600.0).to_i64())
+        let at = match known.get_cloned(key) {
+            .Some(found) => found
+            .None => {
+                known.insert(key, quilts.len())
+                quilts.push(Quilt { points: [], order: [] })
+                quilts.len() - 1
+            }
+        }
         let c = corners_of(f)
         let long = (far(c[0], c[1]) + far(c[3], c[2])) / 2.0
         let deep = (far(c[0], c[3]) + far(c[1], c[2])) / 2.0
         let own = dice.roll()
         let k = f[8]
-        q.quad([[c[0][0], c[0][1], k, own, long, deep, 0.0, 0.0], [c[1][0], c[1][1], k, own, long, deep, 1.0, 0.0], [c[2][0], c[2][1], k, own, long, deep, 1.0, 1.0], [c[3][0], c[3][1], k, own, long, deep, 0.0, 1.0]])
+        quilts[at].quad([[c[0][0], c[0][1], k, own, long, deep, 0.0, 0.0], [c[1][0], c[1][1], k, own, long, deep, 1.0, 0.0], [c[2][0], c[2][1], k, own, long, deep, 1.0, 1.0], [c[3][0], c[3][1], k, own, long, deep, 0.0, 1.0]])
     }
+    [relief.lay_over(q.points, q.order, GROUND) for q in quilts]
+}
+
+/// Rivers and roads in one mesh: later ones cover earlier ones.
+priv fn lay_ways(relief: sultan.relief.Relief, land: sultan.countryside.Countryside) -> sultan.shape.Shape {
+    let q = Quilt { points: [], order: [] }
     for r in land.rivers {
         let line = Vec.new<[f64; 3]>()
         for i in 0..(r.len() / 3) { line.push([sultan.countryside.world_x(r[i * 3]), sultan.countryside.world_z(r[i * 3 + 1]), r[i * 3 + 2] * 10.0 / 2.0 + 3.0]) }
@@ -211,12 +236,14 @@ priv fn Country.plant(mut c: Country, mut s: sultan.stage.Stage, kit: sultan.mod
         let long = far(k[0], k[1])
         let deep = far(k[0], k[3])
         let kind = f[8]
-        if dice.roll() < (if kind == 3.0 || kind == ORCHARD { 0.75 } else { 0.28 }) {
+        // hedges and vines of the newer fields run in pieces, see parishes.blood
+        let own = f.len() > 9
+        if !own && dice.roll() < (if kind == 3.0 || kind == ORCHARD { 0.75 } else { 0.28 }) {
             let side = if dice.roll() < 0.5 { 0.0 } else { 1.0 }
             grow_row(mut squares, kit, relief, within(k, 0.0, side), within(k, 1.0, side), hedge, mut dice)
             if dice.roll() < 0.6 { grow_row(mut squares, kit, relief, within(k, side, 0.0), within(k, side, 1.0), hedge, mut dice) }
         }
-        if kind == 4.0 {
+        if kind == 4.0 && !own {
             let v = 5.0
             while v < deep - 3.0 {
                 grow_row(mut squares, kit, relief, within(k, 0.05, v / deep), within(k, 0.95, v / deep), vine, mut dice)
@@ -275,7 +302,10 @@ priv fn places_of(stands: Vec<Stand>) -> Vec<f32> {
 }
 
 /// Puts copies of a mesh at fixed places.
-priv fn stand(mut s: sultan.stage.Stage, mesh: u64, stands: Vec<Stand>) needs { sultan.gl.Gl } { s.crowd(mesh, places_of(stands), [], false) }
+priv fn stand(mut s: sultan.stage.Stage, mesh: u64, stands: Vec<Stand>) needs { sultan.gl.Gl } {
+    s.crowd(mesh, places_of(stands), [], false)
+    s.divide(mesh, 400.0)
+}
 
 /// Middle ground under something as wide as `reach`.
 priv fn footing(relief: sultan.relief.Relief, x: f64, z: f64, reach: f64) -> [f64; 3] {
@@ -291,14 +321,33 @@ priv fn footing(relief: sultan.relief.Relief, x: f64, z: f64, reach: f64) -> [f6
 
 priv fn Country.raise(mut c: Country, mut s: sultan.stage.Stage, paints: sultan.paints.Paints, name: str, move model: sultan.model.Model, halo: [f64; 2], stands: Vec<Stand>, hearth: f64) needs { sultan.gl.Gl } {
     let sultan.model.Model { shape, trees, lamps } = move model
-    let mesh = sultan.paints.build(move shape, mut s, name, paints.kit)
-    stand(mut s, mesh, stands)
-    s.meshes[mesh].shaded = true
-    c.built.push(mesh)
-    if move trees is .Some(green) {
-        let grown = sultan.paints.build(move green, mut s, "$name trees", paints.foliage)
-        stand(mut s, grown, stands)
-        c.built.push(grown)
+    // in squares, so that those off screen cost nothing
+    let blocks = Map.new<(i64, i64), u64>()
+    let groups = Vec.new<Vec<Stand>>()
+    for p in stands {
+        let key = (std.f64.floor(p.at[0] / BLOCK).to_i64(), std.f64.floor(p.at[2] / BLOCK).to_i64())
+        match blocks.get_cloned(key) {
+            .Some(b) => groups[b].push(p)
+            .None => {
+                blocks.insert(key, groups.len())
+                groups.push([p])
+            }
+        }
+    }
+    let built = s.shape(shape.shape, false)
+    let green: Option<u64> = if move trees is .Some(t) { .Some(s.shape(t.shape, false)) } else { .None }
+    for group in groups {
+        let mesh = s.mesh(name, built, paints.kit)
+        stand(mut s, mesh, group)
+        s.meshes[mesh].shaded = true
+        s.meshes[mesh].casts = sultan.layout.solid(s.materials[paints.kit].name)
+        c.built.push(mesh)
+        if green is .Some(g) {
+            let grown = s.mesh("$name trees", g, paints.foliage)
+            stand(mut s, grown, group)
+            s.meshes[grown].casts = sultan.layout.solid(s.materials[paints.foliage].name)
+            c.built.push(grown)
+        }
     }
     c.lights.push(sultan.daylight.LitGroup { name: name.clone(), lamps: [sultan.daylight.Lamp { at: w.at, yaw: w.yaw, wide: w.wide, high: w.high } for w in lamps], halo, places: places_of(stands), version: 0 })
     if hearth > 0.0 { for p in stands { c.hearths.push(sultan.settlements.Quarter { at: p.at, yaw: 0.0, size: 1.0, level: 5, reach: hearth }) } }

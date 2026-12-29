@@ -9,6 +9,8 @@ const BLOCK: f64 = 4500.0
 /// Points along a side of one shape in public/data/mountains.bin, and how many shapes it holds.
 const POINTS: u64 = 33
 const KINDS: u64 = 6
+/// From the middle of the smallest mountain to its side.
+const LEAST: f64 = 85.0
 
 struct Peak { x: f64, z: f64, indices: Vec<u32> }
 struct Block { geometry: u64, peaks: Vec<Peak> }
@@ -50,14 +52,13 @@ pub fn Mountains.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, rel
     m.sample("scRock", rock)
     let material = s.add_material(move m)
 
-    let towns = Vec.new<[f64; 2]>()
-    for t in l.things { if t.parent == "Settlements" { towns.push([single(t.at[0]), single(t.at[2])]) } }
+    let towns = towns_of(l)
     let keys = Vec.new<(i64, i64)>()
     let groups = Vec.new<Vec<u64>>()
     let marks = Vec.new<[f64; 3]>()
     for i in 0..l.things.len() {
+        if l.things[i].parent != "Decor" || !l.things[i].name.starts_with("Mountain") { continue }
         let t = l.things[i].clone()
-        if t.parent != "Decor" || !t.name.starts_with("Mountain") { continue }
         marks.push([t.at[0], t.at[2], t.size[0]])
         if !t.visible { continue }
         l.things[i].visible = false
@@ -96,15 +97,49 @@ pub fn Mountains.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, rel
     out
 }
 
-priv fn build(mark: sultan.layout.Thing, heights: [u8], relief: sultan.relief.Relief, towns: [[f64; 2]], mut out: sultan.shape.Shape, mut turns: Vec<f32>) -> sultan.caps.Summit {
+/// Every town with the room it needs around it.
+priv fn towns_of(l: sultan.layout.Layout) -> Vec<[f64; 3]> {
+    let towns = Vec.new<[f64; 3]>()
+    for t in l.things {
+        if t.parent != "Settlements" { continue }
+        towns.push([single(t.at[0]), single(t.at[2]), if t.name.starts_with("Stronghold") { 118.0 } else if t.name.starts_with("City") { 105.0 } else { 80.0 }])
+    }
+    towns
+}
+
+/// Moves the marks of the mountains out of the towns. To be done before anything is built around them.
+pub fn make_room(mut l: sultan.layout.Layout, relief: sultan.relief.Relief) {
+    let towns = towns_of(l)
+    for i in 0..l.things.len() {
+        if l.things[i].parent == "Decor" && l.things[i].name.starts_with("Mountain") { step_aside(mut l.things[i], relief, towns) }
+    }
+}
+
+/// A mountain that would stand in a town or a fort moves back until its foot is clear of the walls.
+priv fn step_aside(mut mark: sultan.layout.Thing, relief: sultan.relief.Relief, towns: [[f64; 3]]) {
+    for _ in 0..3u64 {
+        for t in towns {
+            let dx = mark.at[0] - t[0]
+            let dz = mark.at[2] - t[1]
+            let far = sultan.number.max(1.0, sultan.number.hypot(dx, dz))
+            let need = t[2] + LEAST * 0.75
+            if far >= need { continue }
+            mark.at[0] = t[0] + dx / far * need
+            mark.at[2] = t[1] + dz / far * need
+        }
+    }
+    if relief.height(mark.at[0], mark.at[2]) <= 0.5 { mark.visible = false }
+}
+
+priv fn build(mark: sultan.layout.Thing, heights: [u8], relief: sultan.relief.Relief, towns: [[f64; 3]], mut out: sultan.shape.Shape, mut turns: Vec<f32>) -> sultan.caps.Summit {
     let x = single(mark.at[0])
     let z = single(mark.at[2])
     let kind = std.f64.floor(chance(x, z, 1.0) * KINDS.to_f64()).to_u64()
     let wide = 205.0 * mark.size[0] * (0.85 + 0.45 * chance(x, z, 2.0))
     // a mountain next to a town makes room for it
     let room = sultan.number.INFINITY
-    for t in towns { room = sultan.number.min(room, sultan.number.hypot(t[0] - x, t[1] - z)) }
-    let half = sultan.number.min(wide, sultan.number.max(85.0, (room - 50.0) / 0.75))
+    for t in towns { room = sultan.number.min(room, sultan.number.hypot(t[0] - x, t[1] - z) - t[2]) }
+    let half = sultan.number.min(wide, sultan.number.max(LEAST, room / 0.75))
     let tall = 235.0 * mark.size[1] * (0.7 + 0.7 * std.f64.pow(chance(x, z, 3.0), 1.5)) * std.f64.sqrt(half / wide)
     let yaw = chance(x, z, 4.0) * std.f64.PI * 2.0
     let cos = std.f64.cos(yaw)

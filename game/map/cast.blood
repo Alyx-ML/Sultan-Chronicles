@@ -1,0 +1,116 @@
+/// Everyone who walks and works on the map, drawn in one go for every kind: figures of the kit close up, simple ones from
+/// above. Who stands where is up to citizens.blood and folk.blood.
+namespace sultan.cast
+
+/// The first eleven kinds are those of `sultan.model.looks()`.
+pub const CHILD: u64 = 4
+pub const PORTER: u64 = 6
+pub const BARROW: u64 = 7
+pub const HOE: u64 = 8
+pub const SHEAF: u64 = 9
+pub const GUARD: u64 = 10
+pub const REAPER: u64 = 11
+pub const WAGON: u64 = 12
+pub const PLOUGH: u64 = 13
+pub const STOOK: u64 = 14
+/// From here on those of `sultan.model.walkers()`.
+pub const SHEEP: u64 = 15
+pub const COW: u64 = 16
+pub const HORSE: u64 = 17
+pub const GOOSE: u64 = 18
+pub const DOG: u64 = 19
+pub const RIDER: u64 = 20
+pub const CAMEL: u64 = 21
+pub const MONK: u64 = 22
+pub const CART: u64 = 23
+pub const PIG: u64 = 24
+pub const MUSKETEER: u64 = 25
+pub const GOAT: u64 = 26
+
+/// How long the shadow of a kind is, beside that of a man.
+const SHADES: [f64; 27] = [1.0, 1.0, 1.0, 1.0, 0.7, 1.0, 1.0, 1.4, 1.0, 1.0, 1.0, 1.0, 3.4, 3.4, 1.2, 1.2, 2.0, 2.0, 0.6, 0.8, 2.0, 2.2, 1.0, 3.0, 1.1, 1.0, 1.1]
+
+/// Below this height of the camera the figures of the kit are drawn.
+const CLOSE: f64 = 460.0
+/// Shadows under the feet are seen up to here.
+const SHADED: f64 = 2600.0
+/// Most that are drawn at a time.
+const MOST: u64 = 7000
+
+pub struct Cast {
+    near: Vec<sultan.throng.Throng>
+    far: Vec<sultan.throng.Throng>
+    shadows: sultan.throng.Throng
+    close: bool
+    shaded: bool
+    count: u64
+}
+
+pub fn Cast.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints) -> Cast needs { sultan.gl.Gl } {
+    let own = s.materials[paints.folk].like("SC_Citizens")
+    let material = s.add_material(move own)
+    let near = Vec.new<sultan.throng.Throng>()
+    let far = Vec.new<sultan.throng.Throng>()
+    for look in sultan.model.looks() {
+        near.push(sultan.throng.Throng.new(sultan.model.townsman(kit, look), mut s, "Citizens ${near.len()}", material))
+        far.push(sultan.throng.Throng.new(sultan.model.far_townsman(kit, look), mut s, "FarCitizens ${far.len()}", material))
+    }
+    near.push(sultan.throng.Throng.new(sultan.model.alone(kit, "peasant"), mut s, "Reapers", material))
+    far.push(sultan.throng.Throng.new(sultan.model.far_reaper(kit), mut s, "FarReapers", material))
+    near.push(sultan.throng.Throng.new(sultan.model.wagon(kit), mut s, "Wagons", material))
+    far.push(sultan.throng.Throng.new(sultan.model.far_wagon(kit), mut s, "FarWagons", material))
+    near.push(sultan.throng.Throng.new(sultan.model.plough_team(kit, true), mut s, "Ploughs", material))
+    far.push(sultan.throng.Throng.new(sultan.model.plough_team(kit, false), mut s, "FarPloughs", material))
+    near.push(sultan.throng.Throng.new(sultan.model.stook(kit), mut s, "Stooks", material))
+    far.push(sultan.throng.Throng.new(sultan.model.stook(kit), mut s, "FarStooks", material))
+    for sort in sultan.model.walkers() {
+        near.push(sultan.throng.Throng.new(sultan.model.walker(kit, sort), mut s, "Walkers ${near.len()}", material))
+        far.push(sultan.throng.Throng.new(sultan.model.far_walker(kit, sort), mut s, "FarWalkers ${far.len()}", material))
+    }
+    for i in 0..near.len() {
+        s.meshes[near[i].mesh].shaded = true
+        s.meshes[far[i].mesh].shaded = true
+    }
+    let shade = sultan.stage.Material.fresh("SC_CitizenShade")
+    shade.unlit = true
+    shade.emissive = sultan.space.ZERO
+    shade.writes_depth = false
+    shade.culls = false
+    shade.alpha = 0.3
+    let dark = s.add_material(move shade)
+    let blot = sultan.model.Sculpt.new(kit, .Bare)
+    blot.flat(sultan.model.rgb(0.0, 0.0, 0.0), [[std.f64.cos(i.to_f64() * 0.785) * 2.8 + 0.8, 0.0, std.f64.sin(i.to_f64() * 0.785) * 2.3] for i in 0..8u64], [0.0, 1.0, 0.0])
+    let shadows = sultan.throng.Throng.new(move blot, mut s, "CitizenShadows", dark)
+    s.meshes[shadows.mesh].alpha_index = 1001.0 // over the sheet of the seasons
+    Cast { near, far, shadows, close: true, shaded: true, count: 0 }
+}
+
+/// How large people are drawn: true to the doors close up, larger than life from above, so that they are seen at work.
+pub fn size_at(height: f64) -> f64 { sultan.number.max(0.72, sultan.heading.true_size(height)) * sultan.number.clamp(height / 2000.0, 1.0, 2.1) * sultan.heading.near(height, 5200.0, 6600.0) }
+
+pub fn Cast.begin(mut c: Cast, height: f64) {
+    for i in 0..c.near.len() {
+        c.near[i].begin()
+        c.far[i].begin()
+    }
+    c.shadows.begin()
+    c.close = height < CLOSE
+    c.shaded = height < SHADED
+    c.count = 0
+}
+
+/// Leaning to a side and forwards, for those seen close up.
+pub fn Cast.lean(mut c: Cast, kind: u64, x: f64, y: f64, z: f64, yaw: f64, size: f64, roll: f64, pitch: f64) {
+    if c.count >= MOST { return }
+    c.count += 1
+    if c.close { c.near[kind].lean(x, y, z, yaw, size, roll, pitch) } else { c.far[kind].stand(x, y, z, yaw, size) }
+    if c.shaded { c.shadows.stand(x, y + 0.25, z, if kind >= WAGON { yaw } else { 0.0 }, size * SHADES[kind]) }
+}
+
+pub fn Cast.end(mut c: Cast, mut s: sultan.stage.Stage) {
+    for i in 0..c.near.len() {
+        c.near[i].end(mut s)
+        c.far[i].end(mut s)
+    }
+    c.shadows.end(mut s)
+}

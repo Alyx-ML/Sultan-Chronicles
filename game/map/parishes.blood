@@ -1,0 +1,411 @@
+/// The land between the places: every town, village and farm works what lies around it, in fields that follow its own lay.
+/// Hedges, walls and fences part them; trees stand along hedges and roads, and copses where nobody ploughs.
+namespace sultan.hamlets
+
+/// Crops that a field can bear, as the shader of the country knows them; 0 to 5 are wheat, stubble, fallow, meadow, vines and orchard.
+const VINEYARD: f64 = 4.0
+const ORCHARD: f64 = 5.0
+pub const PASTURE: f64 = 6.0
+const FLAX: f64 = 7.0
+const MUSTARD: f64 = 8.0
+/// Narrow strips of many families side by side.
+const STRIPS: f64 = 9.0
+
+/// What runs along the ground in pieces.
+const WALL: u64 = 0
+const FENCE: u64 = 1
+const HEDGE: u64 = 2
+const VINES: u64 = 3
+const PALISADE: u64 = 4
+const TOWNWALL: u64 = 5
+const LINES: u64 = 6
+
+/// `list` is the one of scenery.blood that it is drawn with: 0 firs, 1 leafy trees, 2 palms, 8 acacias.
+@derive(Copy)
+pub struct Tree { pub x: f64, pub z: f64, pub size: f64, pub list: u64 }
+
+/// A place whose people till the land: the middle, how far it is built up, how far its fields go, and how they lie.
+@derive(Copy)
+struct Seat { x: f64, z: f64, reach: f64, belt: f64, turn: f64, wide: f64, deep: f64 }
+
+/// Shares of what is grown, in the order of the numbers of the crops.
+priv fn crops(folk: sultan.model.Folkland) -> [f64; 10] {
+    match folk {
+        .Mild => [0.19, 0.10, 0.09, 0.07, 0.03, 0.06, 0.22, 0.05, 0.06, 0.13]
+        .Moor => [0.05, 0.10, 0.08, 0.13, 0.0, 0.01, 0.46, 0.03, 0.0, 0.14]
+        .Sands => [0.20, 0.10, 0.17, 0.02, 0.03, 0.12, 0.06, 0.05, 0.0, 0.25]
+        .Steppe => [0.13, 0.12, 0.12, 0.04, 0.0, 0.02, 0.38, 0.0, 0.03, 0.16]
+    }
+}
+
+priv fn pick_crop(folk: sultan.model.Folkland, roll: f64) -> f64 {
+    let sum = 0.0
+    let shares = crops(folk)
+    for k in 0..10u64 {
+        sum += shares[k]
+        if roll < sum { return k.to_f64() }
+    }
+    PASTURE
+}
+
+/// A number of its own for every corner where fields meet.
+priv fn jolt(i: i64, j: i64, own: f64) -> f64 { sultan.heading.fract(std.f64.sin(i.to_f64() * 127.1 + j.to_f64() * 311.7 + own * 74.7) * 43758.5453) - 0.5 }
+
+/// Lays out the fields of all places.
+pub fn Plan.till(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief) {
+    let dice = sultan.chance.Dice.new(50021)
+    let seats = Vec.new<Seat>()
+    for c in p.centres { seats.push(Seat { x: c[0], z: c[1], reach: c[2], belt: if c[2] > 150.0 { 520.0 } else { 330.0 + c[2] }, turn: dice.roll() * 1.5708, wide: 98.0 + dice.roll() * 30.0, deep: 72.0 + dice.roll() * 20.0 }) }
+    for x in p.sites {
+        let (reach, belt): (f64, f64) = match x.what {
+            .Hamlet => (46.0, 330.0)
+            .Farmstead => (28.0, 260.0)
+            .Monastery => (46.0, 230.0)
+            _ => (0.0, 0.0)
+        }
+        if reach > 0.0 { seats.push(Seat { x: x.at[0], z: x.at[2], reach, belt, turn: x.yaw, wide: 84.0 + dice.roll() * 30.0, deep: 64.0 + dice.roll() * 18.0 }) }
+    }
+    for n in 0..seats.len() {
+        let c = seats[n]
+        // only those near enough can claim any of this land
+        let others = Vec.new<Seat>()
+        for k in 0..seats.len() { if k != n && sultan.number.hypot(seats[k].x - c.x, seats[k].z - c.z) < c.reach + c.belt + seats[k].reach + seats[k].belt { others.push(seats[k]) } }
+        let (sin, cos) = (std.f64.sin(c.turn), std.f64.cos(c.turn))
+        let across = std.f64.ceil((c.reach + c.belt) / c.wide).to_i64()
+        let most = std.f64.ceil((c.reach + c.belt) / c.deep).to_i64()
+        for j in -most..=most {
+            for i in -across..=across {
+                let luck = dice.roll()
+                let crop = dice.roll()
+                let split = dice.roll()
+                let (u, v) = ((i.to_f64() + 0.5) * c.wide, (j.to_f64() + 0.5) * c.deep)
+                let far = sultan.number.hypot(u, v)
+                if far < c.reach || far > c.reach + c.belt { continue }
+                let (mx, mz) = (c.x + u * cos + v * sin, c.z + v * cos - u * sin)
+                if others.any({ o => sultan.number.hypot(o.x - mx, o.z - mz) - o.reach < far - c.reach }) { continue }
+                let folk = folk_at(relief, mx, mz)
+                let share: f64 = match folk {
+                    .Mild => 0.95
+                    .Moor => 0.86
+                    .Sands => 0.8 - 0.5 * sultan.number.clamp((far - c.reach) / 260.0, 0.0, 1.0)
+                    .Steppe => 0.84
+                }
+                if luck > share { continue }
+                // the corners are those of the neighbours too, so that crooked fields still lie side by side
+                let corners: [[f64; 2]; 4] = [[0.0; 2]; 4]
+                let k = 0u64
+                for q in [[0i64, 0], [1, 0], [1, 1], [0, 1]] {
+                    let a = (i + q[0]).to_f64() * c.wide + jolt(i + q[0], j + q[1], c.wide) * 30.0 + (if q[0] == 0 { 4.5 } else { -4.5 })
+                    let b = (j + q[1]).to_f64() * c.deep + jolt(i + q[0], j + q[1], c.deep) * 24.0 + (if q[1] == 0 { 4.5 } else { -4.5 })
+                    corners[k] = [c.x + a * cos + b * sin, c.z + b * cos - a * sin]
+                    k += 1
+                }
+                if split < 0.3 {
+                    for half in halves(corners, split < 0.2) { p.plough(mut g, relief, half, folk, 1, mut dice) }
+                } else { p.plot(mut g, relief, corners, folk, pick_crop(folk, crop), 0, mut dice) }
+            }
+        }
+    }
+    p.glean(mut g, relief, mut dice)
+}
+
+priv fn between(a: [f64; 2], b: [f64; 2], t: f64) -> [f64; 2] { [sultan.number.lerp(a[0], b[0], t), sultan.number.lerp(a[1], b[1], t)] }
+
+/// How high the waves of the woods have to be before trees take the land.
+priv fn wooded_from(folk: sultan.model.Folkland) -> f64 {
+    match folk {
+        .Mild => 0.60
+        .Moor => 0.66
+        .Sands => 0.84
+        .Steppe => 0.72
+    }
+}
+
+/// What is left between the parishes, in smaller fields that lie every way.
+priv fn Plan.glean(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief, mut dice: sultan.chance.Dice) {
+    let across = (sultan.relief.HALF_W * 2.0 / 46.0).to_u64()
+    let down = (sultan.relief.HALF_H * 2.0 / 40.0).to_u64()
+    for j in 1..down {
+        for i in 1..across {
+            let luck = dice.roll()
+            let (x, z) = (i.to_f64() * 46.0 - sultan.relief.HALF_W + (dice.roll() - 0.5) * 16.0, j.to_f64() * 40.0 - sultan.relief.HALF_H + (dice.roll() - 0.5) * 14.0)
+            let grow = dice.roll()
+            if g.has(x, z, BUILT | ROAD | RIVER | FIELD | ROCK) || relief.height(x, z) < 3.0 { continue }
+            let folk = folk_at(relief, x, z)
+            if waves(x, z) > wooded_from(folk) - 0.02 || luck > (if folk == .Sands { 0.16 } else { 0.8 }) { continue }
+            // neighbours lie alike, those further off do not
+            let turn = 0.8 * std.f64.sin(x / 640.0) + 0.7 * std.f64.cos(z / 520.0)
+            let (sin, cos) = (std.f64.sin(turn), std.f64.cos(turn))
+            for size in [1.0f64, 0.68, 0.46] {
+                let corners: [[f64; 2]; 4] = [[0.0; 2]; 4]
+                let k = 0u64
+                for q in [[-0.5f64, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] {
+                    let (a, b) = (q[0] * 104.0 * size + (dice.roll() - 0.5) * 12.0, q[1] * 80.0 * size + (dice.roll() - 0.5) * 10.0)
+                    corners[k] = [x + a * cos + b * sin, z + b * cos - a * sin]
+                    k += 1
+                }
+                let had = p.fields.len()
+                p.plot(mut g, relief, corners, folk, pick_crop(folk, grow), 2, mut dice)
+                if p.fields.len() > had { break }
+            }
+        }
+    }
+}
+
+/// Two fields out of one, with a path between them.
+priv fn halves(c: [[f64; 2]; 4], along: bool) -> [[[f64; 2]; 4]; 2] {
+    if along { [[c[0], between(c[0], c[1], 0.47), between(c[3], c[2], 0.47), c[3]], [between(c[0], c[1], 0.53), c[1], c[2], between(c[3], c[2], 0.53)]] }
+    else { [[c[0], c[1], between(c[1], c[2], 0.46), between(c[0], c[3], 0.46)], [between(c[0], c[3], 0.54), between(c[1], c[2], 0.54), c[2], c[3]]] }
+}
+
+/// A field with a crop of its own.
+pub fn Plan.plough(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief, c: [[f64; 2]; 4], folk: sultan.model.Folkland, cuts: u64, mut dice: sultan.chance.Dice) {
+    let roll = dice.roll()
+    p.plot(mut g, relief, c, folk, pick_crop(folk, roll), cuts, mut dice)
+}
+
+/// A field, or smaller ones where something is in the way.
+pub fn Plan.plot(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief, c: [[f64; 2]; 4], folk: sultan.model.Folkland, crop: f64, cuts: u64, mut dice: sultan.chance.Dice) {
+    let wide = sultan.number.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1])
+    let deep = sultan.number.hypot(c[3][0] - c[0][0], c[3][1] - c[0][1])
+    if !g.tillable(relief, c, crop == PASTURE) {
+        if cuts < 2 && sultan.number.max(wide, deep) > 66.0 { for half in halves(c, wide > deep) { p.plough(mut g, relief, half, folk, cuts + 1, mut dice) } }
+        return
+    }
+    let f = Vec.new<f64>()
+    for q in c {
+        f.push(q[0] / 10.0 + 895.0)
+        f.push(671.0 - q[1] / 10.0)
+    }
+    f.push(if (crop == VINEYARD || crop == ORCHARD) && deep < 45.0 { STRIPS } else { crop })
+    // tells the country that hedges and vines are taken care of here
+    f.push(1.0)
+    p.fields.push(move f)
+    for q in inside(inner(c)) { g.mark(q[0], q[1], 1.0, FIELD) }
+}
+
+/// Places all over a field, less than a cell apart.
+priv fn inside(c: [[f64; 2]; 4]) -> Vec<[f64; 2]> {
+    let out = Vec.new<[f64; 2]>()
+    for i in 0..=8u64 { for j in 0..=5u64 { out.push(between(between(c[0], c[1], i.to_f64() / 8.0), between(c[3], c[2], i.to_f64() / 8.0), j.to_f64() / 5.0)) } }
+    out
+}
+
+/// A field without its rim, so that neighbours do not count as being in each other's way.
+priv fn inner(c: [[f64; 2]; 4]) -> [[f64; 2]; 4] {
+    let mid = between(between(c[0], c[2], 0.5), between(c[1], c[3], 0.5), 0.5)
+    let out = c
+    for i in 0..4u64 { out[i] = between(c[i], mid, sultan.number.min(0.8, 18.0 / sultan.number.max(1.0, sultan.number.hypot(c[i][0] - mid[0], c[i][1] - mid[1])))) }
+    out
+}
+
+/// Whether a field fits: nothing in the way but a tree or two, dry, and not too steep. Beasts graze where no plough goes.
+priv fn Ground.tillable(g: Ground, relief: sultan.relief.Relief, c: [[f64; 2]; 4], grazed: bool) -> bool {
+    let low = sultan.number.INFINITY
+    let high = -sultan.number.INFINITY
+    let trees = 0u64
+    for q in inside(inner(c)) { if g.has(q[0], q[1], FIELD) { return false } }
+    for q in inside(c) {
+        if g.has(q[0], q[1], BUILT | ROAD | RIVER | ROCK) { return false }
+        if g.has(q[0], q[1], TREE) { trees += 1 }
+        let h = relief.height(q[0], q[1])
+        low = sultan.number.min(low, h)
+        high = sultan.number.max(high, h)
+    }
+    trees <= (if grazed { 12u64 } else { 6 }) && low > 2.5 && high - low < (if grazed { 44.0 } else { 30.0 })
+}
+
+/// Hedges, walls and fences around the fields, in the manner of the country, and the rows of vineyards.
+pub fn Plan.fence(mut p: Plan, relief: sultan.relief.Relief, land: sultan.countryside.Countryside) {
+    let dice = sultan.chance.Dice.new(30011)
+    let all = land.fields.clone()
+    for f in p.fields { all.push(f.clone()) }
+    for f in all {
+        let c: [[f64; 2]; 4] = [[0.0; 2]; 4]
+        for i in 0..4u64 { c[i] = [sultan.countryside.world_x(f[i * 2]), sultan.countryside.world_z(f[i * 2 + 1])] }
+        let mid: [f64; 2] = [(c[0][0] + c[2][0]) / 2.0, (c[0][1] + c[2][1]) / 2.0]
+        if relief.height(mid[0], mid[1]) < 1.0 { continue }
+        let folk = folk_at(relief, mid[0], mid[1])
+        let own = f.len() > 9
+        let pasture = f[8] == PASTURE
+        let which = dice.roll()
+        // what stands around it, and on how many of its sides
+        let (kind, share): (u64, f64) = match folk {
+            .Mild => if which < 0.46 && own { (HEDGE, 0.7) } else if which < 0.7 { (FENCE, 0.55) } else { (WALL, 0.45) }
+            .Moor => (WALL, 0.66)
+            .Sands => (WALL, 0.42)
+            .Steppe => if which < 0.6 { (FENCE, 0.5) } else { (HEDGE, 0.4) }
+        }
+        if own && f[8] == VINEYARD {
+            let deep = sultan.number.hypot(c[3][0] - c[0][0], c[3][1] - c[0][1])
+            let rows = std.f64.floor(deep / 11.0).to_u64()
+            for k in 0..rows {
+                let t = (k.to_f64() + 0.5) / rows.to_f64()
+                let (a, b) = (between(c[0], c[3], t), between(c[1], c[2], t))
+                p.lines.push((VINES, between(a, b, 0.05), between(a, b, 0.95)))
+            }
+        }
+        for i in 0..4u64 {
+            // neighbours share what stands between them
+            if dice.roll() > (if pasture { sultan.number.min(1.0, share * 1.4) } else if own { share * 0.75 } else { share }) { continue }
+            let out: [[f64; 2]; 2] = [[0.0; 2]; 2]
+            for k in 0..2u64 {
+                let v = c[(i + k) % 4]
+                let far = sultan.number.max(1.0, sultan.number.hypot(v[0] - mid[0], v[1] - mid[1]))
+                let past = if own { 4.0 } else { 8.0 }
+                out[k] = [v[0] + (v[0] - mid[0]) / far * past, v[1] + (v[1] - mid[1]) / far * past]
+            }
+            // a gate somewhere in it
+            let gap = 0.25 + dice.roll() * 0.5
+            let half = 8.0 / sultan.number.max(20.0, sultan.number.hypot(out[1][0] - out[0][0], out[1][1] - out[0][1]))
+            p.lines.push((kind, out[0], between(out[0], out[1], gap - half)))
+            p.lines.push((kind, between(out[0], out[1], gap + half), out[1]))
+        }
+    }
+}
+
+// ---- trees ---------------------------------------------------------------------------------------------------------
+
+/// The tree that belongs to a country.
+priv fn sort_of(folk: sultan.model.Folkland, luck: f64) -> u64 {
+    match folk {
+        .Mild => if luck < 0.12 { 0u64 } else { 1 }
+        .Moor => if luck < 0.72 { 0 } else { 1 }
+        .Sands => 2
+        .Steppe => if luck < 0.8 { 8 } else { 1 }
+    }
+}
+
+pub fn Plan.tree(mut p: Plan, relief: sultan.relief.Relief, x: f64, z: f64, size: f64, luck: f64) {
+    if relief.height(x, z) < 2.0 { return }
+    p.trees.push(Tree { x, z, size, list: sort_of(folk_at(relief, x, z), luck) })
+}
+
+/// Slow waves over the land, 0..1: where they are high, woods grow.
+priv fn waves(x: f64, z: f64) -> f64 { 0.5 + 0.25 * std.f64.sin(x / 210.0 + std.f64.sin(z / 330.0) * 1.7) * std.f64.cos(z / 170.0 + 0.6) + 0.25 * std.f64.sin((x + z) / 97.0 + 1.3) * std.f64.sin((x - z) / 131.0) }
+
+/// Trees along the hedges and the high roads, copses on what nobody ploughs, and a few between the houses.
+pub fn Plan.grow(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief, land: sultan.countryside.Countryside) {
+    let dice = sultan.chance.Dice.new(60013)
+    for l in p.lines.clone() {
+        let (kind, a, b) = l
+        if kind > HEDGE { continue }
+        let long = sultan.number.hypot(b[0] - a[0], b[1] - a[1])
+        let odds = if kind == HEDGE { 0.34 } else { 0.12 }
+        for k in 0..std.f64.floor(long / 24.0).to_u64() {
+            if dice.roll() > odds { continue }
+            let q = between(a, b, (k.to_f64() + dice.roll()) * 24.0 / long)
+            let size = 0.34 + dice.roll() * 0.28
+            let luck = dice.roll()
+            if g.has(q[0], q[1], BUILT | ROAD | ROCK) { continue }
+            p.tree(relief, q[0], q[1], size, luck)
+        }
+    }
+    for l in land.road_lines {
+        for i in 1..(l.len() / 2) {
+            let a: [f64; 2] = [sultan.countryside.world_x(l[i * 2 - 2]), sultan.countryside.world_z(l[i * 2 - 1])]
+            let b: [f64; 2] = [sultan.countryside.world_x(l[i * 2]), sultan.countryside.world_z(l[i * 2 + 1])]
+            let long = sultan.number.max(0.1, sultan.number.hypot(b[0] - a[0], b[1] - a[1]))
+            let (ux, uz) = ((b[0] - a[0]) / long, (b[1] - a[1]) / long)
+            for k in 0..std.num.max(1, sultan.number.round(long / 34.0).to_u64()) {
+                let q = between(a, b, (k.to_f64() + 0.5) / std.num.max(1, sultan.number.round(long / 34.0).to_u64()).to_f64())
+                // an avenue here, open road there
+                let lined = waves(q[0] * 0.5, q[1] * 0.5) > 0.5
+                for side in [-1.0f64, 1.0] {
+                    let luck = dice.roll()
+                    let size = 0.38 + dice.roll() * 0.2
+                    let off = 17.0 + dice.roll() * 3.0
+                    if dice.roll() > (if lined { 0.8 } else { 0.08 }) { continue }
+                    let (x, z) = (q[0] + uz * side * off, q[1] - ux * side * off)
+                    if g.has(x, z, BUILT | RIVER | ROCK) { continue }
+                    p.tree(relief, x, z, size, luck)
+                }
+            }
+        }
+    }
+    for j in 2..(ROWS - 2) {
+        for i in 2..(COLUMNS - 2) {
+            let (x, z) = ((i.to_f64() + 0.5) * CELL - sultan.relief.HALF_W, (j.to_f64() + 0.5) * CELL - sultan.relief.HALF_H)
+            let folk = folk_at(relief, x, z)
+            if waves(x, z) < wooded_from(folk) { continue }
+            let luck = dice.roll()
+            let (dx, dz) = (dice.roll() - 0.5, dice.roll() - 0.5)
+            let size = 0.5 + dice.roll() * 0.4
+            if luck > 0.5 || g.has(x, z, BUILT | ROAD | RIVER | FIELD | ROCK | TREE) || relief.height(x, z) < 2.5 || uneven(relief, x, z, 14.0) > 20.0 { continue }
+            p.tree(relief, x + dx * CELL, z + dz * CELL, size, luck * 2.0)
+            g.mark(x, z, 1.0, TREE)
+        }
+    }
+    for h in 0..p.houses.len() {
+        if dice.roll() > 0.13 { continue }
+        let (at, yaw) = (p.houses[h].at, p.houses[h].yaw)
+        let aside = (if dice.roll() < 0.5 { -1.0 } else { 1.0 }) * (6.0 + dice.roll() * 5.0)
+        // behind the house, away from the street
+        let (x, z) = (at[0] + std.f64.sin(yaw) * 14.0 + std.f64.cos(yaw) * aside, at[2] + std.f64.cos(yaw) * 14.0 - std.f64.sin(yaw) * aside)
+        let size = 0.3 + dice.roll() * 0.16
+        let luck = dice.roll()
+        if g.has(x, z, ROAD | RIVER) { continue }
+        p.tree(relief, x, z, size, luck)
+    }
+}
+
+/// Whether wild scrub and long grass may stand at a place.
+pub fn Ground.wild(g: Ground, x: f64, z: f64) -> bool { !g.has(x, z, BUILT | FIELD | ROAD) }
+
+// ---- what a place lives by -----------------------------------------------------------------------------------------
+
+/// Sets a working place at the edge of a town: what it is follows from what lies around.
+pub fn Plan.trade(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief, x: f64, z: f64, reach: f64, mut dice: sultan.chance.Dice) {
+    let folk = folk_at(relief, x, z)
+    let from = dice.roll() * 6.2832
+    let luck = dice.roll()
+    for k in 0..36u64 {
+        let a = from + k.to_f64() * 0.5236
+        let far = reach + 34.0 + (k / 12).to_f64() * 26.0
+        let (px, pz) = (x + std.f64.sin(a) * far, z + std.f64.cos(a) * far)
+        if g.count(px, pz, 33.0, BUILT | ROAD | RIVER | FIELD | TREE | ROCK, 1) > 0 || uneven(relief, px, pz, 27.0) > 10.0 { continue }
+        let kind = trade_of(folk, luck, g.count(px, pz, 170.0, TREE, 14) >= 14, g.count(px, pz, 190.0, ROCK, 10) >= 10, relief.height(px, pz) < 9.0)
+        p.put(mut g, relief, .Works, folk, kind, px, pz, (dice.roll() - 0.5) * 1.4, 32.0, mut dice)
+        p.path(mut g, relief, px, pz, 24.0, mut dice)
+        return
+    }
+}
+
+priv fn trade_of(folk: sultan.model.Folkland, luck: f64, wooded: bool, rocky: bool, low: bool) -> u64 {
+    if wooded && luck < 0.3 { return sultan.model.SAWYERS }
+    if rocky && luck > 0.72 { return sultan.model.QUARRY }
+    if low && luck < 0.22 { return sultan.model.SALTPANS }
+    let list: [u64; 8] = match folk {
+        .Mild => [sultan.model.KILNS, sultan.model.DYERS, sultan.model.FAIR, sultan.model.CAMP, sultan.model.PADDOCK, sultan.model.MILLHILL, sultan.model.TITHE, sultan.model.MANOR]
+        .Moor => [sultan.model.QUARRY, sultan.model.PADDOCK, sultan.model.CAMP, sultan.model.TITHE, sultan.model.DYERS, sultan.model.CHAPEL, sultan.model.MILLHILL, sultan.model.KILNS]
+        .Sands => [sultan.model.KILNS, sultan.model.CARAVAN, sultan.model.DYERS, sultan.model.CARAVAN, sultan.model.PADDOCK, sultan.model.CAMP, sultan.model.KILNS, sultan.model.CARAVAN]
+        .Steppe => [sultan.model.PADDOCK, sultan.model.PADDOCK, sultan.model.FAIR, sultan.model.KILNS, sultan.model.CAMP, sultan.model.DYERS, sultan.model.CARAVAN, sultan.model.PADDOCK]
+    }
+    list[std.num.min(7, (luck * 8.0).to_u64())]
+}
+
+/// Stakes or stone around a town, with a gap where a street leaves it, and towers along the stone ones.
+pub fn Plan.wall_in(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief, x: f64, z: f64, reach: f64, streets: Vec<Vec<[f64; 2]>>, folk: sultan.model.Folkland, stone: bool, mut dice: sultan.chance.Dice) {
+    let n = 28u64
+    let rim = Vec.new<[f64; 2]>()
+    for i in 0..n {
+        let a = i.to_f64() / n.to_f64() * 6.2832
+        let r = reach * (1.0 + 0.05 * std.f64.sin(a * 3.0 + reach))
+        rim.push([x + std.f64.sin(a) * r, z + std.f64.cos(a) * r])
+    }
+    for i in 0..n {
+        let (a, b) = (rim[i], rim[(i + 1) % n])
+        let mid = between(a, b, 0.5)
+        if g.has(mid[0], mid[1], BUILT | RIVER | ROCK) || uneven(relief, mid[0], mid[1], 12.0) > 14.0 { continue }
+        let open = false
+        for w in streets { for q in w { if sultan.number.hypot(q[0] - mid[0], q[1] - mid[1]) < 17.0 { open = true } } }
+        if stone && (i % 4 == 0 || open) {
+            for q in (if open { [a, b] } else { [a, a] }) {
+                if p.sites.any({ s => s.what == .Turret && sultan.number.hypot(s.at[0] - q[0], s.at[2] - q[1]) < 6.0 }) { continue }
+                p.sites.push(Site { what: .Turret, folk, kind: 0, at: stand(relief, q[0], q[1]), yaw: dice.roll() * 6.0, size: 1.0 })
+            }
+        }
+        if !open { p.lines.push((if stone { TOWNWALL } else { PALISADE }, a, b)) }
+        g.line(a, b, 5.0, BUILT)
+    }
+}

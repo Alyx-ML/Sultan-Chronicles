@@ -159,6 +159,86 @@ pub fn fir(mut s: Sculpt, mut dice: sultan.chance.Dice, far: bool) {
     }
 }
 
+/// A fir a few pixels high.
+pub fn distant_fir(mut s: Sculpt, mut dice: sultan.chance.Dice) {
+    let tall = dice.between(80.0, 94.0)
+    limb(mut s, [ball(0.0, -3.0, 0.0, 3.4), ball(0.0, tall * 0.96, 0.0, 0.4)], 3, PINE)
+    let dark = rgb(0.105, 0.185, 0.115)
+    let light = rgb(0.205, 0.355, 0.2)
+    for w in 0..5u64 {
+        let t = w.to_f64() / 4.0
+        let reach = lerp(25.0, 7.0, std.f64.pow(t, 0.9))
+        for k in 0..4u64 {
+            let a = w.to_f64() * 0.8 + k.to_f64() / 4.0 * FULL_TURN + dice.between(-0.2, 0.2)
+            let (cos, sin) = (std.f64.cos(a), std.f64.sin(a))
+            let y = lerp(11.0, tall * 0.9, t)
+            let tone = dice.between(0.85, 1.12)
+            let (flat, up) = ([-sin * reach * 0.8, 0.0, cos * reach * 0.8], y - lerp(10.0, -2.0, t))
+            let e = boughs()[dice.pick(2)]
+            let rows = sheet([-flat[0], y, -flat[2]], [flat[0], y, flat[2]], [cos * reach - flat[0], up, sin * reach - flat[2]], [cos * reach + flat[0], up, sin * reach + flat[2]])
+            s.leaf(rows, [[[e.l, e.b], [e.r, e.b]], [[e.l, e.t], [e.r, e.t]]], { r => shade(mix(dark, light, r.to_f64() * 0.75 + t * 0.25), tone) }, { _ => unit([cos * 0.55, 1.0, sin * 0.55]) })
+        }
+    }
+    for a in [0.4f64, 1.97] {
+        let (x, z) = (std.f64.cos(a) * 5.0, std.f64.sin(a) * 5.0)
+        let e = boughs()[0]
+        s.leaf(sheet([-x, tall * 0.86, -z], [x, tall * 0.86, z], [-x, tall * 1.06, -z], [x, tall * 1.06, z]), [[[e.l, e.b], [e.r, e.b]], [[e.l, e.t], [e.r, e.t]]], { _ => light }, { _ => UP })
+    }
+}
+
+/// The lumps of a distant oak, where `oak` has them for the same dice.
+priv fn far_lumps(mut dice: sultan.chance.Dice) -> Vec<Ball> {
+    let lumps: Vec<Ball> = [ball(0.0, 58.0, 0.0, 15.0)]
+    let turn = dice.roll() * 6.0
+    for i in 0..5u64 {
+        let a = turn + (i.to_f64() + dice.roll() * 0.5) / 5.0 * FULL_TURN
+        let out = dice.between(15.0, 23.0)
+        let at: [f64; 3] = [std.f64.cos(a) * out, dice.between(36.0, 50.0), std.f64.sin(a) * out]
+        lumps.push(Ball { at, r: dice.between(10.0, 14.5) })
+    }
+    lumps
+}
+
+/// An oak a few pixels high.
+pub fn distant_oak(mut s: Sculpt, mut dice: sultan.chance.Dice) {
+    limb(mut s, [ball(0.0, -3.0, 0.0, 5.0), ball(0.0, 52.0, 0.0, 1.4)], 3, BARK)
+    let lumps = far_lumps(mut dice)
+    crown(mut s, lumps, 3, 1.22, broad(), LEAF, mut dice)
+    for l in lumps { skeleton(mut s, l.at, l.r * 1.15, 2) }
+}
+
+/// Throws the shadow of a distant fir: the same whorls, each with a few broad boughs.
+pub fn fir_shade(mut s: Sculpt, mut dice: sultan.chance.Dice) {
+    let tall = dice.between(80.0, 94.0)
+    limb(mut s, [ball(0.0, -3.0, 0.0, 3.4), ball(0.0, tall * 0.96, 0.0, 0.4)], 3, PINE)
+    for w in 0..5u64 {
+        let t = w.to_f64() / 4.0
+        let reach = lerp(25.0, 6.0, std.f64.pow(t, 0.9))
+        for k in 0..3u64 {
+            let a = w.to_f64() * 1.1 + k.to_f64() / 3.0 * FULL_TURN
+            let (cos, sin) = (std.f64.cos(a), std.f64.sin(a))
+            let y = lerp(11.0, tall * 0.9, t)
+            let drop = lerp(10.0, -2.0, t)
+            let path: Vec<[f64; 3]> = [[0.0, y, 0.0], [cos * reach, y - drop, sin * reach]]
+            branch(mut s, path, { _ => reach * 0.95 }, [-sin, 0.0, cos], 0.16, boughs()[k % 2], false, { _ => PINE }, [0.0, 0.0, 0.0])
+        }
+    }
+}
+
+/// Throws the shadow of a distant oak: its lumps stand where those of `oak` do for the same dice.
+pub fn oak_shade(mut s: Sculpt, mut dice: sultan.chance.Dice) {
+    limb(mut s, [ball(0.0, -3.0, 0.0, 6.0), ball(0.0, 52.0, 0.0, 1.0)], 3, BARK)
+    let lumps = far_lumps(mut dice)
+    for i in 0..lumps.len() {
+        let l = lumps[i]
+        let spin = i.to_f64() * 1.7
+        // one lies flat and one stands, so that it darkens the ground at noon and in the evening
+        spray(mut s, l.at, UP, UP, l.r * 1.12, broad()[i % 2], LEAF, spin)
+        spray(mut s, l.at, [std.f64.cos(spin), 0.2, std.f64.sin(spin)], UP, l.r * 1.12, broad()[(i + 1) % 2], LEAF, spin)
+        skeleton(mut s, l.at, l.r * 1.1, 2)
+    }
+}
+
 /// Masses of leaves: sprays that face outwards from the middle of every lump.
 priv fn crown(mut s: Sculpt, lumps: Vec<Ball>, many: u64, size: f64, pictures: Vec<Cell>, leaf: Rgb, mut dice: sultan.chance.Dice) {
     let top = -sultan.number.INFINITY
@@ -226,6 +306,24 @@ pub fn oak(mut s: Sculpt, mut dice: sultan.chance.Dice, far: bool) {
     }
     crown(mut s, lumps, if far { 5 } else { 13 }, if far { 1.0 } else { 0.78 }, broad(), LEAF, mut dice)
     for l in lumps { skeleton(mut s, l.at, l.r * 1.1, if far { 3 } else { 5 }) }
+}
+
+/// The umbrella tree of the dry grassland: a forked trunk under one wide flat roof of small leaves.
+pub fn acacia(mut s: Sculpt, mut dice: sultan.chance.Dice, far: bool) {
+    let lean = dice.between(-4.0, 4.0)
+    limb(mut s, [ball(0.0, -3.0, 0.0, 3.6), ball(lean * 0.3, 8.0, 0.0, 2.6), ball(lean, 21.0, 0.6, 2.0)], if far { 4 } else { 7 }, BARK)
+    let lumps: Vec<Ball> = [ball(lean, 41.0, 0.0, 9.0)]
+    let turn = dice.roll() * 6.0
+    let spread: u64 = if far { 6 } else { 11 }
+    for i in 0..spread {
+        let a = turn + (i.to_f64() + dice.roll() * 0.5) / spread.to_f64() * std.f64.PI * 2.0
+        let out = if i % 3 == 2 { dice.between(10.0, 15.0) } else { dice.between(19.0, 27.0) }
+        let high = 39.5 + dice.between(-2.0, 2.0) - out * 0.10
+        lumps.push(ball(lean + std.f64.cos(a) * out, high, std.f64.sin(a) * out, dice.between(6.0, 8.0)))
+        if far && i % 2 == 1 { continue }
+        limb(mut s, [ball(lean, 20.0, 0.6, 1.4), ball(lean + std.f64.cos(a) * out * 0.5, 31.0, std.f64.sin(a) * out * 0.5, 0.9), ball(lean + std.f64.cos(a) * out * 0.95, high - 1.0, std.f64.sin(a) * out * 0.95, 0.3)], if far { 3 } else { 4 }, BARK)
+    }
+    crown(mut s, lumps, if far { 4 } else { 8 }, if far { 1.25 } else { 1.0 }, thick(), shade(LEAF, 0.96), mut dice)
 }
 
 /// A leaning trunk under a crown of arching feathered fronds.

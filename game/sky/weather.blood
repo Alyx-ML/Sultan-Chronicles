@@ -14,6 +14,9 @@ const DRIFT_Z: f64 = 25.0
 const RAINBOW: f64 = 34.0
 /// Seconds since something that never happened.
 const LONG_AGO: f64 = 1000000.0
+/// Seconds that a sandstorm blows, and how fast it moves.
+const SANDSTORM: f64 = 95.0
+const GALE: f64 = 95.0
 
 @derive(Copy)
 struct Shower { x: f64, z: f64, reach: f64, age: f64, life: f64, snow: bool, storm: bool, thunder: f64 }
@@ -70,6 +73,10 @@ pub struct Weather {
     pub cells: [[f64; 4]; 5]
     /// Place and brightness of the last lightning.
     pub flash: [f64; 4]
+    /// Place, reach and strength of a sandstorm on the sands.
+    pub dust: [f64; 4]
+    /// Seconds since it rose; below 0 the air is still clear.
+    priv blown: f64
     priv showers: Vec<Shower>
     priv rain: u64
     priv rain_material: u64
@@ -134,7 +141,7 @@ pub fn Weather.new(mut s: sultan.stage.Stage, move palms: Vec<[f64; 2]>, still: 
         bolts.push(bolt)
     }
     Weather {
-        cells: [[0.0; 4]; 5], flash: [0.0; 4], showers: [], rain, rain_material, rain_shape: all, bolts: move bolts, bolt_material, struck: LONG_AGO, bolt: 0
+        cells: [[0.0; 4]; 5], flash: [0.0; 4], dust: [0.0; 4], blown: -20.0, showers: [], rain, rain_material, rain_shape: all, bolts: move bolts, bolt_material, struck: LONG_AGO, bolt: 0
         palms: move palms, rainbow, rainbow_material, arch_at: sultan.space.ZERO, arch_size: 1.0, arched: LONG_AGO, share: 1.0, still, dice
     }
 }
@@ -193,6 +200,8 @@ pub fn Weather.update(mut w: Weather, mut s: sultan.stage.Stage, relief: sultan.
         w.cells[i] = [c.x, c.z, c.reach, sultan.number.max(0.0, strength) * (if c.snow { -1.0 } else { 1.0 })]
     }
 
+    if !w.still { w.blow(relief, seconds, focus, height, winter) }
+
     let shown = if w.still || w.share == 0.0 { 0.0 } else { sultan.number.clamp((FAR - height) / (FAR - NEAR), 0.0, 1.0) }
     s.meshes[w.rain].enabled = shown > 0.0
     if shown > 0.0 {
@@ -221,6 +230,29 @@ pub fn Weather.update(mut w: Weather, mut s: sultan.stage.Stage, relief: sultan.
     s.materials[w.bolt_material].number("strength", light)
 }
 
+/// Lets a wall of sand cross the desert from time to time, out of the west; rarely in winter.
+priv fn Weather.blow(mut w: Weather, relief: sultan.relief.Relief, seconds: f64, focus: [f64; 2], height: f64, winter: f64) {
+    let before = w.blown
+    w.blown += seconds
+    w.dust[0] += GALE * seconds
+    w.dust[1] += GALE * 0.22 * seconds
+    let t = w.blown
+    w.dust[3] = if t < 0.0 { 0.0 } else { sultan.number.clamp(sultan.number.min(t / 16.0, (SANDSTORM - t) / 20.0), 0.0, 1.0) }
+    if before < 0.0 && t >= 0.0 {
+        // near the player if they look at the desert, otherwise anywhere in it
+        for i in 0..14u64 {
+            let near = i < 5
+            let x = if near { focus[0] + (w.dice.roll() - 0.5) * height * 1.2 } else { (w.dice.roll() - 0.5) * 1.8 * sultan.relief.HALF_W }
+            let z = if near { focus[1] + (w.dice.roll() - 0.5) * height * 0.9 } else { (w.dice.roll() - 0.5) * 1.8 * sultan.relief.HALF_H }
+            if sultan.lands.sands(x, z) < 0.7 || relief.height(x, z) < 0.5 { continue }
+            w.dust = [x - GALE * SANDSTORM * 0.45, z - GALE * SANDSTORM * 0.1, 800.0 + w.dice.roll() * 900.0, 0.0]
+            return
+        }
+        w.blown = -30.0
+    }
+    if t > SANDSTORM { w.blown = -40.0 - w.dice.roll() * 90.0 * (1.0 + 2.0 * winter) }
+}
+
 /// The showers as the shaders take them.
 pub fn Weather.flat_cells(w: Weather) -> [f32; 20] {
     let out: [f32; 20] = [0.0; 20]
@@ -233,13 +265,12 @@ priv fn Weather.strike(mut w: Weather, mut s: sultan.stage.Stage, relief: sultan
     let r = w.dice.roll() * c.reach * 0.5
     let x = c.x + std.f64.cos(a) * r
     let z = c.z + std.f64.sin(a) * r
-    if relief.height(x, z) > 0.5 { return }
     w.flash = [x, z, 0.0, 0.0]
     w.struck = 0.0
     w.bolt = w.dice.pick(w.bolts.len())
     let size = sultan.number.clamp(height / 3500.0, 0.6, 2.2)
     let side = if w.dice.roll() < 0.5 { -size } else { size }
-    s.meshes[w.bolts[w.bolt]].world = sultan.space.compose([side, size, size], sultan.space.turn_of(turn, 0.0, 0.0), [x, 18.0, z])
+    s.meshes[w.bolts[w.bolt]].world = sultan.space.compose([side, size, size], sultan.space.turn_of(turn, 0.0, 0.0), [x, 18.0 + sultan.number.max(0.0, relief.height(x, z)), z])
 }
 
 /// A new shower: one in five where the player is looking, the rest anywhere on the map.
@@ -268,7 +299,8 @@ priv fn Weather.gather(mut w: Weather, relief: sultan.relief.Relief, focus: [f64
         reach: if front { 4500.0 + w.dice.roll() * 3500.0 } else { 700.0 + w.dice.roll() * 700.0 }
         age: w.dice.roll() * life * 0.6, life
         snow: winter > 0.25 && (front || (!warm && (sea < 9 || winter > 0.6)))
-        storm: sea >= 9 && !front && winter <= 0.6
+        // thunder rolls over the sea, and over the land in the warm months
+        storm: !front && winter <= 0.6 && (sea >= 9 || (winter < 0.15 && w.dice.roll() < 0.45))
         thunder: 3.0 + w.dice.roll() * 6.0
     }
 }

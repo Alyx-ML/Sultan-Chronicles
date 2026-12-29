@@ -3,7 +3,7 @@
 namespace sultan.meadow
 
 /// Side of the square a layer covers, between which heights of the camera it fades away, and the size of its tufts.
-const LAYERS: [[f64; 5]; 3] = [[3300.0, 1000.0, 1700.0, 7.4, 6.4], [1900.0, 650.0, 1050.0, 5.2, 5.4], [950.0, 340.0, 560.0, 3.7, 4.4]]
+const LAYERS: [[f64; 5]; 3] = [[3300.0, 1000.0, 1700.0, 8.4, 5.2], [1900.0, 650.0, 1050.0, 5.8, 4.3], [950.0, 340.0, 560.0, 3.6, 3.4]]
 const TUFTS: u64 = 270
 /// Width of one step of the height map, in units of the map.
 const STEP: f64 = 20.0
@@ -11,7 +11,7 @@ const STEP: f64 = 20.0
 pub struct Meadow { layers: [[u64; 2]; 3], low: bool }
 
 /// To be made after the atmosphere, whose map of the climate it reads.
-pub fn Meadow.new(mut s: sultan.stage.Stage, paints: sultan.paints.Paints, relief: sultan.relief.Relief, cover: u32, climate: u32) -> Meadow needs { sultan.gl.Gl } {
+pub fn Meadow.new(mut s: sultan.stage.Stage, paints: sultan.paints.Paints, relief: sultan.relief.Relief, cover: u32, climate: u32, trodden: u32) -> Meadow needs { sultan.gl.Gl } {
     let half_w = sultan.relief.HALF_W
     let half_h = sultan.relief.HALF_H
     let columns = sultan.number.round(half_w * 2.0 / STEP).to_u64()
@@ -28,6 +28,7 @@ pub fn Meadow.new(mut s: sultan.stage.Stage, paints: sultan.paints.Paints, relie
     sultan.gl.Gl.picture(growth, "/map/meadow.webp", 1)
     let plants = s.materials[paints.foliage].picture
     let stalks = s.materials[paints.bare].picture
+    let blades = sultan.blades.paint()
     let tufts = grow(mut s) // all layers are the same tufts
     let out: [[u64; 2]; 3] = [[0; 2]; 3]
     for i in 0..3u64 {
@@ -35,10 +36,12 @@ pub fn Meadow.new(mut s: sultan.stage.Stage, paints: sultan.paints.Paints, relie
         m.culls = false
         m.sample("plants", plants)
         m.sample("stalks", stalks)
+        m.sample("blades", blades)
         m.sample("heights", land)
         m.sample("growth", growth)
         m.sample("scCover", cover)
         m.sample("scClimate", climate)
+        m.sample("scTrodden", trodden)
         m.pair("size", LAYERS[i][3], LAYERS[i][4])
         m.pair("scHalf", half_w, half_h)
         m.set("burnt", [0.0f32; 32])

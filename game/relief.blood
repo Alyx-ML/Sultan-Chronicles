@@ -25,6 +25,37 @@ pub fn Relief.read(bytes: [u8]) -> Relief {
     Relief { heights }
 }
 
+/// Levels the ground for something large. Within `inner` it is flat, and out to `outer` it runs back into the land. `share`
+/// is how much of the slope goes; the shore stays where it is.
+pub fn Relief.level(mut r: Relief, x: f64, z: f64, inner: f64, outer: f64, share: f64) {
+    let total: f64 = 0.0
+    let count: f64 = 0.0
+    for i in 0..16u64 {
+        let a = i.to_f64() * 0.3927
+        let h = r.height(x + std.f64.cos(a) * inner * 0.7, z + std.f64.sin(a) * inner * 0.7)
+        if h > 1.0 {
+            total += h
+            count += 1.0
+        }
+    }
+    if count == 0.0 { return }
+    let goal = total / count
+    for j in 0..ROWS {
+        let dz = z_of(j.to_f64()) - z
+        if std.f64.abs(dz) > outer { continue }
+        for i in 0..COLUMNS {
+            let far = sultan.number.hypot(x_of(i.to_f64()) - x, dz)
+            if far >= outer { continue }
+            let at = j * COLUMNS + i
+            let h = r.at(at)
+            if h <= 0.5 { continue }
+            let t = sultan.number.clamp((outer - far) / (outer - inner), 0.0, 1.0)
+            let keep = t * t * (3.0 - 2.0 * t) * share * sultan.number.min(1.0, h / 8.0)
+            r.heights[at] = sultan.number.max(0.6, h + (goal - h) * keep).to_f32()
+        }
+    }
+}
+
 priv fn Relief.at(r: Relief, i: u64) -> f64 { r.heights[i].to_f64() }
 
 /// Height of a point of the grid, in columns from the west and rows from the north. The surface is flat between the points.

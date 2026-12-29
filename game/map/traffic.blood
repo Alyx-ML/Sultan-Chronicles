@@ -295,6 +295,14 @@ priv fn travel(mut who: Vec<Traveller>, tracks: Vec<Track>, share: f64, size: f6
     seen
 }
 
+/// Whether something this large can be on screen, itself or its image in the water.
+priv fn on_screen(sight: sultan.space.Frustum, x: f64, y: f64, z: f64, reach: f64) -> bool {
+    let b = sultan.space.no_bounds()
+    b.add([x - reach, y - reach, z - reach])
+    b.add([x + reach, y + reach, z + reach])
+    sight.sees(b)
+}
+
 /// What the travellers have to know about the world around them.
 pub struct Around {
     pub height: f64
@@ -344,11 +352,14 @@ pub fn Traffic.update(mut t: Traffic, mut s: sultan.stage.Stage, relief: sultan.
 
     let time = t.time
     let slant = t.slant
+    let sight = s.eye.sight().frustum()
     let rolling = sky.swell.share
     for v in travel(mut t.ships, t.tracks, t.share[0], ship_size, SHIP_SPEED * t.pace[0], step, 16.0) {
         let sway = t.ships[v.who].sway
         let stay = t.ships[v.who].stay
         let size = v.size
+        // at anchor its lighter may be some way off
+        if !on_screen(sight, v.x, GROUND, v.z, 160.0 * size + (if stay > 0.0 { DOCKING } else { 60.0 })) { continue }
         let sin = std.f64.sin(v.yaw)
         let cos = std.f64.cos(v.yaw)
         // rolls, and nods into the swell; close up it follows the water under its bow and stern
@@ -404,21 +415,24 @@ pub fn Traffic.update(mut t: Traffic, mut s: sultan.stage.Stage, relief: sultan.
         let y = GROUND + relief.height(v.x, v.z) + land.rise(v.x, v.z)
         // a little up and down with every step
         let foot = y - 2.0 + std.f64.abs(std.f64.sin(time * 5.0 + t.riders[v.who].sway)) * 0.5 * v.size
-        t.rider_crowd.add(v.x, foot, v.z, v.yaw, v.size)
+        let shown = on_screen(sight, v.x, y, v.z, 60.0 + 60.0 * v.size)
+        if shown { t.rider_crowd.add(v.x, foot, v.z, v.yaw, v.size) }
         light(mut t.lanterns, mut t.riders[v.who], relief, sky, .Rider, sultan.lanterns.Walker { x: v.x, y: foot, z: v.z, yaw: v.yaw, size: v.size }, step, time)
-        t.shadows.add(v.x + 3.0 * v.size, y + 0.6, v.z + v.size, v.yaw, v.size * 0.6)
+        if shown { t.shadows.add(v.x + 3.0 * v.size, y + 0.6, v.z + v.size, v.yaw, v.size * 0.6) }
     }
     for v in travel(mut t.pilgrims, t.tracks, t.share[3], cart_size, PILGRIM_SPEED * t.pace[1], step, 6.0) {
         let y = GROUND + relief.height(v.x, v.z) + land.rise(v.x, v.z)
+        if !on_screen(sight, v.x, y, v.z, 60.0 + 60.0 * v.size) { continue }
         let foot = y - 2.0 + std.f64.abs(std.f64.sin(time * 5.0 + t.pilgrims[v.who].sway)) * 0.5 * v.size
         t.pilgrim_crowd.add(v.x, foot, v.z, v.yaw, v.size)
         t.shadows.add(v.x + 3.0 * v.size, y + 0.6, v.z + v.size, v.yaw, v.size * 0.65)
     }
     for v in travel(mut t.carts, t.tracks, t.share[1], cart_size, CART_SPEED * t.pace[1], step, 5.0) {
         let y = GROUND + relief.height(v.x, v.z) + land.rise(v.x, v.z)
-        t.cart_crowd.add(v.x, y - 2.0, v.z, v.yaw, v.size)
+        let shown = on_screen(sight, v.x, y, v.z, 60.0 + 60.0 * v.size)
+        if shown { t.cart_crowd.add(v.x, y - 2.0, v.z, v.yaw, v.size) }
         light(mut t.lanterns, mut t.carts[v.who], relief, sky, .Cart, sultan.lanterns.Walker { x: v.x, y: y - 2.0, z: v.z, yaw: v.yaw, size: v.size }, step, time)
-        t.shadows.add(v.x + 5.0 * v.size, y + 0.6, v.z + 2.0 * v.size, v.yaw, v.size * 1.25)
+        if shown { t.shadows.add(v.x + 5.0 * v.size, y + 0.6, v.z + 2.0 * v.size, v.yaw, v.size * 1.25) }
     }
     if !t.still { t.fly(relief, step, sultan.heading.near(height, 5200.0, 7000.0) * sultan.number.clamp(if height < 1400.0 { height / 1400.0 } else { height / 2800.0 + 0.5 }, 0.2, 1.8), around) }
 

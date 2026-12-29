@@ -3,8 +3,6 @@
 namespace sultan.citizens
 
 const FOOT: f64 = 15.0
-/// Most of one kind that are drawn at a time.
-const MOST: u64 = 260
 const FORT: u64 = 3
 const PORT: u64 = 4
 
@@ -28,38 +26,19 @@ struct Person {
 struct Place { x: f64, z: f64, people: Vec<Person> }
 
 pub struct Citizens {
-    crowds: Vec<sultan.throng.Throng>
-    counts: [u64; 11]
-    shadows: sultan.throng.Throng
+    cast: sultan.cast.Cast
+    /// Those in the streets, on the roads and in the fields.
+    folk: sultan.folk.Folk
     places: Vec<Place>
     share: f64
     /// The middles of the fields where people work.
     farms: Vec<[f64; 2]>
 }
 
-pub fn Citizens.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints, relief: sultan.relief.Relief, land: sultan.countryside.Countryside, quarters: Vec<sultan.settlements.Quarter>) -> Citizens needs { sultan.gl.Gl } {
-    let own = s.materials[paints.folk].like("SC_Citizens")
-    let material = s.add_material(move own)
-    let crowds = Vec.new<sultan.throng.Throng>()
-    for look in sultan.model.looks() {
-        let crowd = sultan.throng.Throng.new(sultan.model.townsman(kit, look), mut s, "Citizens ${crowds.len()}", material)
-        s.meshes[crowd.mesh].shaded = true
-        crowds.push(crowd)
-    }
-    let shade = sultan.stage.Material.fresh("SC_CitizenShade")
-    shade.unlit = true
-    shade.emissive = sultan.space.ZERO
-    shade.writes_depth = false
-    shade.culls = false
-    shade.alpha = 0.3
-    let dark = s.add_material(move shade)
-    let blot = sultan.model.Sculpt.new(kit, .Bare)
-    blot.flat(sultan.model.rgb(0.0, 0.0, 0.0), [[std.f64.cos(i.to_f64() * 0.785) * 2.8 + 0.8, 0.0, std.f64.sin(i.to_f64() * 0.785) * 2.3] for i in 0..8u64], [0.0, 1.0, 0.0])
-    let shadows = sultan.throng.Throng.new(move blot, mut s, "CitizenShadows", dark)
-    s.meshes[shadows.mesh].alpha_index = 1001.0 // over the sheet of the seasons
+pub fn Citizens.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints, relief: sultan.relief.Relief, land: sultan.countryside.Countryside, streets: Vec<Vec<[f64; 2]>>, quarters: Vec<sultan.settlements.Quarter>) -> Citizens needs { sultan.gl.Gl } {
     let farms = Vec.new<[f64; 2]>()
     for f in land.fields { if f[8] < 3.0 { farms.push(sultan.countryside.middle_of(f)) } }
-    let made = Citizens { crowds, counts: [0; 11], shadows, places: [], share: 1.0, farms }
+    let made = Citizens { cast: sultan.cast.Cast.new(mut s, kit, paints), folk: sultan.folk.Folk.new(relief, land, streets), places: [], share: 1.0, farms }
     made.settle(relief, quarters)
     made
 }
@@ -77,31 +56,26 @@ pub fn Citizens.settle(mut c: Citizens, relief: sultan.relief.Relief, quarters: 
 /// 0 high, 1 medium, 2 low.
 pub fn Citizens.set_detail(mut c: Citizens, detail: u64) { c.share = [1.0f64, 0.65, 0.3][detail] }
 
-pub fn Citizens.update(mut c: Citizens, mut s: sultan.stage.Stage, sky: sultan.daylight.Daylight, time: f64, view: sultan.heading.View, winter: f64) {
-    for i in 0..c.crowds.len() { c.crowds[i].begin() }
-    c.shadows.begin()
-    c.counts = [0; 11]
-    // they would be smaller than a pixel from further up
-    let size = sultan.number.min(0.52, sultan.heading.true_size(view.height)) * sultan.number.clamp((2800.0 - view.height) / 700.0, 0.0, 1.0)
+pub fn Citizens.update(mut c: Citizens, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, sky: sultan.daylight.Daylight, time: f64, view: sultan.heading.View, season: [f64; 4]) {
+    c.cast.begin(view.height)
+    let size = sultan.cast.size_at(view.height)
+    let awake = (1.0 - 0.94 * sultan.number.clamp((sky.dark_at(view.focus[0]) - 0.15) / 0.5, 0.0, 1.0)) * (1.0 - 0.3 * season[3]) * c.share
     if size > 0.02 {
+        // between the walls there is less room
+        let tight = sultan.number.min(0.8, size)
         for p in 0..c.places.len() {
-            if !view.covers(c.places[p].x, c.places[p].z, 1.5, 1.8, 0.9) { continue }
-            let out = (1.0 - 0.94 * sultan.number.clamp((sky.dark_at(c.places[p].x) - 0.15) / 0.5, 0.0, 1.0)) * (1.0 - 0.45 * winter)
+            if !view.covers(c.places[p].x, c.places[p].z, 1.15, 1.5, 0.7) { continue }
             for k in 0..c.places[p].people.len() {
                 let one = c.places[p].people[k]
-                let here = if one.watch { 1.0 } else { sultan.number.clamp((out * c.share - one.rank) * 12.0, 0.0, 1.0) }
+                let here = if one.watch { 1.0 } else { sultan.number.clamp((awake - one.rank) * 12.0, 0.0, 1.0) }
                 if here <= 0.0 { continue }
-                let look = one.look
-                if c.counts[look] >= MOST { continue }
-                let seen = one.now(time, size * here)
-                c.counts[look] = c.counts[look] + 1
-                c.crowds[look].lean(seen.x, seen.y + seen.hop, seen.z, seen.yaw, size * here, seen.roll, seen.pitch)
-                c.shadows.add(seen.x, seen.y + 0.25, seen.z, 0.0, size * here)
+                let seen = one.now(time, tight * here)
+                c.cast.lean(one.look, seen.x, seen.y + seen.hop, seen.z, seen.yaw, tight * here, seen.roll, seen.pitch)
             }
         }
+        c.folk.update(mut c.cast, relief, view, sultan.folk.Day { time, size, out: awake, season })
     }
-    for i in 0..c.crowds.len() { c.crowds[i].end(mut s) }
-    c.shadows.end(mut s)
+    c.cast.end(mut s)
 }
 
 @derive(Copy)
@@ -228,7 +202,78 @@ priv fn Town.fill(mut t: Town, relief: sultan.relief.Relief, farms: Vec<[f64; 2]
     if t.q.level < FORT { t.city(relief) }
     else if t.q.level == FORT { t.fort() }
     else if t.q.level == PORT { t.port(relief) }
-    else { t.village(relief, farms) }
+    else if t.q.level == 5 { t.village(relief, farms) }
+    else { t.few(relief) }
+}
+
+/// The handful of people at a small place: 6 families, 7 men around a fire, 8 on the shore, 9 watchmen.
+priv fn Town.few(mut t: Town, relief: sultan.relief.Relief) {
+    let level = t.q.level
+    if level == 9 {
+        let from = t.on_land(relief, -7.0, -12.0)
+        let to = t.on_land(relief, 10.0, -11.0)
+        t.add(.Guard, [from, to], Ways { watch: true, stay: .Some(11.0), ..PLAIN })
+        return
+    }
+    if level == 10 {
+        t.bazaar(relief)
+        return
+    }
+    if level == 11 {
+        // hands at work all over the yard, two who watch them, and loads that come and go
+        for i in 0..9u64 {
+            let who = t.any([.Porter, .Barrow, .Man, .Porter, .Hoe, .Wife, .Water])
+            let (ax, az) = ((t.dice.roll() - 0.5) * 44.0, (t.dice.roll() - 0.7) * 34.0)
+            let (bx, bz) = (ax + (t.dice.roll() - 0.5) * 26.0, az + (t.dice.roll() - 0.5) * 18.0)
+            let from = t.on_land(relief, ax, az)
+            let to = t.on_land(relief, bx, bz)
+            t.add(who, [from, to], PLAIN)
+            if i == 4 { t.chat(relief, bx + 5.0, bz - 4.0, .None) }
+        }
+        return
+    }
+    t.chat(relief, if level == 8 { -2.0 } else { 4.0 }, if level == 8 { 5.0 } else { -5.0 }, .None)
+    let looks: [sultan.model.Look; 5] = if level == 6 { [.Water, .Wife, .Hoe, .Man, .Maid] } else if level == 7 { [.Man, .Elder, .Porter, .Man, .Elder] } else { [.Porter, .Man, .Porter, .Barrow, .Wife] }
+    for i in 0..(if level == 6 { 4u64 } else { 3 }) {
+        let a = t.dice.roll() * 6.28
+        let r = 9.0 + t.dice.roll() * 9.0
+        let from = t.on_land(relief, std.f64.sin(a) * r, if level == 8 { 3.0 + t.dice.roll() * 5.0 } else { std.f64.cos(a) * r })
+        let to = t.on_land(relief, std.f64.sin(a + 1.4) * r * 0.8, if level == 8 { 9.0 + t.dice.roll() * 9.0 } else { std.f64.cos(a + 1.4) * r * 0.8 })
+        t.add(looks[i], [from, to], PLAIN)
+    }
+    if level == 6 {
+        let ring = Vec.new<[f64; 3]>()
+        for i in 0..9u64 { ring.push(t.on_land(relief, 3.0 + std.f64.sin(i.to_f64() * 0.785) * 3.2, -9.0 + std.f64.cos(i.to_f64() * 0.785) * 3.2)) }
+        t.add(.Child, ring, Ways { round: true, pace: 8.0, ..PLAIN })
+    }
+}
+
+/// A market in the open: sellers behind two rows of stalls, buyers between them, talk, children and somebody at the well.
+priv fn Town.bazaar(mut t: Town, relief: sultan.relief.Relief) {
+    for i in 0..8u64 {
+        let row = i / 4
+        let x = -14.0 + (i % 4).to_f64() * 9.6
+        let z = if row == 0 { if i % 2 == 0 { -14.0 } else { -11.0 } } else { -34.0 }
+        let seller = t.any([.Man, .Wife, .Elder])
+        t.add(seller, [t.on_land(relief, x, z)], Ways { facing: .Some([if row == 0 { std.f64.PI } else { 0.0 }, 0.0]), ..PLAIN })
+        for _ in 0..2u64 {
+            let who = t.any([.Wife, .Maid, .Man, .Elder, .Porter, .Wife])
+            let from = t.on_land(relief, x + (t.dice.roll() - 0.5) * 5.0, -23.0 + (t.dice.roll() - 0.5) * 3.0)
+            let to = t.on_land(relief, -16.0 + t.dice.roll() * 32.0, -23.0 + (t.dice.roll() - 0.5) * 5.0)
+            let stay = 5.0 + t.dice.roll() * 9.0
+            t.add(who, [from, to], Ways { stay: .Some(stay), pace: 3.5, facing: .Some([t.dice.roll() * 6.28, t.dice.roll() * 6.28]), ..PLAIN })
+        }
+    }
+    for x in [-20.0f64, 21.0] { t.chat(relief, x, -20.0, .None) }
+    let well = t.on_land(relief, -9.0, -4.0)
+    let door = t.on_land(relief, -24.0, 4.0)
+    t.add(.Water, [well, door], Ways { stay: .Some(8.0), ..PLAIN })
+    let ring = Vec.new<[f64; 3]>()
+    for i in 0..9u64 { ring.push(t.on_land(relief, 20.0 + std.f64.sin(i.to_f64() * 0.785) * 4.0, -6.0 + std.f64.cos(i.to_f64() * 0.785) * 4.0)) }
+    t.add(.Child, ring, Ways { round: true, pace: 8.0, ..PLAIN })
+    let from = t.on_land(relief, -22.0, -28.0)
+    let to = t.on_land(relief, 22.0, -28.0)
+    t.add(.Guard, [from, to], Ways { stay: .Some(8.0), pace: 3.0, ..PLAIN })
 }
 
 priv fn Town.city(mut t: Town, relief: sultan.relief.Relief) {
@@ -322,30 +367,44 @@ priv fn Town.city(mut t: Town, relief: sultan.relief.Relief) {
 }
 
 priv fn Town.fort(mut t: Town) {
-    let half = sultan.model.FORT_HALF
+    let half = t.q.half
+    let yard = 2.5
     for a in [0.0f64, std.f64.PI] {
         let s = std.f64.cos(a)
         for side in [-3.6f64, 3.6] {
-            let post = t.put(side, s * (half + 4.0), 0.0)
+            let post = t.put(side, s * (half + 4.0), 2.4)
             t.guard([post], a)
         }
         let who = t.any([.Porter, .Barrow])
-        let inside = t.put(-1.5, s * 30.0, 2.4)
-        let gate = t.put(-1.5, s * (half + 2.0), 0.8)
+        let inside = t.put(-1.5, s * half * 0.55, 2.6)
+        let gate = t.put(-1.5, s * (half + 2.0), 2.5)
         t.add(who, [inside, gate], PLAIN)
     }
     // sentries on their round, and a squad at drill
-    for x in [-18.0f64, 18.0] {
-        let from = t.put(x, -40.0, 2.1)
-        let to = t.put(x, 40.0, 2.1)
+    for x in [-0.33f64, 0.33] {
+        let from = t.put(x * half, -half * 0.7, yard)
+        let to = t.put(x * half, half * 0.7, yard)
         t.add(.Guard, [from, to], Ways { watch: true, pace: 4.0, ..PLAIN })
     }
+    // the watch on the walls: up and down between the towers, on either side of a gate
+    for q in 0..4u64 {
+        let a = q.to_f64() * std.f64.PI / 2.0
+        let (sin, cos) = (std.f64.sin(a), std.f64.cos(a))
+        let gate = q % 2 == 0
+        let beats: Vec<(f64, f64)> = if gate { [(-half + 13.0, -14.0), (14.0, half - 13.0)] } else { [(-half + 13.0, -12.0), (12.0, half - 13.0)] }
+        for b in beats {
+            let line = -half + 3.0
+            let from = t.put(b.0 * cos + line * sin, line * cos - b.0 * sin, t.q.walk)
+            let to = t.put(b.1 * cos + line * sin, line * cos - b.1 * sin, t.q.walk)
+            t.add(.Guard, [from, to], Ways { watch: true, pace: 3.4, stay: .Some(9.0), facing: .Some([a + std.f64.PI, a + std.f64.PI]), ..PLAIN })
+        }
+    }
     for i in 0..6u64 {
-        let post = t.put(9.0 + (i % 3).to_f64() * 4.0, -34.0 + (i / 3).to_f64() * 5.0, 2.1)
+        let post = t.put(9.0 + (i % 3).to_f64() * 4.0, -half * 0.6 + (i / 3).to_f64() * 5.0, yard)
         t.add(.Guard, [post], Ways { facing: .Some([std.f64.PI, 0.0]), ..PLAIN })
     }
-    let well = t.put(-20.0, -26.0, 2.1)
-    let kitchen = t.put(-14.0, 10.0, 2.1)
+    let well = t.put(-half * 0.36, -half * 0.46, yard)
+    let kitchen = t.put(-half * 0.34, half * 0.1, yard)
     t.add(.Water, [well, kitchen], PLAIN)
 }
 

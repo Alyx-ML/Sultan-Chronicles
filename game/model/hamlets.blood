@@ -1,0 +1,764 @@
+/// The small places of the 1600s, built the way each country builds: timber and thatch in the mild lands, low stone crofts on
+/// the moors, mud brick in the desert, round huts on the grassland. Then all that lies further out: ruins, monasteries,
+/// shrines, watchtowers, camps and coves. Fronts look to -z; what stands by the sea has the water at -z.
+namespace sultan.model
+
+@derive(Copy, Eq)
+pub enum Folkland { Mild, Moor, Sands, Steppe }
+
+const THATCH: Rgb = Rgb { r: 0.56, g: 0.45, b: 0.26, skin: .Thatch }
+const TURF_ROOF: Rgb = Rgb { r: 0.31, g: 0.35, b: 0.16, skin: .Thatch }
+const FIELDSTONE: Rgb = Rgb { r: 0.53, g: 0.51, b: 0.47, skin: .Rubble }
+const MUD: Rgb = Rgb { r: 0.78, g: 0.60, b: 0.41, skin: .None }
+const DAUB: Rgb = Rgb { r: 0.64, g: 0.49, b: 0.34, skin: .Earth }
+const LOAM: Rgb = Rgb { r: 0.30, g: 0.21, b: 0.13, skin: .Earth }
+const CLOTH: Rgb = Rgb { r: 0.86, g: 0.8, b: 0.66, skin: .Sail }
+const GLOOM: Rgb = Rgb { r: 0.07, g: 0.055, b: 0.045, skin: .None }
+
+// ---- parts ---------------------------------------------------------------------------------------------------------
+
+/// Field stones under a house, deep enough for a slope.
+priv fn plinth(mut s: Sculpt, wide: f64, deep: f64) { s.block(shade(FIELDSTONE, 0.86), [0.0, -5.6, 0.0], [wide, 12.6, deep]) }
+
+/// A window that shows light at night, on a wall that looks to -z.
+priv fn pane_lit(mut s: Sculpt, mut lamps: Vec<Window>, x: f64, y: f64, z: f64, wide: f64, high: f64) {
+    s.flat(GLOOM, pane(x, y, z - 0.12, wide / 2.0, high / 2.0), [0.0, 0.0, -1.0])
+    lamps.push(Window { at: s.spot([x, y, z - 0.3]), yaw: s.yaw() + std.f64.PI, wide: wide * s.size(), high: high * s.size() })
+}
+
+/// A roof along x over walls of this size, with its gables.
+priv fn gable(mut s: Sculpt, roof: Rgb, wall: Rgb, wide: f64, deep: f64, y: f64, rise: f64, over: f64) {
+    let w = wide / 2.0
+    let d = deep / 2.0
+    let low = y - rise * over / d
+    for side in [-1.0f64, 1.0] {
+        let z = (d + over) * side
+        s.flat_seen(roof, [[-w - over, low, z], [w + over, low, z], [w + over, y + rise, 0.0], [-w - over, y + rise, 0.0]], unit([0.0, d, rise * side]), unit([0.0, d, rise * side]))
+        s.flat(shade(roof, 0.55), [[-w - over, low - 0.9, z], [w + over, low - 0.9, z], [w + over, low, z], [-w - over, low, z]], [0.0, 0.0, side])
+        s.flat(wall, [[w * side, y, -d], [w * side, y, d], [w * side, y + rise, 0.0]], [side, 0.0, 0.0])
+        s.flat(shade(roof, 0.6), [[(w + over) * side, low - 0.9, -d - over], [(w + over) * side, y + rise, 0.0], [(w + over) * side, low - 0.9, d + over], [(w + over) * side, y + rise - 1.3, 0.0]], [side, 0.0, 0.0])
+    }
+    s.pole(shade(roof, 0.8), [-w - over, y + rise, 0.0], [w + over, y + rise, 0.0], 0.55, 0.55, 5)
+}
+
+/// A long low house of field stones under turf or thatch, as on the moors.
+priv fn croft(mut s: Sculpt, mut dice: sultan.chance.Dice, mut lamps: Vec<Window>, long: f64) {
+    let tone = 0.92 + dice.roll() * 0.2
+    let stone = shade(FIELDSTONE, tone)
+    s.block(stone, [0.0, -1.0, 0.0], [long, 14.0, 9.0])
+    s.block(shade(stone, 0.84), [0.0, -5.0, 0.0], [long + 1.0, 11.0, 10.0])
+    gable(mut s, shade(if dice.roll() < 0.6 { TURF_ROOF } else { THATCH }, 0.9 + dice.roll() * 0.25), stone, long, 9.0, 6.0, 5.6, 1.3)
+    s.block(shade(stone, 0.92), [long * 0.5 - 1.4, 9.6, 0.0], [2.4, 7.4, 2.6])
+    // ropes with stones hold the roof in the storms
+    for k in 0..3u64 {
+        let x = (k.to_f64() - 1.0) * long * 0.3
+        s.pole(shade(TIMBER, 1.4), [x, 4.9, -5.9], [x, 11.9, 0.0], 0.14, 0.14, 3)
+    }
+    s.flat(shade(TIMBER, 0.8), pane(-long * 0.12, 3.0, -4.65, 1.3, 2.7), [0.0, 0.0, -1.0])
+    pane_lit(mut s, mut lamps, long * 0.2, 3.7, -4.5, 1.7, 1.6)
+}
+
+/// A house of mud bricks with a flat roof and perhaps a second storey.
+priv fn adobe(mut s: Sculpt, mut dice: sultan.chance.Dice, mut lamps: Vec<Window>, wide: f64, deep: f64) {
+    let mud = shade(MUD, 0.9 + dice.roll() * 0.22)
+    let high = 9.0 + dice.roll() * 2.0
+    let d = deep / 2.0
+    s.block(shade(mud, 0.82), [0.0, -5.0, 0.0], [wide + 0.8, 12.0, deep + 0.8])
+    s.block(mud, [0.0, high / 2.0, 0.0], [wide, high, deep])
+    for side in [-1.0f64, 1.0] {
+        s.block(shade(mud, 1.06), [0.0, high + 0.7, side * (d - 0.4)], [wide, 1.5, 0.8])
+        s.block(shade(mud, 1.06), [side * (wide / 2.0 - 0.4), high + 0.7, 0.0], [0.8, 1.5, deep])
+    }
+    // the beams of the roof stick out of the wall
+    for k in 0..4u64 {
+        let x = (k.to_f64() - 1.5) * wide * 0.23
+        s.pole(TIMBER, [x, high - 1.3, -d + 0.2], [x, high - 1.3, -d - 1.5], 0.3, 0.26, 4)
+    }
+    s.flat(shade(TIMBER, 0.9), pane(-wide * 0.18, 3.0, -d - 0.14, 1.3, 2.8), [0.0, 0.0, -1.0])
+    pane_lit(mut s, mut lamps, wide * 0.2, 5.4, -d, 1.4, 1.9)
+    if dice.roll() < 0.55 {
+        let w = wide * 0.55
+        s.block(shade(mud, 1.04), [wide * 0.2, high + 4.2, deep * 0.12], [w, 8.4, deep * 0.72])
+        s.block(shade(mud, 1.1), [wide * 0.2, high + 8.8, deep * 0.12], [w + 0.6, 0.9, deep * 0.72 + 0.6])
+        let up = s.enter([wide * 0.2, high, deep * 0.12 - deep * 0.36], 0.0, 1.0)
+        pane_lit(mut s, mut lamps, 0.0, 4.6, 0.0, 1.4, 2.0)
+        s.leave(up)
+    }
+    // a ladder leans on the wall
+    let lx = -wide / 2.0 - 0.5
+    for z in [-1.0f64, 0.9] { s.pole(TIMBER, [lx - 3.0, 0.0, z], [lx, high + 2.6, z], 0.2, 0.2, 3) }
+    for k in 1..6u64 {
+        let t = k.to_f64() / 6.0
+        s.pole(TIMBER, [lx - 3.0 * (1.0 - t), (high + 2.6) * t, -1.0], [lx - 3.0 * (1.0 - t), (high + 2.6) * t, 0.9], 0.15, 0.15, 3)
+    }
+    if dice.roll() < 0.6 {
+        // shade of reeds in front of the door
+        s.flat(shade(THATCH, 1.05), [[-wide * 0.45, 7.4, -d - 6.4], [wide * 0.1, 7.4, -d - 6.4], [wide * 0.1, 8.0, -d], [-wide * 0.45, 8.0, -d]], UP)
+        for x in [-wide * 0.43, wide * 0.08] { s.pole(TIMBER, [x, -3.0, -d - 6.0], [x, 7.4, -d - 6.0], 0.28, 0.24, 4) }
+    }
+}
+
+/// A round hut of daub under a cone of thatch.
+priv fn rondavel(mut s: Sculpt, mut dice: sultan.chance.Dice, mut lamps: Vec<Window>, r: f64) {
+    let daub = shade(DAUB, 0.88 + dice.roll() * 0.3)
+    s.pole(shade(daub, 0.8), [0.0, -8.0, 0.0], [0.0, 0.8, 0.0], r * 1.05, r * 1.04, 10)
+    s.pole(daub, [0.0, 0.8, 0.0], [0.0, 6.2, 0.0], r, r * 0.98, 10)
+    let straw = shade(THATCH, 0.86 + dice.roll() * 0.3)
+    turned(mut s, straw, [[r * 1.42, 4.7], [r * 1.0, 7.4], [r * 0.45, 11.0], [0.12, 13.6]], 10)
+    s.pole(shade(straw, 0.7), [0.0, 12.8, 0.0], [0.0, 15.2, 0.0], 0.7, 0.2, 5)
+    s.flat(GLOOM, pane(0.0, 2.7, -r * 0.985, 1.25, 2.4), [0.0, 0.0, -1.0])
+    lamps.push(Window { at: s.spot([0.0, 2.6, -r - 0.2]), yaw: s.yaw() + std.f64.PI, wide: 1.9 * s.size(), high: 3.8 * s.size() })
+    // a painted band
+    s.pole(shade(daub, 0.62), [0.0, 1.2, 0.0], [0.0, 2.0, 0.0], r * 1.012, r * 1.012, 10)
+}
+
+/// The kind of house that people build here.
+priv fn home(mut s: Sculpt, kit: Kit, land: Folkland, mut dice: sultan.chance.Dice, mut lamps: Vec<Window>, at: [f64; 3], yaw: f64) {
+    let was = s.enter(at, yaw, 1.0)
+    match land {
+        .Mild => {
+            plinth(mut s, 14.6, 12.6)
+            let size = GROWN * (0.84 + dice.roll() * 0.12)
+            let name = COTTAGES[dice.pick(4)].clone()
+            let paint = tinted(mut dice)
+            lamps.append_move(s.part(kit, name, NOWHERE, 0.0, [size, size, size], paint, .None))
+        }
+        .Moor => {
+            let long = 15.0 + dice.roll() * 6.0
+            croft(mut s, mut dice, mut lamps, long)
+        }
+        .Sands => {
+            let wide = 13.0 + dice.roll() * 5.0
+            let deep = 11.0 + dice.roll() * 3.0
+            adobe(mut s, mut dice, mut lamps, wide, deep)
+        }
+        .Steppe => {
+            let r = 4.8 + dice.roll() * 1.3
+            rondavel(mut s, mut dice, mut lamps, r)
+        }
+    }
+    s.leave(was)
+}
+
+/// Posts and rails from one place to the next; a missing one leaves a gap.
+priv fn rails(mut s: Sculpt, points: [[f64; 2]], wood: Rgb, high: f64) {
+    for i in 1..points.len() {
+        let (a, b) = (points[i - 1], points[i])
+        let n = std.num.max(1, sultan.number.round(sultan.number.hypot(b[0] - a[0], b[1] - a[1]) / 6.5).to_u64())
+        for k in 0..=n {
+            let t = k.to_f64() / n.to_f64()
+            let x = lerp(a[0], b[0], t)
+            let z = lerp(a[1], b[1], t)
+            s.pole(wood, [x, -4.0, z], [x, high + 0.4, z], 0.3, 0.24, 4)
+        }
+        for y in [high * 0.48, high * 0.9] { s.pole(shade(wood, 1.12), [a[0], y, a[1]], [b[0], y, b[1]], 0.2, 0.18, 3) }
+    }
+}
+
+/// A dry wall of field stones from one place to the next.
+priv fn stones(mut s: Sculpt, mut dice: sultan.chance.Dice, points: [[f64; 2]], color: Rgb, high: f64) {
+    for i in 1..points.len() {
+        let (a, b) = (points[i - 1], points[i])
+        let far = sultan.number.hypot(b[0] - a[0], b[1] - a[1])
+        let was = s.enter([a[0], 0.0, a[1]], std.f64.atan2(-(b[1] - a[1]), b[0] - a[0]), 1.0)
+        let n = std.num.max(1, sultan.number.round(far / 7.0).to_u64())
+        for k in 0..n {
+            let top = high * (0.86 + dice.roll() * 0.28)
+            let long = far / n.to_f64()
+            s.block(shade(color, 0.86 + dice.roll() * 0.28), [(k.to_f64() + 0.5) * long, top / 2.0 - 2.5, 0.0], [long + 0.2, top + 5.0, 1.7])
+        }
+        s.leave(was)
+    }
+}
+
+/// Beds of cabbages, beans and herbs.
+priv fn garden(mut s: Sculpt, mut dice: sultan.chance.Dice, x: f64, z: f64, beds: u64) {
+    for i in 0..beds {
+        let bx = x + i.to_f64() * 4.0
+        s.block(LOAM, [bx, 0.1, z], [2.8, 0.9, 13.0])
+        let green = [rgb(0.30, 0.42, 0.16), rgb(0.42, 0.50, 0.24), rgb(0.24, 0.36, 0.20)][dice.pick(3)]
+        for k in 0..6u64 {
+            let size = 0.7 + dice.roll() * 0.5
+            s.pole(shade(green, 0.85 + dice.roll() * 0.3), [bx, 0.4, z - 5.4 + k.to_f64() * 2.15], [bx, 0.6 + size * 1.5, z - 5.4 + k.to_f64() * 2.15], size, size * 0.35, 5)
+        }
+    }
+}
+
+/// Split logs under the eaves.
+priv fn logs(mut s: Sculpt, x: f64, z: f64, yaw: f64) {
+    let was = s.enter([x, 0.0, z], yaw, 1.0)
+    for r in 0..3u64 { for k in 0..(4 - r) { s.pole(shade(TIMBER, 1.5 + 0.2 * ((k + r) % 2).to_f64()), [(k.to_f64() + r.to_f64() * 0.5) * 1.5 - 2.2, 0.7 + r.to_f64() * 1.25, -2.6], [(k.to_f64() + r.to_f64() * 0.5) * 1.5 - 2.2, 0.7 + r.to_f64() * 1.25, 2.6], 0.72, 0.72, 5) } }
+    s.leave(was)
+}
+
+/// A fire between stones, which glows at night.
+priv fn campfire(mut s: Sculpt, mut lamps: Vec<Window>, x: f64, z: f64) {
+    s.pole(rgb(0.13, 0.1, 0.08), [x, -1.0, z], [x, 0.5, z], 2.1, 1.7, 7)
+    for i in 0..3u64 {
+        let a = i.to_f64() * 2.1
+        s.pole(TIMBER, [x + std.f64.sin(a) * 1.8, 0.3, z + std.f64.cos(a) * 1.8], [x - std.f64.sin(a) * 0.4, 2.6, z - std.f64.cos(a) * 0.4], 0.3, 0.2, 4)
+        lamps.push(Window { at: s.spot([x, 2.0, z]), yaw: s.yaw() + a, wide: 2.2 * s.size(), high: 3.0 * s.size() })
+    }
+}
+
+/// An open boat, pulled up on land or afloat.
+priv fn boat(mut s: Sculpt, x: f64, y: f64, z: f64, yaw: f64, size: f64, color: Rgb) {
+    let was = s.enter([x, y, z], yaw, size)
+    for side in [-1.0f64, 1.0] {
+        let rows: Vec<[f64; 3]> = [[0.0, 2.9, -7.2], [2.1 * side, 2.3, -3.4], [2.6 * side, 2.1, 0.8], [1.8 * side, 2.4, 5.6]]
+        let keel: Vec<[f64; 3]> = [[0.0, 0.4, -5.8], [0.9 * side, 0.0, -3.0], [1.2 * side, 0.0, 0.8], [0.9 * side, 0.3, 5.0]]
+        for i in 1..4u64 { s.flat(shade(color, 0.92 + 0.08 * (i % 2).to_f64()), [keel[i - 1], keel[i], rows[i], rows[i - 1]], unit([side, 0.3, 0.0])) }
+        for i in 1..4u64 { s.flat_seen(shade(color, 0.7), [keel[i - 1], keel[i], rows[i], rows[i - 1]], unit([-side, 0.6, 0.0]), [-side, 0.3, 0.0]) }
+    }
+    s.flat(shade(color, 0.6), [[0.0, 0.5, -5.6], [1.1, 0.4, -3.0], [1.3, 0.4, 0.8], [1.0, 0.6, 5.0], [-1.0, 0.6, 5.0], [-1.3, 0.4, 0.8], [-1.1, 0.4, -3.0]], UP)
+    s.block(color, [0.0, 1.5, 5.3], [3.4, 1.9, 0.4])
+    for t in [-2.0f64, 1.6] { s.block(shade(color, 1.2), [0.0, 1.8, t], [4.2, 0.25, 1.0]) }
+    s.leave(was)
+}
+
+/// A ragged tent over a ridge pole.
+priv fn tent(mut s: Sculpt, x: f64, z: f64, yaw: f64, long: f64, wide: f64, high: f64, cloth: Rgb) {
+    let was = s.enter([x, 0.0, z], yaw, 1.0)
+    for side in [-1.0f64, 1.0] {
+        s.flat(cloth, [[wide * side, -0.6, -long / 2.0], [wide * side, -0.6, long / 2.0], [0.0, high, long * 0.42], [0.0, high, -long * 0.42]], unit([high * side, wide, 0.0]))
+        s.pole(TIMBER, [wide * 0.12 * side, high + 1.6, -long * 0.43], [-wide * 0.9 * side, -0.4, -long * 0.47], 0.2, 0.2, 3)
+    }
+    s.flat(shade(cloth, 0.75), [[-wide, -0.6, long / 2.0], [wide, -0.6, long / 2.0], [0.0, high, long * 0.42]], [0.0, 0.0, 1.0])
+    s.flat(GLOOM, [[-wide * 0.86, -0.5, -long * 0.44], [wide * 0.86, -0.5, -long * 0.44], [0.0, high - 0.6, -long * 0.42]], [0.0, 0.0, -1.0])
+    s.leave(was)
+}
+
+priv fn crate_(mut s: Sculpt, x: f64, z: f64, size: f64, yaw: f64) {
+    let was = s.enter([x, 0.0, z], yaw, 1.0)
+    s.block(PLANK, [0.0, size * 0.45, 0.0], [size, size, size])
+    s.leave(was)
+}
+
+priv fn barrel(mut s: Sculpt, x: f64, z: f64) { s.pole(shade(PLANK, 0.9), [x, -0.5, z], [x, 2.9, z], 1.15, 1.1, 8) }
+
+// ---- where people live ---------------------------------------------------------------------------------------------
+
+/// One family's place with its yard, sheds and garden, about 27 around the middle.
+pub fn farmstead(kit: Kit, land: Folkland, kind: u64) -> Model {
+    let s = Sculpt.new(kit, .Buildings)
+    let trees = plant(kit)
+    let lamps: Vec<Window> = []
+    let dice = sultan.chance.Dice.new(1511 + kind * 83)
+    let turn = if kind == 0 { 1.0 } else { -1.0 }
+    home(mut s, kit, land, mut dice, mut lamps, [-4.0 * turn, 0.0, 8.0], 0.1 * turn)
+    match land {
+        .Mild => {
+            let byre = s.enter([15.0 * turn, 0.0, -2.0], -1.5 * turn, 1.0)
+            plinth(mut s, 17.8, 12.4)
+            lamps.append_move(s.piece(kit, "barn", NOWHERE, 0.0, GROWN * 0.76))
+            s.leave(byre)
+            let _ = s.piece(kit, "stack", [17.0 * turn, 0.0, 15.0], 0.4, GROWN * 0.9)
+            let _ = s.piece(kit, "well", [2.0 * turn, 0.0, -6.0], 0.2, GROWN * 0.85)
+            garden(mut s, mut dice, if kind == 0 { -21.0 } else { 9.0 }, -5.0, 4)
+            rails(mut s, [[-7.0 * turn, -17.0], [-25.0 * turn, -17.0], [-25.0 * turn, 19.0], [24.0 * turn, 22.0], [25.0 * turn, -15.0], [3.0 * turn, -18.0]], shade(TIMBER, 1.5), 3.4)
+            sapling(mut trees, [-17.0 * turn, 0.0, 14.0], 6.4, LEAF, mut dice)
+            sapling(mut trees, [-19.0 * turn, 0.0, 25.0], 5.2, BLOSSOM, mut dice)
+            logs(mut s, -14.0 * turn, 5.0, 0.0)
+        }
+        .Moor => {
+            let byre = s.enter([15.0 * turn, 0.0, -1.0], 1.45, 0.86)
+            croft(mut s, mut dice, mut lamps, 15.0)
+            s.leave(byre)
+            stones(mut s, mut dice, [[-6.0 * turn, -16.0], [-22.0 * turn, -14.0], [-24.0 * turn, 4.0], [-18.0 * turn, 20.0], [6.0 * turn, 22.0], [23.0 * turn, 14.0], [24.0 * turn, -13.0], [5.0 * turn, -17.0]], FIELDSTONE, 3.4)
+            // peat drying in heaps
+            for i in 0..3u64 { s.pole(rgb(0.17, 0.12, 0.09), [-15.0 * turn + i.to_f64() * 4.2, -0.5, -7.0], [-15.0 * turn + i.to_f64() * 4.2, 3.0, -7.0], 1.9, 0.5, 6) }
+            garden(mut s, mut dice, if kind == 0 { -18.0 } else { 9.0 }, 9.0, 2)
+        }
+        .Sands => {
+            // rooms around a walled yard with a palm in it
+            let side = s.enter([14.0 * turn, 0.0, -3.0], -1.57 * turn, 0.9)
+            adobe(mut s, mut dice, mut lamps, 12.0, 10.0)
+            s.leave(side)
+            for w in [[-20.0f64, 0.0, 0.0, 33.0], [20.6, 0.0, 0.0, 33.0]] { s.block(shade(MUD, 0.95), [w[0], 0.4, w[1]], [1.6, 8.6, w[3]]) }
+            s.block(shade(MUD, 1.0), [0.0, 0.4, 16.4], [42.0, 8.6, 1.6])
+            for x in [-12.5f64, 12.5] { s.block(shade(MUD, 1.02), [x, 0.4, -16.4], [16.6, 8.6, 1.6]) }
+            for x in [-4.4f64, 4.4] { s.block(shade(MUD, 1.08), [x, 2.4, -16.4], [2.2, 12.8, 2.6]) }
+            let _ = s.piece(kit, "well", [-8.0 * turn, 0.0, -7.0], 0.2, GROWN * 0.8)
+            let shade_ = trees.enter([-13.0 * turn, 0.0, -1.0], dice.roll() * 6.0, 0.55)
+            palm(mut trees, mut dice, true)
+            trees.leave(shade_)
+            for i in 0..3u64 { s.pole(shade(DAUB, 1.1), [3.0 + i.to_f64() * 2.2, 0.0, -11.0], [3.0 + i.to_f64() * 2.2, 2.4, -11.0], 0.9, 0.5, 7) }
+        }
+        .Steppe => {
+            home(mut s, kit, land, mut dice, mut lamps, [12.0 * turn, 0.0, 2.0], -0.7 * turn)
+            let store = s.enter([-13.0 * turn, 0.0, -3.0], 0.6, 0.62)
+            for a in 0..4u64 { s.pole(TIMBER, [std.f64.sin(a.to_f64() * 1.57) * 4.0, -4.0, std.f64.cos(a.to_f64() * 1.57) * 4.0], [std.f64.sin(a.to_f64() * 1.57) * 3.6, 5.0, std.f64.cos(a.to_f64() * 1.57) * 3.6], 0.5, 0.5, 4) }
+            s.pole(shade(DAUB, 1.15), [0.0, 5.0, 0.0], [0.0, 13.0, 0.0], 4.6, 5.0, 9)
+            turned(mut s, THATCH, [[7.0, 12.0], [3.0, 16.0], [0.1, 19.5]], 9)
+            s.leave(store)
+            // a ring of thorn branches keeps the lions from the cattle
+            for i in 0..30u64 {
+                let a = i.to_f64() / 30.0 * 6.2832
+                if std.f64.cos(a) < -0.97 { continue }
+                let x = std.f64.sin(a) * 23.0
+                let z = std.f64.cos(a) * 21.0
+                s.pole(shade(TIMBER, 1.5 + dice.roll() * 0.6), [x, -3.0, z], [x + dice.roll() * 3.0 - 1.5, 4.0 + dice.roll() * 1.8, z + dice.roll() * 3.0 - 1.5], 0.7, 0.2, 4)
+                s.pole(shade(TIMBER, 1.3 + dice.roll() * 0.6), [x, 0.6, z], [std.f64.sin(a + 0.24) * 23.0, 3.0, std.f64.cos(a + 0.24) * 21.0], 0.5, 0.2, 3)
+            }
+        }
+    }
+    Model { shape: s, trees: .Some(trees), lamps }
+}
+
+/// A handful of families around a green, about 40 around the middle.
+pub fn hamlet(kit: Kit, land: Folkland, kind: u64) -> Model {
+    let s = Sculpt.new(kit, .Buildings)
+    let trees = plant(kit)
+    let lamps: Vec<Window> = []
+    let dice = sultan.chance.Dice.new(2203 + kind * 71)
+    let homes = 6 + kind + (if land == .Steppe { 2 } else { 0 })
+    for i in 0..homes {
+        let a = (i.to_f64() + 0.5) / homes.to_f64() * 6.2832 + (dice.roll() - 0.5) * 0.25
+        let r = (if land == .Steppe { 21.0 } else { 26.0 }) + dice.roll() * 7.0
+        let x = std.f64.sin(a) * r
+        let z = std.f64.cos(a) * r * 0.9
+        let face = a + (dice.roll() - 0.5) * 0.6
+        home(mut s, kit, land, mut dice, mut lamps, [x, 0.0, z], face)
+        if land == .Mild || land == .Moor {
+            if dice.roll() < 0.6 && land == .Mild { sapling(mut trees, [x * 1.42, 0.0, z * 1.42], 4.6 + dice.roll() * 2.4, if dice.roll() < 0.5 { LEAF } else { BLOSSOM }, mut dice) }
+            let g = s.enter([x * 1.45, 0.0, z * 1.45], a, 0.9)
+            if dice.roll() < 0.6 { garden(mut s, mut dice, -4.0, 2.0, 3) }
+            if land == .Moor { stones(mut s, mut dice, [[-9.0, -7.0], [-9.0, 9.0], [9.0, 9.0], [9.0, -7.0]], FIELDSTONE, 3.0) } else { rails(mut s, [[-9.0, -7.0], [-9.0, 9.0], [9.0, 9.0], [9.0, -7.0]], shade(TIMBER, 1.5), 3.2) }
+            s.leave(g)
+        }
+    }
+    match land {
+        .Mild => {
+            let _ = s.piece(kit, "well", [2.0, 0.0, -2.0], 0.3, GROWN)
+            let _ = s.piece(kit, "stack", [-9.0, 0.0, 6.0], 0.8, GROWN)
+            if kind == 1 { lamps.append_move(s.piece(kit, "church", [0.0, 0.0, 10.0], 0.1, GROWN * 0.46)) } else { sapling(mut trees, [6.0, 0.0, 8.0], 9.5, LEAF, mut dice) }
+            logs(mut s, -8.0, -7.0, 0.9)
+        }
+        .Moor => {
+            let _ = s.piece(kit, "well", [-5.0, 0.0, -3.0], 0.3, GROWN * 0.9)
+            // an old stone with a cross cut into it
+            s.block(shade(FIELDSTONE, 1.1), [5.0, 4.0, 3.0], [2.4, 12.0, 1.4])
+            s.block(shade(FIELDSTONE, 1.1), [5.0, 7.6, 3.0], [5.4, 1.8, 1.3])
+            logs(mut s, -8.0, 9.0, 0.2)
+        }
+        .Sands => {
+            // a cistern under a dome, and palms around it
+            s.pole(shade(MUD, 1.1), [0.0, -5.0, 2.0], [0.0, 4.0, 2.0], 5.6, 5.4, 12)
+            let was = s.enter([0.0, 0.0, 2.0], 0.0, 1.0)
+            dome(mut s, skinned(0.86, 0.8, 0.68, .Plaster3), 4.0, 4.6)
+            s.leave(was)
+            for i in 0..4u64 {
+                let a = i.to_f64() * 1.6 + 0.4
+                let p = trees.enter([std.f64.sin(a) * 11.0, 0.0, std.f64.cos(a) * 11.0], dice.roll() * 6.0, 0.5 + dice.roll() * 0.18)
+                palm(mut trees, mut dice, true)
+                trees.leave(p)
+            }
+            for i in 0..2u64 { let _ = s.piece(kit, if i == 0 { "stall0" } else { "stall2" }, [-9.0 + i.to_f64() * 17.0, 0.0, -10.0], 0.2, GROWN) }
+        }
+        .Steppe => {
+            campfire(mut s, mut lamps, 0.0, -3.0)
+            // the meeting place: a wide roof on posts
+            let was = s.enter([1.0, 0.0, 8.0], 0.0, 1.0)
+            for i in 0..8u64 { s.pole(TIMBER, [std.f64.sin(i.to_f64() * 0.785) * 6.4, -3.0, std.f64.cos(i.to_f64() * 0.785) * 6.4], [std.f64.sin(i.to_f64() * 0.785) * 6.4, 7.0, std.f64.cos(i.to_f64() * 0.785) * 6.4], 0.4, 0.34, 4) }
+            turned(mut s, THATCH, [[8.8, 6.2], [4.4, 9.6], [0.1, 13.0]], 11)
+            s.leave(was)
+        }
+    }
+    Model { shape: s, trees: .Some(trees), lamps }
+}
+
+// ---- further out ---------------------------------------------------------------------------------------------------
+
+/// What is left of a castle or, with `kind` 1, of an abbey.
+pub fn ruin(kit: Kit, kind: u64) -> Model {
+    let s = Sculpt.new(kit, .Buildings)
+    let trees = plant(kit)
+    let dice = sultan.chance.Dice.new(4127 + kind)
+    let old = shade(STONE, 0.86)
+    if kind == 0 {
+        // half a round tower, and walls that fall off towards the gaps
+        let was = s.enter([-14.0, 0.0, 10.0], 0.4, 1.0)
+        for i in 0..11u64 {
+            let a = i.to_f64() / 14.0 * 6.2832
+            let high = 34.0 - std.f64.abs(i.to_f64() - 4.0) * 3.6 + dice.roll() * 4.0
+            let k = s.enter([std.f64.sin(a) * 10.0, 0.0, std.f64.cos(a) * 10.0], a, 1.0)
+            s.block(shade(old, 0.84 + dice.roll() * 0.28), [0.0, high / 2.0 - 5.0, 0.0], [4.8, high + 10.0, 2.8])
+            if dice.roll() < 0.4 { s.flat(IVY, [[-2.4, 0.0, 1.5], [2.4, 0.0, 1.5], [1.0, high * 0.7, 1.5], [-1.6, high * 0.5, 1.5]], [0.0, 0.0, 1.0]) }
+            s.leave(k)
+        }
+        s.leave(was)
+        for i in 0..9u64 {
+            let high = 17.0 * std.f64.abs(std.f64.cos(i.to_f64() * 0.7)) + 2.0 + dice.roll() * 3.0
+            s.block(shade(old, 0.84 + dice.roll() * 0.28), [-2.0 + i.to_f64() * 3.8, high / 2.0 - 4.0, 18.0], [4.0, high + 8.0, 2.6])
+            let side = 13.0 * std.f64.abs(std.f64.sin(i.to_f64() * 0.55 + 1.0)) + dice.roll() * 3.0
+            if i < 8 { s.block(shade(old, 0.84 + dice.roll() * 0.28), [31.0, side / 2.0 - 4.0, 16.0 - i.to_f64() * 3.8], [2.6, side + 8.0, 4.0]) }
+        }
+    } else {
+        // the nave of an abbey: a gable with its great window, and two rows of columns
+        for side in [-1.0f64, 1.0] {
+            s.block(old, [side * 8.0, 9.0, 24.0], [6.0, 30.0, 2.6])
+            s.block(shade(old, 1.06), [side * 4.4, 27.0, 24.0], [6.0, 6.0, 2.5])
+            for i in 0..5u64 {
+                let z = 16.0 - i.to_f64() * 9.0
+                let high = if dice.roll() < 0.35 { 5.0 + dice.roll() * 5.0 } else { 16.0 }
+                s.pole(shade(old, 0.9 + dice.roll() * 0.2), [side * 9.0, -6.0, z], [side * 9.0, high, z], 1.5, 1.3, 8)
+                if high > 15.0 {
+                    s.block(shade(old, 1.05), [side * 9.0, high + 0.6, z], [3.6, 1.4, 3.6])
+                    if i % 2 == 0 { s.block(old, [side * 9.0, high + 2.6, z - 4.4], [2.4, 2.6, 9.0]) }
+                }
+                s.block(shade(old, 0.85), [side * 16.0, (2.0 + dice.roll() * 7.0) / 2.0 - 2.0, z], [2.4, 6.0 + dice.roll() * 6.0, 8.0])
+            }
+        }
+        s.block(shade(old, 1.06), [0.0, 30.6, 24.0], [5.6, 4.0, 2.4])
+        s.flat(IVY, [[-10.9, 0.0, 22.5], [-5.4, 0.0, 22.5], [-6.0, 19.0, 22.5], [-9.0, 23.0, 22.5]], [0.0, 0.0, -1.0])
+    }
+    for _ in 0..16u64 {
+        let was = s.enter([(dice.roll() - 0.5) * 48.0, 0.0, (dice.roll() - 0.5) * 40.0], dice.roll() * 3.0, 1.0)
+        let big = 1.2 + dice.roll() * 2.6
+        s.block(shade(old, 0.8 + dice.roll() * 0.3), [0.0, big * 0.25, 0.0], [big * 1.6, big, big])
+        s.leave(was)
+    }
+    sapling(mut trees, [12.0, 0.0, 4.0], 7.6, LEAF, mut dice)
+    sapling(mut trees, [-24.0, 0.0, -8.0], 5.4, LEAF, mut dice)
+    Model { shape: s, trees: .Some(trees), lamps: [] }
+}
+
+/// Monks around a cloister; in the desert a walled inn for caravans.
+pub fn monastery(kit: Kit, land: Folkland) -> Model {
+    let s = Sculpt.new(kit, .Buildings)
+    let trees = plant(kit)
+    let lamps: Vec<Window> = []
+    let dice = sultan.chance.Dice.new(5209)
+    if land == .Sands {
+        let m = masonry(.Desert)
+        for q in 0..4u64 {
+            let was = s.enter(NOWHERE, q.to_f64() * std.f64.PI / 2.0, 1.0)
+            let runs: Vec<(f64, f64)> = if q == 0 { [(-28.0, -6.0), (6.0, 28.0)] } else { [(-28.0, 28.0)] }
+            for r in runs { curtain(mut s, m, mut dice, r.0, r.1, 28.0, 13.0, Wall { thick: 9.0, lean: 0.8, buttress: false, hoard: false, gallery: false, sod: false }) }
+            if q == 0 {
+                for side in [-1.0f64, 1.0] { s.block(m.trim, [side * 7.6, 8.0, -28.4], [4.4, 26.0, 6.0]) }
+                s.block(m.trim, [0.0, 18.0, -28.4], [11.0, 6.0, 5.0])
+                torches(mut s, mut lamps, 28.0, 9.0)
+            }
+            let corner = s.enter([-28.0, 0.0, -28.0], 0.0, 1.0)
+            round_tower(mut s, m, mut dice, 4.4, 17.0, if q == 2 { .Dome } else { .Open })
+            s.leave(corner)
+            for i in 0..5u64 {
+                // the arches of the rooms around the yard
+                let x = (i.to_f64() - 2.0) * 7.4
+                s.flat(GLOOM, [[x - 2.2, 0.4, 19.1], [x + 2.2, 0.4, 19.1], [x + 2.2, 5.6, 19.1], [x, 8.4, 19.1], [x - 2.2, 5.6, 19.1]], [0.0, 0.0, -1.0])
+                if i % 2 == 0 && q != 2 { lamps.push(Window { at: s.spot([x, 3.6, 18.9]), yaw: s.yaw() + std.f64.PI, wide: 2.4, high: 4.0 }) }
+            }
+            s.leave(was)
+        }
+        s.flat(shade(EARTH, 1.3), [[-28.0, 0.5, -28.0], [28.0, 0.5, -28.0], [28.0, 0.5, 28.0], [-28.0, 0.5, 28.0]], UP)
+        let _ = s.piece(kit, "well", [0.0, 0.5, 0.0], 0.2, GROWN * 1.2)
+        for p in [[-9.0f64, 7.0], [10.0, -6.0]] {
+            let was = trees.enter([p[0], 0.0, p[1]], dice.roll() * 6.0, 0.55)
+            palm(mut trees, mut dice, true)
+            trees.leave(was)
+        }
+        return Model { shape: s, trees: .Some(trees), lamps }
+    }
+    lamps.append_move(s.piece(kit, "church", [-9.0, 0.0, 12.0], 1.5708, GROWN * 0.78))
+    lamps.append_move(s.piece(kit, "hall", [18.0, 0.0, 2.0], -1.5708, GROWN * 0.8))
+    lamps.append_move(s.piece(kit, "house7", [2.0, 0.0, -13.0], std.f64.PI, GROWN * 0.8))
+    // the covered walk around the garden
+    for q in 0..4u64 {
+        let was = s.enter([1.0, 0.0, 0.0], q.to_f64() * std.f64.PI / 2.0, 1.0)
+        for i in 0..5u64 { s.pole(shade(STONE, 1.15), [(i.to_f64() - 2.0) * 3.2, -2.0, -8.0], [(i.to_f64() - 2.0) * 3.2, 4.6, -8.0], 0.45, 0.42, 6) }
+        s.flat(skinned(0.55, 0.3, 0.2, .Tile), [[-10.4, 4.2, -7.0], [10.4, 4.2, -7.0], [10.4, 6.6, -10.4], [-10.4, 6.6, -10.4]], unit([0.0, 1.0, 0.6]))
+        s.leave(was)
+    }
+    garden(mut s, mut dice, -4.0, 0.0, 3)
+    garden(mut s, mut dice, -34.0, -14.0, 4)
+    stones(mut s, mut dice, [[-6.0, -30.0], [-40.0, -30.0], [-40.0, 32.0], [36.0, 32.0], [36.0, -30.0], [6.0, -30.0]], FIELDSTONE, 6.0)
+    for side in [-1.0f64, 1.0] { s.block(shade(STONE, 1.05), [side * 5.2, 3.0, -30.0], [2.6, 14.0, 2.6]) }
+    for p in [[-30.0f64, 6.0], [-32.0, 20.0], [28.0, 24.0], [28.0, -20.0]] { sapling(mut trees, [p[0], 0.0, p[1]], 6.0 + dice.roll() * 2.0, if dice.roll() < 0.6 { BLOSSOM } else { LEAF }, mut dice) }
+    Model { shape: s, trees: .Some(trees), lamps }
+}
+
+/// A place to pray at the wayside: a roofed cross, a ring of old stones on the moors, a white tomb in the dry lands.
+pub fn shrine(kit: Kit, land: Folkland) -> Model {
+    let s = Sculpt.new(kit, .Buildings)
+    let trees = plant(kit)
+    let lamps: Vec<Window> = []
+    let dice = sultan.chance.Dice.new(6101)
+    match land {
+        .Mild => {
+            s.block(STONE, [0.0, 0.0, 0.0], [9.0, 2.4, 9.0])
+            s.block(shade(STONE, 1.08), [0.0, 1.6, 0.0], [6.4, 1.6, 6.4])
+            s.pole(TIMBER, [0.0, 2.0, 0.0], [0.0, 17.0, 0.0], 0.6, 0.5, 5)
+            s.pole(TIMBER, [-3.4, 12.4, 0.0], [3.4, 12.4, 0.0], 0.5, 0.5, 5)
+            for side in [-1.0f64, 1.0] { s.flat(skinned(0.42, 0.3, 0.2, .Plank), [[0.0, 18.4, -1.6], [0.0, 18.4, 1.6], [5.0 * side, 14.2, 1.6], [5.0 * side, 14.2, -1.6]], unit([side, 1.0, 0.0])) }
+            lamps.push(Window { at: [0.0, 4.4, -2.4], yaw: std.f64.PI, wide: 1.4, high: 1.8 })
+            sapling(mut trees, [9.0, 0.0, 5.0], 8.6, LEAF, mut dice)
+        }
+        .Moor => {
+            for i in 0..11u64 {
+                let a = i.to_f64() / 11.0 * 6.2832
+                let high = 9.0 + dice.roll() * 6.0
+                let was = s.enter([std.f64.sin(a) * 19.0, 0.0, std.f64.cos(a) * 19.0], a, 1.0)
+                if i == 7 { s.block(shade(FIELDSTONE, 0.9), [0.0, 0.8, 3.0], [4.4, 2.2, 12.0]) } else { s.block(shade(FIELDSTONE, 0.85 + dice.roll() * 0.3), [0.0, high / 2.0 - 2.5, 0.0], [3.6 + dice.roll() * 1.6, high + 5.0, 2.0]) }
+                if i == 0 || i == 3 { s.block(shade(FIELDSTONE, 1.05), [5.2, high + 0.6, 0.6], [15.0, 2.2, 2.6]) }
+                s.leave(was)
+            }
+            s.block(shade(FIELDSTONE, 0.95), [0.0, 0.8, 0.0], [8.0, 2.6, 4.0])
+        }
+        _ => {
+            s.block(skinned(0.87, 0.83, 0.74, .Plaster3), [0.0, 1.0, 0.0], [12.0, 12.0, 12.0])
+            dome(mut s, skinned(0.9, 0.87, 0.8, .Plaster3), 7.0, 5.4)
+            s.flat(GLOOM, [[-1.4, 0.0, -6.1], [1.4, 0.0, -6.1], [1.4, 3.8, -6.1], [0.0, 5.4, -6.1], [-1.4, 3.8, -6.1]], [0.0, 0.0, -1.0])
+            lamps.push(Window { at: [0.0, 2.6, -6.3], yaw: std.f64.PI, wide: 2.0, high: 4.0 })
+            stones(mut s, mut dice, [[-4.0, -13.0], [-13.0, -13.0], [-13.0, 13.0], [13.0, 13.0], [13.0, -13.0], [4.0, -13.0]], skinned(0.8, 0.74, 0.62, .Plaster3), 2.6)
+            let was = trees.enter([9.0, 0.0, 8.0], 1.0, 0.5)
+            palm(mut trees, mut dice, true)
+            trees.leave(was)
+        }
+    }
+    Model { shape: s, trees: .Some(trees), lamps }
+}
+
+/// A lonely tower with a beacon, for a handful of men.
+pub fn watchtower(kit: Kit, land: Folkland) -> Model {
+    let s = Sculpt.new(kit, .Buildings)
+    let lamps: Vec<Window> = []
+    let dice = sultan.chance.Dice.new(7001)
+    let m = masonry(match land {
+        .Mild => .Lowland
+        .Moor => .Highland
+        _ => .Desert
+    })
+    let top = if land == .Mild { 30.0 } else { 27.0 }
+    if land == .Mild { round_tower(mut s, m, mut dice, 6.4, top, .Open) } else { prism(mut s, m, mut dice, square(6.0), 1.16, top, .Open) }
+    // an iron basket with fire
+    s.pole(IRON, [0.0, top, 0.0], [0.0, top + 5.0, 0.0], 0.5, 0.5, 5)
+    s.pole(IRON, [0.0, top + 5.0, 0.0], [0.0, top + 7.6, 0.0], 1.0, 2.0, 7)
+    for i in 0..3u64 { lamps.push(Window { at: [0.0, top + 9.0, 0.0], yaw: i.to_f64() * 1.05, wide: 3.0, high: 4.4 }) }
+    s.flat(shade(TIMBER, 0.8), pane(0.0, 5.0, -8.0, 1.5, 3.2), [0.0, 0.0, -1.0])
+    if land == .Mild || land == .Moor { stones(mut s, mut dice, [[-4.0, -17.0], [-16.0, -13.0], [-18.0, 6.0], [-6.0, 17.0], [12.0, 14.0], [18.0, -2.0], [5.0, -17.0]], m.stone, 5.0) }
+    let hut = s.enter([11.0, 0.0, 5.0], -0.8, 0.72)
+    home(mut s, kit, land, mut dice, mut lamps, NOWHERE, 0.0)
+    s.leave(hut)
+    logs(mut s, -9.0, 8.0, 0.7)
+    Model { shape: s, trees: .None, lamps }
+}
+
+/// Black tents of herders in the sands, white round ones on the grassland.
+pub fn nomads(kit: Kit, land: Folkland) -> Model {
+    let s = Sculpt.new(kit, .Buildings)
+    let lamps: Vec<Window> = []
+    let dice = sultan.chance.Dice.new(8009)
+    campfire(mut s, mut lamps, 0.0, 0.0)
+    for i in 0..6u64 {
+        let a = i.to_f64() / 6.0 * 6.2832 + 0.4 + dice.roll() * 0.3
+        let was = s.enter([std.f64.sin(a) * 23.0, 0.0, std.f64.cos(a) * 21.0], a, 0.9 + dice.roll() * 0.25)
+        if land == .Sands {
+            // goat hair over poles, low against the wind
+            let hair = shade(skinned(0.36, 0.27, 0.21, .Cloth), 0.8 + dice.roll() * 0.5)
+            s.flat(hair, [[-9.0, 1.2, -6.5], [9.0, 1.2, -6.5], [7.4, 7.0, -1.0], [-7.4, 7.0, -1.0]], unit([0.0, 1.0, -0.9]))
+            s.flat(shade(hair, 0.85), [[-9.0, -0.4, 6.5], [9.0, -0.4, 6.5], [7.4, 7.0, -1.0], [-7.4, 7.0, -1.0]], unit([0.0, 1.0, 0.9]))
+            for side in [-1.0f64, 1.0] {
+                s.flat(shade(hair, 0.7), [[9.0 * side, 1.2, -6.5], [9.0 * side, -0.4, 6.5], [7.4 * side, 7.0, -1.0]], [side, 0.2, 0.0])
+                for x in [4.4 * side, 9.0 * side] {
+                    s.pole(TIMBER, [x, -1.0, -6.6], [x, 1.6, -6.6], 0.2, 0.2, 3)
+                    s.pole(CLOTH, [x, 1.3, -6.6], [x * 1.12, -0.4, -10.2], 0.1, 0.1, 3)
+                }
+            }
+            s.flat([skinned(0.55, 0.14, 0.12, .Cloth), skinned(0.16, 0.24, 0.4, .Cloth), skinned(0.66, 0.44, 0.14, .Cloth)][i % 3], [[-4.0, 0.35, -11.0], [4.0, 0.35, -11.0], [4.0, 0.35, -5.6], [-4.0, 0.35, -5.6]], UP)
+        } else {
+            let felt = shade(CLOTH, 0.92 + dice.roll() * 0.16)
+            s.pole(felt, [0.0, -2.0, 0.0], [0.0, 5.4, 0.0], 6.0, 5.8, 12)
+            turned(mut s, shade(felt, 1.05), [[6.1, 5.4], [3.6, 8.2], [0.9, 9.4], [0.1, 9.5]], 12)
+            s.pole(skinned(0.6, 0.18, 0.12, .Cloth), [0.0, 4.4, 0.0], [0.0, 5.3, 0.0], 6.05, 6.0, 12)
+            s.flat(skinned(0.6, 0.2, 0.12, .Plank), pane(0.0, 2.4, -5.95, 1.4, 2.3), [0.0, 0.0, -1.0])
+        }
+        s.leave(was)
+    }
+    rails(mut s, [[27.0, -6.0], [38.0, -9.0], [41.0, 4.0], [31.0, 9.0], [26.0, 3.0]], shade(TIMBER, 1.5), 3.4)
+    for i in 0..4u64 { barrel(mut s, -6.0 + i.to_f64() * 2.8, 6.0) }
+    Model { shape: s, trees: .None, lamps }
+}
+
+/// Outlaws in the woods: ragged tents, stolen goods, a lookout and a few sharpened stakes.
+pub fn bandits(kit: Kit) -> Model {
+    let s = Sculpt.new(kit, .Buildings)
+    let lamps: Vec<Window> = []
+    let dice = sultan.chance.Dice.new(9001)
+    campfire(mut s, mut lamps, 0.0, -1.0)
+    for t in [[-12.0f64, 6.0, 0.9], [3.0, 13.0, 0.0], [14.0, 4.0, -1.1], [-13.0, -9.0, 2.2]] { tent(mut s, t[0], t[1], t[2], 11.0, 4.6, 7.0, shade(skinned(0.46, 0.38, 0.26, .Sail), 0.75 + dice.roll() * 0.5)) }
+    let was = s.enter([16.0, 0.0, -13.0], 0.3, 0.8)
+    lookout(mut s, masonry(.Lowland), 4.4, 17.0)
+    s.leave(was)
+    for c in [[-3.0f64, -8.0, 2.8, 0.3], [0.4, -9.0, 2.2, 0.9], [-1.8, -11.0, 2.4, 0.1]] { crate_(mut s, c[0], c[1], c[2], c[3]) }
+    for x in [6.0f64, 8.6] { barrel(mut s, x, -7.0) }
+    for i in 0..13u64 {
+        // stakes that lean outwards
+        let a = 2.2 + i.to_f64() * 0.2
+        s.pole(shade(TIMBER, 1.4), [std.f64.sin(a) * 21.0, -3.0, std.f64.cos(a) * 21.0], [std.f64.sin(a) * 25.0, 6.5, std.f64.cos(a) * 25.0], 0.55, 0.08, 4)
+    }
+    logs(mut s, 9.0, 9.5, 1.2)
+    Model { shape: s, trees: .None, lamps }
+}
+
+/// Charcoal burners: smoking mounds of turf, stacked wood and a hut of poles.
+pub fn colliers(kit: Kit) -> Model {
+    let s = Sculpt.new(kit, .Buildings)
+    let lamps: Vec<Window> = []
+    let dice = sultan.chance.Dice.new(9311)
+    for p in [[-9.0f64, 4.0, 1.0], [8.0, 9.0, 0.85]] {
+        let was = s.enter([p[0], -0.6, p[1]], dice.roll(), p[2])
+        turned(mut s, rgb(0.2, 0.17, 0.12), [[8.0, 0.0], [7.0, 3.6], [4.4, 7.2], [1.4, 9.2], [0.1, 9.4]], 12)
+        s.leave(was)
+    }
+    lamps.push(Window { at: [-9.0, 1.6, -4.0], yaw: std.f64.PI, wide: 1.4, high: 1.6 })
+    let hut = s.enter([11.0, 0.0, -8.0], -0.6, 1.0)
+    turned(mut s, shade(THATCH, 0.6), [[6.4, -1.0], [3.4, 6.0], [0.2, 11.0]], 9)
+    s.flat(GLOOM, [[-1.8, 0.0, -5.7], [1.8, 0.0, -5.7], [0.0, 5.0, -3.9]], unit([0.0, 0.5, -1.0]))
+    s.leave(hut)
+    for i in 0..3u64 { logs(mut s, -14.0 + i.to_f64() * 7.5, -9.0, 0.1) }
+    logs(mut s, -2.0, 15.0, 1.5)
+    Model { shape: s, trees: .None, lamps }
+}
+
+/// Fishermen on an open shore: huts on stilts, a landing stage, nets that dry and boats. With `hidden` smugglers have moved in.
+pub fn landing(kit: Kit, hidden: bool) -> Model {
+    let s = Sculpt.new(kit, .Buildings)
+    let lamps: Vec<Window> = []
+    let dice = sultan.chance.Dice.new(if hidden { 10007 } else { 10111 })
+    let wood = shade(PLANK, 0.86)
+    // the stage runs out into the water
+    s.block(wood, [2.0, 4.4, -27.0], [5.6, 0.7, 42.0])
+    for i in 0..6u64 { for side in [-1.0f64, 1.0] { s.pole(TIMBER, [2.0 + side * 2.6, -16.0, -47.0 + i.to_f64() * 8.0], [2.0 + side * 2.6, 6.6, -47.0 + i.to_f64() * 8.0], 0.5, 0.45, 5) } }
+    s.block(wood, [2.0, 4.4, -46.0], [15.0, 0.7, 5.6])
+    let homes = if hidden { 2u64 } else { 4 }
+    for i in 0..homes {
+        let x = [-19.0f64, 18.0, -32.0, 33.0][i]
+        let z = [8.0f64, 11.0, 19.0, 22.0][i]
+        let was = s.enter([x, 0.0, z], (dice.roll() - 0.5) * 0.7, 0.92)
+        for px in [-6.0f64, 6.0] { for pz in [-4.4f64, 4.4] { s.pole(TIMBER, [px, -12.0, pz], [px, 4.0, pz], 0.55, 0.5, 4) } }
+        s.block(shade(wood, 0.8 + dice.roll() * 0.3), [0.0, 7.4, 0.0], [13.0, 7.4, 9.6])
+        s.block(wood, [0.0, 3.6, -1.4], [14.4, 0.6, 14.0])
+        gable(mut s, shade(THATCH, 0.8 + dice.roll() * 0.3), shade(wood, 0.8), 13.0, 9.6, 11.0, 5.4, 1.2)
+        s.flat(GLOOM, pane(-2.6, 6.6, -4.95, 1.3, 2.7), [0.0, 0.0, -1.0])
+        pane_lit(mut s, mut lamps, 2.6, 7.6, -4.8, 1.8, 1.8)
+        s.leave(was)
+    }
+    if hidden {
+        // goods that nobody has paid duty on, and a lantern for those who know
+        for c in [[-6.0f64, 6.0, 3.0, 0.2], [-3.0, 8.0, 2.6, 0.7], [-5.6, 9.6, 2.4, 0.4], [7.0, 7.0, 3.0, 1.0]] { crate_(mut s, c[0], c[1], c[2], c[3]) }
+        for i in 0..5u64 { barrel(mut s, 8.0 + (i % 3).to_f64() * 2.6, 12.0 + (i / 3).to_f64() * 2.6) }
+        s.pole(TIMBER, [8.0, 3.0, -47.0], [8.0, 13.0, -47.0], 0.4, 0.3, 4)
+        for i in 0..2u64 { lamps.push(Window { at: [8.0, 12.0, -47.0], yaw: i.to_f64() * 1.57, wide: 1.6, high: 2.0 }) }
+        tent(mut s, 0.0, 20.0, 0.2, 11.0, 4.6, 6.6, skinned(0.4, 0.34, 0.25, .Sail))
+    } else {
+        for k in 0..2u64 {
+            // nets on their racks
+            let was = s.enter([-7.0 + k.to_f64() * 15.0, 0.0, 13.0 + k.to_f64() * 5.0], 0.3 - k.to_f64() * 0.5, 1.0)
+            for x in [-6.0f64, 0.0, 6.0] { s.pole(TIMBER, [x, -4.0, 0.0], [x, 6.6, 0.0], 0.3, 0.26, 4) }
+            s.pole(TIMBER, [-6.4, 6.2, 0.0], [6.4, 6.2, 0.0], 0.24, 0.24, 4)
+            for side in [-1.0f64, 1.0] { s.flat(skinned(0.42, 0.36, 0.26, .Cloth), [[-5.6, 6.2, 0.0], [5.6, 6.2, 0.0], [5.0, 1.4, 1.9 * side], [-5.0, 1.6, 1.9 * side]], [0.0, 0.3, side]) }
+            s.leave(was)
+        }
+        for i in 0..3u64 { barrel(mut s, 7.0 + i.to_f64() * 2.7, 4.0) }
+    }
+    boat(mut s, -8.0, 1.6, -2.0, 0.4, 1.0, shade(PLANK, 0.8))
+    boat(mut s, 14.0, 1.4, -1.0, -0.5, 0.92, skinned(0.32, 0.42, 0.44, .Plank))
+    // afloat beside the stage
+    boat(mut s, 9.6, 0.9, -30.0, 0.05, 1.05, skinned(0.5, 0.24, 0.16, .Plank))
+    boat(mut s, -6.0, 0.9, -38.0, 0.1, 1.0, shade(PLANK, 0.95))
+    Model { shape: s, trees: .None, lamps }
+}
+
+// ---- around the fields ---------------------------------------------------------------------------------------------
+
+/// How long a piece of wall or fence is.
+pub const PIECE: f64 = 26.0
+
+/// A piece of dry stone wall along x, to be set end to end.
+pub fn field_wall(kit: Kit) -> Sculpt {
+    let s = Sculpt.new(kit, .Buildings)
+    let dice = sultan.chance.Dice.new(433)
+    let n = 4u64
+    for i in 0..n {
+        let a = lerp(-PIECE / 2.0 - 0.4, PIECE / 2.0 + 0.4, i.to_f64() / n.to_f64())
+        let b = lerp(-PIECE / 2.0 - 0.4, PIECE / 2.0 + 0.4, (i + 1).to_f64() / n.to_f64())
+        let high = 3.0 + dice.roll() * 0.7
+        let tone = shade(FIELDSTONE, 0.88 + dice.roll() * 0.26)
+        for side in [-1.0f64, 1.0] { s.flat(tone, [[a, -3.0, 1.35 * side], [b, -3.0, 1.35 * side], [b, high, 0.75 * side], [a, high, 0.75 * side]], unit([0.0, 0.2, side])) }
+        s.flat(shade(tone, 1.1), [[a, high, -0.75], [b, high, -0.75], [b, high, 0.75], [a, high, 0.75]], UP)
+    }
+    for i in 0..5u64 {
+        // coping stones, set on edge
+        let x = (i.to_f64() - 2.0) * 5.1 + dice.roll() * 1.4
+        s.block(shade(FIELDSTONE, 0.95 + dice.roll() * 0.25), [x, 3.7, 0.0], [1.7 + dice.roll() * 1.6, 1.2, 1.7])
+    }
+    s
+}
+
+/// A piece of fence along x.
+pub fn field_fence(kit: Kit) -> Sculpt {
+    let s = Sculpt.new(kit, .Buildings)
+    let dice = sultan.chance.Dice.new(439)
+    let wood = shade(TIMBER, 1.55)
+    for i in 0..4u64 {
+        let x = -PIECE / 2.0 + (i.to_f64() + 0.5) * PIECE / 4.0
+        s.pole(shade(wood, 0.85 + dice.roll() * 0.3), [x, -3.0, 0.0], [x + dice.roll() * 0.5 - 0.25, 3.9 + dice.roll() * 0.5, 0.0], 0.34, 0.26, 4)
+    }
+    for y in [1.5f64, 3.0] { s.pole(shade(wood, 1.1), [-PIECE / 2.0, y + dice.roll() * 0.3, 0.0], [PIECE / 2.0, y + dice.roll() * 0.3, 0.0], 0.24, 0.22, 3) }
+    s
+}
+
+/// A piece of what runs along the ground: 0 field wall, 1 fence, 2 hedge, 3 vines, 4 palisade, 5 town wall.
+pub fn field_line(kit: Kit, kind: u64) -> Sculpt {
+    if kind == 0 { return field_wall(kit) }
+    if kind == 1 { return field_fence(kit) }
+    let half = PIECE / 2.0
+    let dice = sultan.chance.Dice.new(443 + kind)
+    if kind == 2 || kind == 3 {
+        let s = plant(kit)
+        hedge(mut s, { t => [lerp(-half, half, t), -0.5, 0.0] }, PIECE * (if kind == 2 { 0.7 } else { 0.8 }), if kind == 2 { 2.2 } else { 1.3 }, if kind == 2 { 5.2 } else { 3.8 }, if kind == 2 { rgb(0.27, 0.36, 0.155) } else { rgb(0.31, 0.42, 0.18) }, mut dice, kind == 3)
+        return s
+    }
+    let s = Sculpt.new(kit, .Buildings)
+    if kind == 4 {
+        for i in 0..11u64 {
+            let x = -half + (i.to_f64() + 0.5) * PIECE / 11.0
+            let high = 9.0 + dice.roll() * 1.6
+            s.pole(shade(TIMBER, 1.25 + dice.roll() * 0.4), [x, -6.0, 0.0], [x, high, 0.0], 1.2, 1.1, 5)
+            s.pole(shade(TIMBER, 1.7), [x, high, 0.0], [x, high + 2.0, 0.0], 1.1, 0.1, 5)
+        }
+        s.block(shade(TIMBER, 1.2), [0.0, 5.6, 1.3], [PIECE, 0.7, 0.6])
+        return s
+    }
+    // a wall as high as a house, with a walk behind its teeth
+    let stone = shade(STONE, 0.98)
+    s.block(shade(stone, 0.8), [0.0, -6.0, 0.0], [PIECE + 0.6, 16.0, 5.0])
+    s.block(stone, [0.0, 7.0, 0.0], [PIECE + 0.6, 12.0, 4.2])
+    s.block(shade(stone, 1.12), [0.0, 13.2, 0.0], [PIECE + 0.6, 0.8, 5.0])
+    for i in 0..5u64 { for z in [-1.9f64, 1.9] { s.block(shade(stone, 1.0 + dice.roll() * 0.14), [-half + (i.to_f64() + 0.5) * PIECE / 5.0, 14.8, z], [3.0, 2.8, 1.0]) } }
+    s
+}
+
+/// A tower in the wall of a town.
+pub fn turret(kit: Kit, land: Folkland) -> Model {
+    let s = Sculpt.new(kit, .Buildings)
+    let m = masonry(match land {
+        .Mild => .Lowland
+        .Moor => .Highland
+        .Sands => .Desert
+        .Steppe => .Coastal
+    })
+    let (wide, tall): (f64, f64) = (5.2, 21.0)
+    s.pole(shade(m.stone, 0.85), [0.0, -14.0, 0.0], [0.0, 2.0, 0.0], wide * 1.16, wide * 1.06, 10)
+    s.pole(m.stone, [0.0, 2.0, 0.0], [0.0, tall - 3.0, 0.0], wide * 1.04, wide, 10)
+    s.pole(m.trim, [0.0, tall - 3.0, 0.0], [0.0, tall, 0.0], wide * 1.2, wide * 1.2, 10)
+    if land == .Sands { turned(mut s, m.roof, [[wide * 1.1, tall], [wide * 1.0, tall + 3.0], [wide * 0.6, tall + 5.4], [0.05, tall + 6.6]], 10) }
+    else { turned(mut s, m.roof, [[wide * 1.42, tall - 0.4], [wide * 0.8, tall + 5.0], [0.05, tall + 12.0]], 10) }
+    for i in 0..4u64 {
+        let was = s.enter(NOWHERE, i.to_f64() * 1.5708, 1.0)
+        s.flat(GLOOM, pane(0.0, tall * 0.55, -wide * 1.03, 0.4, 1.7), [0.0, 0.0, -1.0])
+        s.leave(was)
+    }
+    Model { shape: s, trees: .None, lamps: [] }
+}

@@ -3,12 +3,13 @@
 namespace sultan.daylight
 
 /// How high the sun stands, as the sine of its angle, and what the map is multiplied by.
-const SKIES: [(f64, [f64; 3]); 5] = [
-    (-0.34, [0.53, 0.59, 0.77]),
-    (-0.14, [0.69, 0.66, 0.81]),
-    (0.0, [0.92, 0.74, 0.72]),
-    (0.14, [1.0, 0.88, 0.76]),
-    (0.34, [1.0, 1.0, 1.0]),
+const SKIES: [(f64, [f64; 3]); 6] = [
+    (-0.34, [0.39, 0.49, 0.76]),
+    (-0.14, [0.56, 0.55, 0.82]),
+    (0.0, [0.94, 0.69, 0.66]),
+    (0.12, [1.0, 0.85, 0.67]),
+    (0.3, [1.0, 0.93, 0.82]),
+    (0.52, [1.0, 1.0, 1.0]),
 ]
 
 const LAMP: [f64; 3] = [1.0, 0.54, 0.17]
@@ -46,6 +47,8 @@ pub struct Daylight {
     pub day: [f32; 36]
     /// How much of the course of the day shows: 0 while days go by too fast for it.
     pub share: f64
+    /// The light that lamps throw on what is around them.
+    pub lamps: sultan.lamplight.Lamplight
     priv veil: u64
     priv veil_material: u64
     priv windows: u64
@@ -128,7 +131,7 @@ pub fn Daylight.new(mut s: sultan.stage.Stage, groups: [LitGroup], fire_at: [f64
         }
         fires = .Some(shape.build(mut s, "BeaconFires", fire, 1012.0))
     }
-    Daylight { dark: 0.0, haze: [0.0; 9], fog: [0.0; 9], day: [1.0; 36], share: 0.0, veil, veil_material, windows, halo, fire, lit: move lit, fires, towers: move towers }
+    Daylight { dark: 0.0, haze: [0.0; 9], fog: [0.0; 9], day: [1.0; 36], share: 0.0, lamps: sultan.lamplight.Lamplight.new(), veil, veil_material, windows, halo, fire, lit: move lit, fires, towers: move towers }
 }
 
 /// Fog gathers when the ground cools after sunset, is thickest just before the sun comes up and gone by the middle of the
@@ -183,6 +186,8 @@ pub fn Daylight.update(mut d: Daylight, mut s: sultan.stage.Stage, groups: [LitG
     s.meshes[d.veil].enabled = least < 0.995
     d.dark = dark_of(sultan.sun.sun_at(sultan.sun.local_hour(hour, eye[0]), date)[1], share)
 
+    if most > 0.01 { d.lamps.update(groups) }
+
     // on short grey winter days lamps and hearths burn from morning on
     let lit = most > 0.01 || winter > 0.01
     for i in 0..d.lit.len() {
@@ -198,7 +203,7 @@ pub fn Daylight.update(mut d: Daylight, mut s: sultan.stage.Stage, groups: [LitG
     }
     s.materials[d.windows].four("local", [1.0, 0.95, 0.76 * winter, 1.0])
     s.materials[d.halo].four("local", [1.0, 0.5, winter * (0.3 + 0.6 * ramp(eye[1], 400.0, 2600.0)), 0.7])
-    s.materials[d.halo].number("strength", 1.0 + 0.04 * std.f64.sin(time * 2.1))
+    s.materials[d.halo].number("strength", 0.68 + 0.03 * std.f64.sin(time * 2.1))
     let .Some(fires) = d.fires else { return }
     s.meshes[fires].enabled = most > 0.01
     if most <= 0.01 { return }

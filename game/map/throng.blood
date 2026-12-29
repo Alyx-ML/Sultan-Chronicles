@@ -28,3 +28,10 @@ pub fn Throng.lean(mut t: Throng, x: f64, y: f64, z: f64, yaw: f64, size: f64, r
 pub fn Throng.place(mut t: Throng, m: sultan.space.Mat) { for v in m.m { t.places.push(v) } }
 
 pub fn Throng.end(mut t: Throng, mut s: sultan.stage.Stage) { s.move_crowd(t.mesh, mut t.places) }
+
+/// Upright, turned about y only; cheaper than `lean`.
+pub fn Throng.stand(mut t: Throng, x: f64, y: f64, z: f64, yaw: f64, size: f64) {
+    if size < 0.02 { return }
+    let (s, c) = (std.f64.sin(yaw) * size, std.f64.cos(yaw) * size)
+    for v in [c, 0.0, -s, 0.0, 0.0, size, 0.0, 0.0, s, 0.0, c, 0.0, x, y, z, 1.0] { t.places.push(v.to_f32()) }
+}

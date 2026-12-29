@@ -1,0 +1,19 @@
+/// The great landscapes of the map: sands in the south-west, dry grassland in the south-east, moors in the north and mild
+/// country between them. Only for looks. The shaders have the same sums, see scLands in public/data/shaders.glsl.
+namespace sultan.lands
+
+priv fn smooth(t: f64) -> f64 {
+    let k = sultan.number.clamp(t, 0.0, 1.0)
+    k * k * (3.0 - 2.0 * k)
+}
+
+priv fn south(x: f64, z: f64) -> f64 { smooth((-z - 2300.0 + 380.0 * std.f64.sin(x / 900.0) + 260.0 * std.f64.sin(x / 370.0 + z / 500.0)) / 1500.0) }
+
+/// 1 in the desert, 0 outside.
+pub fn sands(x: f64, z: f64) -> f64 { south(x, z) * smooth((600.0 - x) / 900.0) }
+
+/// 1 on the dry grassland, 0 outside.
+pub fn steppe(x: f64, z: f64) -> f64 { south(x, z) * (1.0 - smooth((600.0 - x) / 900.0)) }
+
+/// 1 on the moors, 0 outside.
+pub fn moor(x: f64, z: f64) -> f64 { smooth((z - 3700.0 + 420.0 * std.f64.sin(x / 800.0) + 240.0 * std.f64.sin(x / 310.0 - z / 420.0)) / 1500.0) }

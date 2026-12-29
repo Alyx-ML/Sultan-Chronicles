@@ -21,8 +21,6 @@ const COTTAGES: [str; 4] = ["cottage0", "cottage1", "cottage2", "house8"]
 
 /// Radius of the walls of a small, a grown and a great city.
 pub const CITY_REACH: [f64; 3] = [60.0, 78.0, 99.0]
-/// Half the side of a fort, from the middle to its walls.
-pub const FORT_HALF: f64 = 56.0
 /// Where the sails sit on the mill, and the wheel on the watermill.
 pub const SAILS: [f64; 3] = [0.0, 22.8, -8.455]
 pub const WHEEL: [f64; 3] = [0.0, 5.0, -7.8]
@@ -189,89 +187,6 @@ pub fn cannon(mut s: Sculpt) {
             if i % 2 == 1 { s.pole(TIMBER, [side * 2.2, 2.8, 0.0], from, 0.25, 0.25, 3) }
         }
     }
-}
-
-/// A round tower with a gun platform behind battlements. It reaches deep into the ground, for forts on a slope.
-priv fn drum(mut s: Sculpt, wide: f64, tall: f64) {
-    let stone = shade(STONE, 0.98)
-    let rim = shade(STONE, 1.1)
-    s.pole(stone, [0.0, -44.0, 0.0], [0.0, 4.0, 0.0], wide * 1.16, wide * 1.04, 18)
-    s.pole(stone, [0.0, 4.0, 0.0], [0.0, tall - 4.0, 0.0], wide * 1.04, wide, 18)
-    s.pole(rim, [0.0, tall - 4.0, 0.0], [0.0, tall - 2.4, 0.0], wide, wide * 1.12, 18) // the platform juts out over the wall
-    s.pole(rim, [0.0, tall - 2.4, 0.0], [0.0, tall, 0.0], wide * 1.12, wide * 1.12, 18)
-    let platform: Vec<[f64; 3]> = []
-    for i in 0..18u64 {
-        let a = i.to_f64() / 18.0 * std.f64.PI * 2.0
-        platform.push([std.f64.sin(a) * wide * 1.12, tall, std.f64.cos(a) * wide * 1.12])
-    }
-    s.flat(shade(COBBLE, 0.95), platform, UP)
-    let teeth = sultan.number.round(wide * 0.95)
-    for i in 0..teeth.to_u64() {
-        let a = (i.to_f64() + 0.5) / teeth * std.f64.PI * 2.0
-        let was = s.enter([std.f64.sin(a) * wide * 1.02, tall, std.f64.cos(a) * wide * 1.02], a, 1.0)
-        s.block(rim, [0.0, 1.9, 0.0], [wide * 6.4 / teeth * 0.56, 3.8, 2.0])
-        s.leave(was)
-    }
-}
-
-/// A square fort: high walls with battlements, round towers with guns on the corners, gatehouses and a keep.
-pub fn stronghold(kit: Kit) -> Model {
-    let s = Sculpt.new(kit, .Buildings)
-    let lamps: Vec<Window> = []
-    let half = FORT_HALF
-    let yard = 2.0
-    s.flat(EARTH, [[-half, yard, -half], [half, yard, -half], [half, yard, half], [-half, yard, half]], UP)
-    s.flat(shade(COBBLE, 0.94), [[-5.0, yard + 0.3, -half], [5.0, yard + 0.3, -half], [5.0, yard + 0.3, half], [-5.0, yard + 0.3, half]], UP)
-
-    for q in 0..4u64 {
-        // the front looks to -z; the back has a gate as well, the sides have a tower halfway
-        let was = s.enter(NOWHERE, q.to_f64() * std.f64.PI / 2.0, 1.0)
-        let gate = q % 2 == 0
-        let runs: Vec<(f64, f64)> = if gate { [(-half, -10.0), (10.0, half)] } else { [(-half, half)] }
-        for run in runs {
-            let n = sultan.number.round((run.1 - run.0) / (12.0 * GROWN)).to_u64()
-            wall_row(mut s, kit, run.0, run.1, n, -half, GROWN * 1.15, GROWN * 1.25)
-        }
-        // a footing that widens towards the ground
-        s.flat(shade(STONE, 0.9), [[-half, -44.0, -half - 9.0], [half, -44.0, -half - 9.0], [half, 3.0, -half - 3.4], [-half, 3.0, -half - 3.4]], [0.0, 0.15, -1.0])
-        s.flat(shade(STONE, 1.05), [[-half, 3.0, -half - 3.4], [half, 3.0, -half - 3.4], [half, 3.6, -half], [-half, 3.6, -half]], UP)
-        if gate {
-            lamps.append_move(s.part(kit, "gate", [0.0, 0.0, -half], 0.0, [GROWN, GROWN * 1.1, GROWN * 1.15], rgb(1.0, 1.0, 1.0), .None))
-        } else {
-            let wall = s.enter([0.0, 0.0, -half], 0.0, 1.0)
-            drum(mut s, 9.0, 30.0)
-            s.leave(wall)
-        }
-        let edge = s.enter([-half, 0.0, -half], std.f64.PI * 1.25, 1.0)
-        drum(mut s, 13.0, 31.0)
-        let top = s.enter([0.0, 31.0, 1.0], 0.0, 0.95)
-        cannon(mut s)
-        s.leave(top)
-        s.leave(edge)
-        s.leave(was)
-    }
-    // a causeway climbs to either gate; the roads lead there, see tools/atlas/gates.py
-    for turn in [0.0f64, std.f64.PI] {
-        let was = s.enter(NOWHERE, turn, 1.0)
-        let near = -half - 2.0
-        let far = -half - 28.0
-        s.flat(COBBLE, [[-5.0, 0.6, near], [5.0, 0.6, near], [5.0, -15.0, far], [-5.0, -15.0, far]], UP)
-        for side in [-1.0f64, 1.0] {
-            s.flat(shade(STONE, 0.9), [[side * 5.0, 0.6, near], [side * 5.0, -15.0, far], [side * 5.0, -44.0, far], [side * 5.0, -44.0, near]], [side, 0.0, 0.0])
-        }
-        s.leave(was)
-    }
-
-    // the keep, barracks along the walls, and the powder house
-    lamps.append_move(s.piece(kit, "keep", [0.0, yard, 4.0], 0.0, GROWN * 1.15))
-    for side in [-1.0f64, 1.0] {
-        lamps.append_move(s.part(kit, "store", [side * 37.0, yard, 6.0], side * std.f64.PI / 2.0, [GROWN * 1.1, GROWN * 0.85, GROWN * 0.9], rgb(1.0, 1.0, 1.0), .None))
-    }
-    lamps.append_move(s.piece(kit, "house4", [31.0, yard, -32.0], 0.1, GROWN * 0.9))
-    lamps.append_move(s.piece(kit, "cottage1", [-33.0, yard, 38.0], 2.9, GROWN * 0.9))
-    let _ = s.piece(kit, "well", [-24.0, yard, -28.0], 0.3, GROWN)
-    let _ = s.piece(kit, "stack", [-38.0, yard, -34.0], 1.0, GROWN * 0.9)
-    Model { shape: s, trees: .None, lamps }
 }
 
 /// A hamlet of thatched houses around a small church.

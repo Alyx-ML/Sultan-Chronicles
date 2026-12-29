@@ -1,8 +1,10 @@
-/// Firs, oaks and palms for the places where the scene has its simple trees. Three of each are modelled, and every tree of
+/// Firs, oaks, palms and acacias for the places where the scene has its simple trees. Three of each are modelled, and every tree of
 /// the scene takes one of them with its own turn and size.
 namespace sultan.trees
 
 const SHAPES: u64 = 3
+/// The first three are names in the scene.
+const NAMES: [str; 4] = ["PineTree", "OakTree", "PalmTree", "Acacia"]
 /// From here on a tree is drawn in its simple form.
 const FAR: f64 = 1700.0
 
@@ -17,33 +19,44 @@ priv fn grow(kit: sultan.model.Kit, kind: u64, shape: u64, simple: bool) -> sult
     match kind {
         0 => sultan.model.fir(mut s, mut dice, simple)
         1 => sultan.model.oak(mut s, mut dice, simple)
-        _ => sultan.model.palm(mut s, mut dice, simple)
+        2 => sultan.model.palm(mut s, mut dice, simple)
+        _ => sultan.model.acacia(mut s, mut dice, simple)
     }
     s
 }
 
+/// Which tree grows at a place where the scene has one of this kind: palms in the sands, acacias on the dry grassland, firs
+/// on the moors.
+priv fn native(kind: u64, x: f64, z: f64) -> u64 {
+    if kind < 2 && sultan.lands.sands(x, z) > 0.5 { return 2 }
+    if kind < 2 && sultan.lands.steppe(x, z) > 0.5 { return 3 }
+    if kind == 1 && sultan.lands.moor(x, z) > 0.6 { return 0 }
+    kind
+}
+
 /// Remodels the trees of the scene. To be called once, before anything measures the scenery.
 pub fn plant(mut l: sultan.layout.Layout, kit: sultan.model.Kit) {
+    let base = l.shapes.len()
+    l.trees = base
+    for kind in 0..NAMES.len() {
+        for shape in 0..SHAPES {
+            let tree = grow(kit, kind, shape, false)
+            l.shapes.push(move tree.shape)
+        }
+    }
     for kind in 0..3u64 {
-        let name = ["PineTree", "OakTree", "PalmTree"][kind]
         let first: Option<u64> = .None
         let n = 0u64
-        let base = l.shapes.len()
         for i in 0..l.things.len() {
             // the first of its name, and all its copies
             let own = match first {
                 .Some(f) => l.things[i].shape == f && !l.things[i].first
-                .None => l.things[i].name == name
+                .None => l.things[i].name == NAMES[kind]
             }
             if !own { continue }
-            if first is .None {
-                first = .Some(l.things[i].shape)
-                for shape in 0..SHAPES { let tree = grow(kit, kind, shape, false)
-                    l.shapes.push(move tree.shape)
-                }
-            }
+            if first is .None { first = .Some(l.things[i].shape) }
             if n > 0 && n % SHAPES == 0 { l.things[i].measured = .Some(l.things[i].shape) }
-            l.things[i].shape = base + n % SHAPES
+            l.things[i].shape = base + native(kind, l.things[i].at[0], l.things[i].at[2]) * SHAPES + n % SHAPES
             l.things[i].material = "SC_Foliage"
             l.things[i].vertex_alpha = false
             l.things[i].pickable = false
@@ -55,12 +68,12 @@ pub fn plant(mut l: sultan.layout.Layout, kit: sultan.model.Kit) {
 /// Sets them on the stage, after those in the mist have been hidden.
 pub fn Trees.new(mut l: sultan.layout.Layout, mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints, sky: sultan.atmosphere.Atmosphere) -> Trees needs { sultan.gl.Gl } {
     let out = Trees { groves: [], seen_from: [sultan.number.INFINITY, 0.0, 0.0] }
-    for kind in 0..3u64 {
-        let name = ["PineTree", "OakTree", "PalmTree"][kind]
-        let shapes = Vec.new<u64>()
-        for t in l.things { if t.material == "SC_Foliage" && t.name.starts_with(name) && !shapes.contains(t.shape) { shapes.push(t.shape) } }
-        shapes.sort()
-        for k in 0..shapes.len() {
+    // plant() has put the shapes of all kinds in one row
+    for kind in 0..NAMES.len() {
+        let name = NAMES[kind]
+        let shapes = [l.trees + kind * SHAPES + k for k in 0..SHAPES]
+        for k in 0..SHAPES {
+            if !l.things.any({ t => t.shape == shapes[k] }) { continue }
             let detailed = s.shape(l.shapes[shapes[k]], false)
             let far = grow(kit, kind, k, true)
             let simple = s.shape(far.shape, false)

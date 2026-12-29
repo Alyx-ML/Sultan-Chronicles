@@ -26,10 +26,11 @@ pub fn RealmBand.new(l: sultan.layout.Layout, count: u64, mut s: sultan.stage.St
     RealmBand { texture, provinces: raster(l, count), materials: move materials }
 }
 
-/// Called with the camera's height above the map: how far the band reaches inland, and how much of the colour is left behind it.
+/// Called with the camera's height above the map. Close to the ground only a faint narrow band is left: how far the band reaches inland, and how much of the colour is left behind it.
 pub fn RealmBand.see(b: RealmBand, mut s: sultan.stage.Stage, height: f64) {
     let t = sultan.number.clamp((height - 3200.0) / 7300.0, 0.0, 1.0)
-    for m in b.materials { s.materials[m].pair("rbShape", 150.0 + 420.0 * t, 0.05 + 0.95 * t * t * (3.0 - 2.0 * t)) }
+    let near = sultan.number.clamp((height - 350.0) / 1100.0, 0.0, 1.0)
+    for m in b.materials { s.materials[m].pair("rbShape", 70.0 + 80.0 * near + 420.0 * t, 0.05 + 0.95 * t * t * (3.0 - 2.0 * t)) }
 }
 
 /// Measures the distance to the borders again after a province changed hands.

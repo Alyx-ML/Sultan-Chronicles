@@ -1,0 +1,65 @@
+/// Where lamps, hearths and torches throw their light, as one small picture of the map. The pass for the air reads it to warm
+/// walls, ground and fog at night, see `sultanAir`; a lamp of its own for every window would be far too slow.
+namespace sultan.lamplight
+
+const WIDE: u64 = 1024
+const HIGH: u64 = 768
+/// How far the light of one window reaches, in units of the map.
+const REACH: f64 = 34.0
+
+pub struct Lamplight {
+    /// Red: the light close to the lamps. Green: the glow of the whole place, for the fog.
+    pub texture: u32
+    priv shown: Vec<u64>
+}
+
+pub fn Lamplight.new() -> Lamplight needs { sultan.gl.Gl } {
+    let texture = sultan.gl.Gl.texture(1, 1, 0, sultan.gl.FORM_RGBA8)
+    sultan.gl.Gl.fill_texture(texture, 0, 1, 1, [0, 0, 0, 255])
+    sultan.gl.Gl.sampling(texture, sultan.gl.SMOOTH, 0, 1)
+    Lamplight { texture, shown: [] }
+}
+
+/// Paints the picture again if a place was built or changed.
+pub fn Lamplight.update(mut l: Lamplight, groups: [sultan.daylight.LitGroup]) needs { sultan.gl.Gl } {
+    let same = l.shown.len() == groups.len()
+    if same { for i in 0..groups.len() { if l.shown[i] != groups[i].version { same = false } } }
+    if same { return }
+    l.shown = [g.version for g in groups]
+    let bytes = Vec.filled(WIDE * HIGH * 4, 0u8)
+    for g in groups {
+        for i in 0..(g.places.len() / 16) {
+            let at = sultan.stage.taken(g.places, i * 16)
+            let middle = at.place()
+            spread(mut bytes, 1, middle[0], middle[2], g.halo[0] * 1.9, sultan.number.min(1.0, g.halo[1] * 1.5))
+            for w in g.lamps {
+                // the light falls out of the window, not into the wall
+                let out = at.point([w.at[0] + std.f64.sin(w.yaw) * 7.0, w.at[1], w.at[2] + std.f64.cos(w.yaw) * 7.0])
+                spread(mut bytes, 0, out[0], out[2], REACH, 0.2)
+            }
+        }
+    }
+    sultan.gl.Gl.fill_texture(l.texture, 0, WIDE.to_u32(), HIGH.to_u32(), bytes)
+}
+
+/// Adds a soft round light; where many meet it nears full strength without ever passing it.
+priv fn spread(mut bytes: Vec<u8>, channel: u64, x: f64, z: f64, reach: f64, force: f64) {
+    let cell = sultan.relief.HALF_W * 2.0 / WIDE.to_f64()
+    let ci = (x + sultan.relief.HALF_W) / cell - 0.5
+    let cj = (z + sultan.relief.HALF_H) / (sultan.relief.HALF_H * 2.0 / HIGH.to_f64()) - 0.5
+    let r = reach / cell
+    let j = sultan.number.max(0.0, std.f64.ceil(cj - r))
+    while j <= sultan.number.min((HIGH - 1).to_f64(), cj + r) {
+        let i = sultan.number.max(0.0, std.f64.ceil(ci - r))
+        while i <= sultan.number.min((WIDE - 1).to_f64(), ci + r) {
+            let near = 1.0 - ((i - ci) * (i - ci) + (j - cj) * (j - cj)) / (r * r)
+            if near > 0.0 {
+                let at = (j.to_u64() * WIDE + i.to_u64()) * 4 + channel
+                let was = bytes[at].to_f64()
+                bytes[at] = (was + (255.0 - was) * near * near * force).to_u8()
+            }
+            i += 1.0
+        }
+        j += 1.0
+    }
+}

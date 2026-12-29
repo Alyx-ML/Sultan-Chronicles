@@ -1,0 +1,86 @@
+/// The picture of the grass that stands around the player: four tufts, painted blade by blade when the game starts.
+/// From the left: thick sward, tall grass gone to seed, a dry tussock, heather. Red is how much light a blade gets, green
+/// how yellow it is, blue marks seeds and flowers.
+namespace sultan.blades
+
+const SIDE: u64 = 256
+
+struct Sheet { bytes: Vec<u8> }
+
+/// Lays a stroke over what is there. `light` and `yellow` 0..1.
+priv fn Sheet.dab(mut p: Sheet, cell: u64, x: f64, y: f64, half: f64, light: f64, yellow: f64, bloom: f64) {
+    let i = sultan.number.max(0.0, std.f64.floor(x - half - 1.0))
+    while i <= sultan.number.min((SIDE - 1).to_f64(), x + half + 1.0) {
+        let share = sultan.number.clamp(half + 0.5 - std.f64.abs(i - x), 0.0, 1.0)
+        if share > 0.0 && y >= 0.0 && y < SIDE.to_f64() {
+            let at = (y.to_u64() * SIDE * 4 + cell * SIDE + i.to_u64()) * 4
+            // the side towards the sun is lighter
+            let round = light * (1.0 + 0.16 * (i - x) / sultan.number.max(1.0, half))
+            let new: [f64; 4] = [round * 255.0, yellow * 255.0, bloom * 255.0, 255.0]
+            for k in 0..4u64 { p.bytes[at + k] = sultan.number.clamp(sultan.number.lerp(p.bytes[at + k].to_f64(), new[k], share), 0.0, 255.0).to_u8() }
+        }
+        i += 1.0
+    }
+}
+
+/// A blade that bends to one side: root, how far its tip hangs over, height, half width at the root.
+priv fn Sheet.blade(mut p: Sheet, cell: u64, root: f64, over: f64, tall: f64, half: f64, tone: f64, yellow: f64) {
+    for j in 0..tall.to_u64() {
+        let t = j.to_f64() / tall
+        // never out of its cell, or the next one would show it
+        let x = sultan.number.clamp(root + over * t * t, 4.0, SIDE.to_f64() - 5.0)
+        p.dab(cell, x, j.to_f64(), half * (1.0 - std.f64.pow(t, 2.2)) + 0.35, tone * (0.34 + 0.66 * std.f64.pow(t, 0.8)), yellow * (0.5 + 0.5 * t), 0.0)
+    }
+}
+
+pub fn paint() -> u32 needs { sultan.gl.Gl } {
+    let p = Sheet { bytes: Vec.with_capacity<u8>(SIDE * SIDE * 16) }
+    // smaller copies mix the gaps in, so these have the colour of a blade
+    for _ in 0..(SIDE * SIDE * 4) { for v in [150u8, 90, 0, 0] { p.bytes.push(v) } }
+    let dice = sultan.chance.Dice.new(1609)
+    let side = SIDE.to_f64()
+    for i in 0..46u64 {
+        let near = i.to_f64() / 46.0
+        let root = side * (0.10 + 0.80 * dice.roll())
+        let tall = side * (0.97 - 0.42 * near) * (0.72 + 0.28 * dice.roll())
+        p.blade(0, root, (dice.roll() - 0.5) * 96.0, tall, 3.2 + dice.roll() * 1.8, 0.62 + 0.38 * near * dice.roll() + 0.2 * dice.roll(), dice.roll() * 0.6)
+    }
+    for i in 0..30u64 {
+        let root = side * (0.14 + 0.72 * dice.roll())
+        p.blade(1, root, (dice.roll() - 0.5) * 80.0, side * (0.34 + 0.24 * dice.roll()), 3.4, 0.6 + 0.35 * dice.roll(), dice.roll() * 0.7)
+        if i % 2 != 0 { continue }
+        let tall = side * (0.78 + 0.19 * dice.roll())
+        let over = (dice.roll() - 0.5) * 70.0
+        for j in 0..tall.to_u64() {
+            let t = j.to_f64() / tall
+            let x = sultan.number.clamp(root + over * t * t, 9.0, side - 10.0)
+            let plume = sultan.number.clamp((t - 0.78) / 0.06, 0.0, 1.0) * sultan.number.clamp((1.0 - t) / 0.12, 0.0, 1.0)
+            let ragged = 0.6 + 0.4 * std.f64.abs(std.f64.sin(j.to_f64() * 0.9))
+            p.dab(1, x, j.to_f64(), 1.2 + 1.9 * plume * ragged, 0.45 + 0.40 * t, 0.6, plume * 0.8)
+        }
+    }
+    for i in 0..54u64 {
+        // from one foot to all sides, the outermost hang down
+        let to = (i.to_f64() * 0.618 - std.f64.floor(i.to_f64() * 0.618)) * 2.0 - 1.0
+        let tall = side * (0.96 - 0.52 * to * to) * (0.7 + 0.3 * dice.roll())
+        p.blade(2, side * (0.5 + 0.13 * to), to * side * 0.40, tall, 2.3 + dice.roll() * 1.2, 0.6 + 0.4 * dice.roll(), 0.5 + 0.5 * dice.roll())
+    }
+    for i in 0..44u64 {
+        let root = side * (0.12 + 0.76 * dice.roll())
+        let tall = side * (0.92 - 0.30 * i.to_f64() / 44.0) * (0.6 + 0.4 * dice.roll())
+        let over = (dice.roll() - 0.5) * 50.0
+        let tone = 0.55 + 0.45 * dice.roll()
+        for j in 0..tall.to_u64() {
+            let t = j.to_f64() / tall
+            let x = sultan.number.clamp(root + over * t * t, 9.0, side - 10.0)
+            // woody below, small leaves along the twig, bells above
+            let leafy = if t > 0.22 { 2.0 + 2.6 * std.f64.abs(std.f64.sin(j.to_f64() * 0.42 + root)) } else { 0.8 }
+            p.dab(3, x, j.to_f64(), leafy * (1.15 - 0.6 * t), tone * (0.35 + 0.65 * t), 0.35, if t > 0.55 { 1.0 } else { 0.0 })
+        }
+    }
+    let texture = sultan.gl.Gl.texture((SIDE * 4).to_u32(), SIDE.to_u32(), 0, sultan.gl.FORM_RGBA8)
+    sultan.gl.Gl.fill_texture(texture, 0, (SIDE * 4).to_u32(), SIDE.to_u32(), p.bytes)
+    sultan.gl.Gl.sampling(texture, sultan.gl.DEEP, 0, 2)
+    sultan.gl.Gl.shrink(texture)
+    texture
+}

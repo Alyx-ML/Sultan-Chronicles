@@ -1,0 +1,189 @@
+/// People, teams and wagons as a few flat faces, for the view from above, and what stands and works in the fields.
+namespace sultan.model
+
+const FACE: Rgb = Rgb { r: 0.80, g: 0.60, b: 0.46 }
+
+/// One of the people of `looks()`, seen from so far that only clothes and burden matter.
+pub fn far_townsman(kit: Kit, look: Look) -> Sculpt {
+    let s = Sculpt.new(kit, .Folk)
+    let (coat, hat): (Rgb, Rgb) = match look {
+        .Man => (rgb(0.52, 0.34, 0.22), rgb(0.30, 0.22, 0.16))
+        .Elder => (rgb(0.34, 0.40, 0.56), rgb(0.72, 0.70, 0.66))
+        .Wife => (rgb(0.72, 0.26, 0.20), LINEN)
+        .Maid => (rgb(0.30, 0.48, 0.66), LINEN)
+        .Child => (rgb(0.86, 0.66, 0.30), rgb(0.44, 0.28, 0.16))
+        .Water => (rgb(0.78, 0.68, 0.50), rgb(0.50, 0.32, 0.18))
+        .Porter => (rgb(0.44, 0.46, 0.28), rgb(0.34, 0.24, 0.16))
+        .Barrow => (rgb(0.60, 0.44, 0.28), STRAW)
+        .Hoe => (rgb(0.80, 0.74, 0.62), STRAW)
+        .Sheaf => (rgb(0.66, 0.42, 0.26), STRAW)
+        .Guard => (rgb(0.55, 0.16, 0.13), STEEL)
+    }
+    let small: f64 = if look == .Child { 0.62 } else { 1.0 }
+    let was = s.enter(NOWHERE, 0.0, small)
+    person(mut s, coat, hat)
+    s.leave(was)
+    match look {
+        .Wife | .Maid => s.block(STRAW, [0.0, 6.0, 3.0], [2.8, 1.8, 2.2])
+        .Water => {
+            s.block(WOOD, [0.0, 9.9, -0.4], [9.6, 0.6, 0.6])
+            for x in [-4.4f64, 4.4] { s.block(WOOD, [x, 4.0, -0.4], [2.0, 2.4, 2.0]) }
+        }
+        .Porter => s.block(SACK, [1.4, 11.0, -0.2], [2.8, 2.8, 6.4])
+        .Barrow => {
+            s.block(WOOD, [0.0, 4.4, 7.0], [4.2, 2.4, 5.6])
+            s.block(SACK, [0.0, 6.4, 7.0], [3.2, 2.2, 4.2])
+        }
+        .Hoe => s.pole(WOOD, [-1.2, 9.6, 2.9], [1.5, 0.6, 5.6], 0.35, 0.35, 3)
+        .Sheaf => s.block(STRAW, [0.0, 8.0, 3.4], [6.4, 2.6, 2.6])
+        .Guard => s.pole(WOOD, [2.6, 0.0, 1.6], [2.6, 23.0, 1.6], 0.35, 0.2, 3)
+        _ => {}
+    }
+    s
+}
+
+priv fn person(mut s: Sculpt, coat: Rgb, hat: Rgb) {
+    s.pole(coat, [0.0, 0.0, 0.0], [0.0, 9.6, 0.0], 3.1, 1.7, 6)
+    s.pole(FACE, [0.0, 9.4, 0.1], [0.0, 11.6, 0.1], 1.4, 1.5, 5)
+    s.pole(hat, [0.0, 11.3, 0.0], [0.0, 13.4, 0.0], 2.3, 0.3, 6)
+}
+
+/// A reaper with his scythe.
+pub fn far_reaper(kit: Kit) -> Sculpt {
+    let s = Sculpt.new(kit, .Folk)
+    person(mut s, LINEN, STRAW)
+    s.pole(WOOD, [-2.2, 9.0, 1.6], [2.0, 0.8, 6.0], 0.35, 0.35, 3)
+    s.block(STEEL, [-1.2, 0.8, 6.8], [6.8, 0.3, 1.0])
+    s
+}
+
+/// A covered wagon and its horses.
+pub fn far_wagon(kit: Kit) -> Sculpt {
+    let s = Sculpt.new(kit, .Folk)
+    s.block(OAK, [0.0, 8.0, -11.5], [15.0, 7.0, 28.0])
+    s.pole(CANVAS, [0.0, 14.0, -26.0], [0.0, 14.0, -1.0], 8.6, 8.6, 8)
+    for side in [-1.0f64, 1.0] { beast(mut s, if side > 0.0 { rgb(0.62, 0.58, 0.52) } else { rgb(0.42, 0.26, 0.16) }, side * 4.6, 18.0, 11.0) }
+    s
+}
+
+/// A draught animal: legs, body, neck and head. `high` is its back.
+priv fn beast(mut s: Sculpt, hide: Rgb, x: f64, z: f64, high: f64) {
+    for k in [-5.0f64, 5.0] { s.block(shade(hide, 0.75), [x, high * 0.28, z + k], [3.0, high * 0.56, 1.8]) }
+    s.block(hide, [x, high * 0.74, z], [4.4, high * 0.5, 13.0])
+    s.block(shade(hide, 1.08), [x, high * 0.96, z + 8.0], [2.6, high * 0.42, 4.6])
+}
+
+/// Two oxen, a plough, and the man behind it. `fine` for the figures of the kit.
+pub fn plough_team(kit: Kit, fine: bool) -> Sculpt {
+    let s = Sculpt.new(kit, .Folk)
+    for side in [-1.0f64, 1.0] {
+        if fine { figure(mut s, kit, "cow", [side * 4.4, 0.0, 14.0], 0.0, 1.0, if side > 0.0 { rgb(1.1, 0.96, 0.84) } else { rgb(0.8, 0.7, 0.62) }, .None) }
+        else { beast(mut s, if side > 0.0 { rgb(0.66, 0.46, 0.30) } else { rgb(0.46, 0.30, 0.20) }, side * 4.2, 14.0, 9.4) }
+    }
+    s.block(WOOD, [0.0, 9.8, 18.0], [13.0, 1.0, 1.2])
+    s.pole(WOOD, [0.0, 9.4, 18.0], [0.0, 2.4, -5.0], 0.5, 0.6, 4)
+    s.block(STEEL, [0.0, 0.8, -4.0], [1.0, 3.0, 3.6])
+    for side in [-1.0f64, 1.0] { s.pole(WOOD, [0.0, 1.6, -4.0], [side * 1.8, 7.4, -11.0], 0.35, 0.3, 4) }
+    let was = s.enter([0.0, 0.0, -14.0], 0.0, 1.0)
+    if fine { worker(mut s, kit, rgb(0.92, 0.84, 0.72)) } else { person(mut s, rgb(0.58, 0.48, 0.34), STRAW) }
+    s.leave(was)
+    // the furrow behind
+    s.flat(rgb(0.30, 0.20, 0.13), [[-1.8, 0.35, -5.0], [1.8, 0.35, -5.0], [1.8, 0.35, -46.0], [-1.8, 0.35, -46.0]], UP)
+    s
+}
+
+/// Sheaves set up against each other to dry.
+pub fn stook(kit: Kit) -> Sculpt {
+    let s = Sculpt.new(kit, .Folk)
+    s.pole(STRAW, [0.0, -0.5, 0.0], [0.0, 7.4, 0.0], 4.2, 1.5, 7)
+    s.pole(shade(STRAW, 1.18), [0.0, 7.2, 0.0], [0.0, 10.6, 0.0], 1.5, 3.2, 7)
+    s.pole(shade(STRAW, 1.08), [0.0, 10.4, 0.0], [0.0, 11.4, 0.0], 3.2, 0.1, 7)
+    s
+}
+
+/// Beasts and others that walk by themselves, after the people of `looks()` and what works in the fields.
+@derive(Copy, Eq)
+pub enum Walker { Sheep, Cow, Horse, Goose, Dog, Rider, Camel, Monk, Cart, Pig, Musketeer, Goat }
+
+pub fn walkers() -> Vec<Walker> { [.Sheep, .Cow, .Horse, .Goose, .Dog, .Rider, .Camel, .Monk, .Cart, .Pig, .Musketeer, .Goat] }
+
+/// Seen close up. Those that the kit has no figure for are made of the same few faces at every distance.
+pub fn walker(kit: Kit, sort: Walker) -> Sculpt {
+    match sort {
+        .Sheep => alone(kit, "sheep")
+        .Cow => alone(kit, "cow")
+        .Horse => alone(kit, "horse")
+        .Rider => alone(kit, "rider")
+        .Monk => {
+            let s = Sculpt.new(kit, .Folk)
+            robed(mut s, kit, rgb(0.42, 0.34, 0.28), 1.0)
+            s
+        }
+        .Musketeer => {
+            let s = Sculpt.new(kit, .Folk)
+            figure(mut s, kit, "musketeer", NOWHERE, 0.0, 1.0, BAY, .Some(rgb(0.42, 0.2, 0.16)))
+            s
+        }
+        _ => far_walker(kit, sort)
+    }
+}
+
+/// Four legs, a body along z, a neck and a head.
+priv fn quadruped(mut s: Sculpt, hide: Rgb, long: f64, high: f64, wide: f64, neck: f64) {
+    for x in [-wide * 0.32, wide * 0.32] { for z in [-long * 0.38, long * 0.36] { s.block(shade(hide, 0.72), [x, high * 0.26, z], [wide * 0.24, high * 0.54, wide * 0.26]) } }
+    s.block(hide, [0.0, high * 0.74, 0.0], [wide, high * 0.5, long])
+    s.pole(shade(hide, 1.05), [0.0, high * 0.8, long * 0.42], [0.0, high * 0.8 + neck, long * 0.42 + neck * 0.5], wide * 0.32, wide * 0.24, 4)
+    s.block(shade(hide, 0.9), [0.0, high * 0.84 + neck, long * 0.5 + neck * 0.6], [wide * 0.42, wide * 0.42, wide * 0.9])
+}
+
+pub fn far_walker(kit: Kit, sort: Walker) -> Sculpt {
+    let s = Sculpt.new(kit, .Folk)
+    match sort {
+        .Sheep => quadruped(mut s, rgb(0.90, 0.86, 0.76), 7.0, 5.8, 4.2, 1.0)
+        .Goat => quadruped(mut s, rgb(0.34, 0.27, 0.22), 6.4, 6.0, 3.0, 1.8)
+        .Cow => {
+            quadruped(mut s, rgb(0.52, 0.32, 0.20), 13.0, 9.2, 5.0, 1.4)
+            s.block(rgb(0.88, 0.84, 0.76), [0.0, 7.0, -1.5], [5.2, 4.0, 4.0])
+        }
+        .Horse => quadruped(mut s, rgb(0.40, 0.25, 0.16), 13.0, 10.6, 4.0, 4.4)
+        .Pig => quadruped(mut s, rgb(0.84, 0.60, 0.50), 6.6, 4.4, 3.2, 0.2)
+        .Dog => quadruped(mut s, rgb(0.44, 0.33, 0.22), 5.0, 4.2, 1.7, 1.0)
+        .Goose => {
+            s.pole(rgb(0.94, 0.92, 0.88), [0.0, 1.9, -1.8], [0.0, 2.3, 1.4], 1.0, 1.1, 5)
+            s.pole(rgb(0.94, 0.92, 0.88), [0.0, 2.6, 1.2], [0.0, 5.0, 1.9], 0.45, 0.4, 4)
+            s.block(rgb(0.90, 0.52, 0.16), [0.0, 4.9, 2.6], [0.4, 0.4, 1.1])
+        }
+        .Rider => {
+            quadruped(mut s, rgb(0.44, 0.28, 0.18), 13.0, 10.6, 4.0, 4.4)
+            s.pole(rgb(0.56, 0.20, 0.16), [0.0, 9.6, -0.6], [0.0, 17.4, -0.6], 2.5, 1.7, 6)
+            s.pole(FACE, [0.0, 17.2, -0.5], [0.0, 19.4, -0.5], 1.3, 1.4, 5)
+            s.pole(rgb(0.20, 0.16, 0.13), [0.0, 19.0, -0.5], [0.0, 20.6, -0.5], 2.6, 1.0, 6)
+        }
+        .Camel => {
+            let hide = rgb(0.74, 0.56, 0.36)
+            for x in [-1.5f64, 1.5] { for z in [-5.0f64, 4.6] { s.block(shade(hide, 0.8), [x, 4.0, z], [1.1, 8.2, 1.2]) } }
+            s.block(hide, [0.0, 10.0, 0.0], [4.6, 4.6, 13.0])
+            s.pole(shade(hide, 0.92), [0.0, 11.6, -0.6], [0.0, 15.4, -0.6], 3.2, 1.0, 6)
+            s.pole(hide, [0.0, 9.6, 6.0], [0.0, 9.0, 9.4], 1.3, 1.1, 5)
+            s.pole(hide, [0.0, 8.8, 9.2], [0.0, 16.4, 11.4], 1.1, 0.8, 5)
+            s.block(hide, [0.0, 16.8, 12.6], [1.6, 1.7, 3.6])
+            for x in [-3.2f64, 3.2] { s.block(rgb(0.64, 0.20, 0.15), [x, 10.0, -0.6], [2.4, 4.4, 6.0]) }
+            s.block(rgb(0.20, 0.34, 0.50), [0.0, 13.2, -0.6], [5.6, 0.6, 5.0])
+        }
+        .Monk => person(mut s, rgb(0.30, 0.22, 0.16), rgb(0.26, 0.19, 0.14))
+        .Musketeer => {
+            person(mut s, rgb(0.48, 0.18, 0.14), rgb(0.22, 0.18, 0.15))
+            s.pole(WOOD, [1.6, 6.0, 3.4], [1.9, 15.0, -4.0], 0.4, 0.3, 3)
+        }
+        .Cart => {
+            // an ox before a load of hay
+            quadruped(mut s, rgb(0.62, 0.46, 0.32), 12.0, 9.2, 5.0, 0.8)
+            s.block(WOOD, [0.0, 5.6, -8.0], [0.8, 0.8, 10.0])
+            s.block(WOOD, [0.0, 5.4, -18.0], [8.0, 1.0, 14.0])
+            for x in [-4.6f64, 4.6] { s.pole(shade(WOOD, 0.8), [x - 0.4, 3.4, -18.0], [x + 0.4, 3.4, -18.0], 3.4, 3.4, 9) }
+            s.pole(STRAW, [0.0, 5.8, -18.0], [0.0, 12.6, -18.0], 6.6, 5.0, 7)
+            s.pole(shade(STRAW, 1.1), [0.0, 12.6, -18.0], [0.0, 14.8, -18.0], 5.0, 0.6, 7)
+        }
+    }
+    s
+}

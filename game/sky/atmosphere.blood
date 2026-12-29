@@ -67,7 +67,8 @@ pub struct Atmosphere {
 }
 
 @derive(Copy)
-pub struct Ground { pub tiles: u32, pub cover: u32, pub relief: u32 }
+/// Pictures of the ground. `trodden` shows yards and footpaths; hamlets.blood paints it.
+pub struct Ground { pub tiles: u32, pub cover: u32, pub relief: u32, pub trodden: u32 }
 
 /// The small upside-down picture of ships and shores that the sea shows.
 struct Mirror { wanted: bool, texture: u32, depth: u32, target: u32, wide: u64, high: u64, shown: f64 }
@@ -84,7 +85,9 @@ pub fn Ground.new() -> Ground needs { sultan.gl.Gl } {
     for k in 0..TILE_KINDS { sultan.gl.Gl.fill_texture(tiles, k.to_u32(), 1, 1, MEAN[k]) }
     sultan.gl.Gl.sampling(tiles, sultan.gl.DEEP, 1, 4)
     sultan.gl.Gl.picture(tiles, "/map/tiles.ktx2", 0)
-    Ground { tiles, cover: map_picture("/map/ground.webp", 1), relief: map_picture("/map/relief.webp", 1) }
+    let trodden = sultan.gl.Gl.texture(sultan.hamlets.TREAD[0].to_u32(), sultan.hamlets.TREAD[1].to_u32(), 0, sultan.gl.FORM_R8)
+    sultan.gl.Gl.sampling(trodden, sultan.gl.SMOOTH, 0, 1)
+    Ground { tiles, trodden, cover: map_picture("/map/ground.webp", 1), relief: map_picture("/map/relief.webp", 1) }
 }
 
 /// Lets a shader with the ground in it read its pictures.
@@ -92,6 +95,7 @@ pub fn Ground.bind(g: Ground, mut m: sultan.stage.Material) {
     m.sample("scTiles", g.tiles)
     m.sample("scCover", g.cover)
     m.sample("scRelief", g.relief)
+    m.sample("scTrodden", g.trodden)
 }
 
 /// What the atmosphere is made from. `coast` holds the distances to the shore, `wide` by `high`.
@@ -288,6 +292,10 @@ pub fn Atmosphere.update(mut a: Atmosphere, mut s: sultan.stage.Stage, relief: s
     a.follow_sun(mut s, now.day * 24.0, eye[0], now.date)
     a.air.haze = a.daylight.haze
     a.air.fog = a.daylight.fog
+    a.air.lamps = a.daylight.lamps.texture
+    a.air.cells = a.weather.flat_cells()
+    a.air.flash = a.weather.flash
+    a.air.dust = a.weather.dust
     a.air.day = a.daylight.day
     a.air.time = a.time
     a.air.winter = winter

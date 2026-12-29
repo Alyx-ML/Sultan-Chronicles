@@ -61,6 +61,7 @@ struct Built {
     towns: Vec<sultan.settlements.Towns>
     country: Vec<sultan.country.Country>
     scenery: Vec<sultan.scenery.Scenery>
+    hamlets: Vec<sultan.hamlets.Hamlets>
     campaign: Vec<sultan.campaign.Campaign>
     traffic: Vec<sultan.traffic.Traffic>
     life: Vec<sultan.life.Life>
@@ -172,6 +173,13 @@ pub fn Game.new(mut files: Vec<Vec<u8>>, choice: sultan.settings.Choice, settled
     let land = sultan.countryside.Countryside.read(files[6])?
     let layout = sultan.layout.Layout.read(files[10], files[11])?
     files[11] = []
+    // whatever has walls stands on level ground
+    for i in 0..layout.things.len() {
+        if layout.things[i].parent != "Settlements" { continue }
+        let at = layout.things[i].at
+        if layout.things[i].name.starts_with("Stronghold") { relief.level(at[0], at[2], 125.0, 250.0, 1.0) }
+        if layout.things[i].name.starts_with("City") { relief.level(at[0], at[2], 100.0, 210.0, 0.8) }
+    }
     let scraps = [std.mem.take(mut files[7]), std.mem.take(mut files[8]), std.mem.take(mut files[9])]
     files.clear()
     layout.paint(mut stage)
@@ -203,7 +211,7 @@ pub fn Game.new(mut files: Vec<Vec<u8>>, choice: sultan.settings.Choice, settled
         ui: sultan.state.State.new(), sim, ai: sultan.ai.RealmAi.new(), saved: .None, tuner: sultan.graphics.Tuner.new(choice, settled), flags: sultan.flags.Flags.new()
         open: false, started: false, speed: 0, last_speed: 1, map_mode: .Political, preview: -1, selected_province: -1, selected_army: -1, hovered: -1, hovered_army: -1
         world, stage, picture: sultan.picture.Picture.new(), relief, kit, paints, layout, land, ground: sultan.atmosphere.Ground.new(), ways: sultan.crossings.Crossings.new()
-        built: Built { band: [], towns: [], country: [], scenery: [], campaign: [], traffic: [], life: [], citizens: [], air: [], meadow: [], trees: [], warm: [] }
+        built: Built { band: [], towns: [], country: [], scenery: [], hamlets: [], campaign: [], traffic: [], life: [], citizens: [], air: [], meadow: [], trees: [], warm: [] }
         scraps, step: 0, lights: [], uniforms: [], labels: sultan.labels.Labels.new(), names: sultan.names.Names.new(realms), provinces: [], spots: [], realm_materials, neutral
         painted: Map.new<str, u64>(), pools: [], stands: [], idle: [], army_shaded: false, borders: sultan.stage.NONE, border_colors: [], shore: [], outlined: -1
         now: 0.0, still, wide: 1.0, high: 1.0, dense: 1.0, day_part, refresh_in: 0.0, air_time: 0.0, missing: false, searching: false, winner_shown: false, fall_shown: false
@@ -259,13 +267,22 @@ priv fn Game.lay_out(mut g: Game) -> f64 needs { sultan.gl.Gl, sultan.page.Page,
             0.45
         }
         4 => {
+            // small places first, as their footpaths belong to the countryside
+            sultan.mountains.make_room(mut g.layout, g.relief)
+            let (trees, rocks) = sultan.scenery.trees_and_rocks(g.scraps[0])
+            sultan.hamlets.yield_fields(mut g.land, g.layout)
+            let plan = sultan.hamlets.Plan.new(g.relief, g.land, g.layout, trees, rocks)
+            for p in plan.paths { g.land.tracks.push(p.clone()) }
+            for f in plan.fields { g.land.fields.push(f.clone()) }
+            let hamlets = sultan.hamlets.Hamlets.new(mut g.stage, g.kit, g.paints, g.relief, plan, g.ground.trodden)
+            g.built.hamlets.push(move hamlets)
             let country = sultan.country.Country.new(mut g.stage, g.kit, g.paints, g.relief, g.land, g.ground)
             g.built.country.push(move country)
             0.6
         }
         5 => {
             let bytes = std.mem.take(mut g.scraps[0])
-            let scenery = sultan.scenery.Scenery.new(mut g.stage, g.kit, g.paints, g.relief, bytes, g.land.rivers)
+            let scenery = sultan.scenery.Scenery.new(mut g.stage, g.kit, g.paints, g.relief, bytes, g.land.rivers, g.built.hamlets[0].trees, g.built.hamlets[0].ground)
             g.built.scenery.push(move scenery)
             0.7
         }
@@ -290,7 +307,7 @@ priv fn Game.lay_out(mut g: Game) -> f64 needs { sultan.gl.Gl, sultan.page.Page,
             0.0
         }
         9 => {
-            let citizens = sultan.citizens.Citizens.new(mut g.stage, g.kit, g.paints, g.relief, g.land, g.quarters())
+            let citizens = sultan.citizens.Citizens.new(mut g.stage, g.kit, g.paints, g.relief, g.land, g.built.hamlets[0].ways, g.quarters())
             g.built.citizens.push(move citizens)
             0.0
         }
@@ -304,7 +321,7 @@ priv fn Game.lay_out(mut g: Game) -> f64 needs { sultan.gl.Gl, sultan.page.Page,
         }
         11 => {
             let climate = g.built.air[0].climate.texture
-            let meadow = sultan.meadow.Meadow.new(mut g.stage, g.paints, g.relief, g.ground.cover, climate)
+            let meadow = sultan.meadow.Meadow.new(mut g.stage, g.paints, g.relief, g.ground.cover, climate, g.ground.trodden)
             g.built.meadow.push(move meadow)
             0.0
         }
@@ -377,12 +394,14 @@ priv fn Game.write_labels(mut g: Game) {
 priv fn Game.hearths(g: Game) -> Vec<sultan.settlements.Quarter> {
     let out = g.built.towns[0].hearths()
     for q in g.built.country[0].hearths { out.push(q) }
+    for q in g.built.hamlets[0].hearths { out.push(q) }
     out
 }
 
 priv fn Game.quarters(g: Game) -> Vec<sultan.settlements.Quarter> {
     let out = g.built.towns[0].quarters()
     for q in g.built.country[0].quarters { out.push(q) }
+    for q in g.built.hamlets[0].quarters { out.push(q) }
     out
 }
 
@@ -390,6 +409,7 @@ priv fn Game.quarters(g: Game) -> Vec<sultan.settlements.Quarter> {
 priv fn Game.gather_lights(mut g: Game) {
     let all = g.built.towns[0].lights.clone()
     for l in g.built.country[0].lights { all.push(l.clone()) }
+    for l in g.built.hamlets[0].lights { all.push(l.clone()) }
     g.lights = move all
 }
 
@@ -501,6 +521,7 @@ priv fn Game.apply_graphics(mut g: Game) needs { sultan.gl.Gl, sultan.page.Page 
     g.built.air[0].set_detail(mut g.stage, level)
     g.built.meadow[0].set_detail(low)
     g.built.scenery[0].set_detail(low)
+    g.built.hamlets[0].set_detail(low)
     g.built.country[0].set_detail(mut g.stage, low)
     g.built.life[0].set_detail(low)
     g.built.citizens[0].set_detail(level)
@@ -1384,15 +1405,18 @@ priv fn Game.enliven(mut g: Game, dt: f64) needs { sultan.gl.Gl, sultan.pen.Pen 
     let view = sultan.heading.View { height: g.height, focus: g.focus, ahead: g.way.ahead }
     let look = sultan.country.Look { season, sun: g.built.air[0].air.cloud_sun, burnt: g.built.campaign[0].burnt, ground_step: if g.temporal() { 1.0 / now.factor } else { 1.0 } }
     g.built.country[0].update(mut g.stage, time, step, dt, g.height, look)
+    g.built.hamlets[0].update(mut g.stage, g.height, g.focus, dt)
     g.built.meadow[0].update(mut g.stage, time, view, look)
     g.built.life[0].update(mut g.stage, g.relief, g.built.air[0].swell, step, view, season, dark)
-    g.built.citizens[0].update(mut g.stage, g.built.air[0].daylight, time, view, season[3])
+    g.built.citizens[0].update(mut g.stage, g.relief, g.built.air[0].daylight, time, view, season)
     let posts = Vec.new<sultan.march.Post>()
     for s in g.stands { posts.push(sultan.march.Post { id: s.army, realm: s.realm, x: s.at[0], y: s.at[1], z: s.at[2], yaw: s.yaw, scale: s.size, marching: s.marching, afloat: s.afloat, shown: s.shown }) }
     let sky = sultan.campaign.Sky { hours: g.sim.hour.to_f64() + g.hour_part(), dark, winter: season[3] }
     let flowing = g.speed > 0 && !g.ui.blocked()
     g.built.campaign[0].update(mut g.stage, g.relief, g.built.towns[0], g.built.air[0], mut g.flags, g.sim, dt, posts, g.height, flowing, sky)
     g.built.band[0].see(mut g.stage, g.height)
+    // close up borders are a mark on the land, not a wall of tar
+    if g.borders != sultan.stage.NONE { g.stage.meshes[g.borders].visibility = 0.30 + 0.70 * sultan.number.clamp((g.height - 450.0) / 1500.0, 0.0, 1.0) }
     g.built.scenery[0].update(mut g.stage, season[3], dt, time)
 }
 

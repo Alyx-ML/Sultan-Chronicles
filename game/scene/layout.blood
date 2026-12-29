@@ -42,6 +42,8 @@ pub struct Thing {
 }
 
 pub struct Layout {
+    /// Where the shapes of the trees begin in `shapes`, see trees.blood.
+    pub trees: u64 = 0
     pub things: Vec<Thing>
     pub shapes: Vec<sultan.shape.Shape>
     pub looks: Vec<Look>
@@ -145,6 +147,8 @@ pub fn Layout.shape_land(mut l: Layout, relief: sultan.relief.Relief) {
         else if parent == "Decor" || parent == "Settlements" {
             // the land itself has hills now
             if name.starts_with("Hill") { l.things[i].visible = false }
+            // the scene draws bulrushes as tall as towers
+            if name.starts_with("Reeds") { l.things[i].size = sultan.space.times(l.things[i].size, 0.3) }
             let reach = if parent == "Settlements" { 45.0 } else { 8.0 }
             let here = relief.height(at[0], at[2])
             let low = here

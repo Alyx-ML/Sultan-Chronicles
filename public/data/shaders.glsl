@@ -1111,6 +1111,12 @@ vFragmentDepth=1.0+gl_Position.w;gl_Position.z=log2(max(0.000001,vFragmentDepth)
 #define CUSTOM_VERTEX_MAIN_END
 }
 //@ default.frag
+// the light tells soft shadows only how large a pixel of their map is
+#ifdef SCQUICK
+#define SCMAP vec2(1.0 / light0.shadowsInfo.y, light0.shadowsInfo.y)
+#else
+#define SCMAP light0.shadowsInfo.yz
+#endif
 #define CUSTOM_FRAGMENT_EXTENSION
 layout(std140,column_major) uniform;uniform Material
 {vec4 diffuseLeftColor;vec4 diffuseRightColor;vec4 opacityParts;vec4 reflectionLeftColor;vec4 reflectionRightColor;vec4 refractionLeftColor;vec4 refractionRightColor;vec4 emissiveLeftColor;vec4 emissiveRightColor;vec2 vDiffuseInfos;vec2 vAmbientInfos;vec2 vOpacityInfos;vec2 vEmissiveInfos;vec2 vLightmapInfos;vec2 vSpecularInfos;vec3 vBumpInfos;mat4 diffuseMatrix;mat4 ambientMatrix;mat4 opacityMatrix;mat4 emissiveMatrix;mat4 lightmapMatrix;mat4 specularMatrix;mat4 bumpMatrix;vec2 vTangentSpaceParams;float pointSize;float alphaCutOff;mat4 refractionMatrix;vec4 vRefractionInfos;vec3 vRefractionPosition;vec3 vRefractionSize;vec4 vSpecularColor;vec3 vEmissiveColor;vec4 vDiffuseColor;vec3 vAmbientColor;vec4 cameraInfo;vec4 vTextureRepetitionHexTilingParams;vec2 vReflectionInfos;mat4 reflectionMatrix;vec3 vReflectionPosition;vec3 vReflectionSize;
@@ -3235,9 +3241,9 @@ if (index0>=0 && any(notEqual(info.diffuse,vec3(0.))))
 #if defined(SHADOWLOWQUALITY0)
 shadow=computeShadowWithCSMPCF1(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,light0.shadowsInfo.x,light0.shadowsInfo.w);
 #elif defined(SHADOWMEDIUMQUALITY0)
-shadow=computeShadowWithCSMPCF3(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,light0.shadowsInfo.yz,light0.shadowsInfo.x,light0.shadowsInfo.w);
+shadow=computeShadowWithCSMPCF3(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,SCMAP,light0.shadowsInfo.x,light0.shadowsInfo.w);
 #else
-shadow=computeShadowWithCSMPCF5(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,light0.shadowsInfo.yz,light0.shadowsInfo.x,light0.shadowsInfo.w);
+shadow=computeShadowWithCSMPCF5(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,SCMAP,light0.shadowsInfo.x,light0.shadowsInfo.w);
 #endif
 #elif defined(SHADOWPCSS0)
 #if defined(SHADOWLOWQUALITY0)
@@ -3260,9 +3266,9 @@ float frustumLength=frustumLengths0[index0];float diffRatio=clamp(diff0/frustumL
 #if defined(SHADOWLOWQUALITY0)
 nextShadow=computeShadowWithCSMPCF1(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,light0.shadowsInfo.x,light0.shadowsInfo.w);
 #elif defined(SHADOWMEDIUMQUALITY0)
-nextShadow=computeShadowWithCSMPCF3(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,light0.shadowsInfo.yz,light0.shadowsInfo.x,light0.shadowsInfo.w);
+nextShadow=computeShadowWithCSMPCF3(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,SCMAP,light0.shadowsInfo.x,light0.shadowsInfo.w);
 #else
-nextShadow=computeShadowWithCSMPCF5(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,light0.shadowsInfo.yz,light0.shadowsInfo.x,light0.shadowsInfo.w);
+nextShadow=computeShadowWithCSMPCF5(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,SCMAP,light0.shadowsInfo.x,light0.shadowsInfo.w);
 #endif
 #elif defined(SHADOWPCSS0)
 #if defined(SHADOWLOWQUALITY0)
@@ -7028,6 +7034,10 @@ uniform vec4 state; // distance to the middle of the view, winter, looks along a
 uniform vec3 light;
 uniform float haze[9];
 uniform float fog[9]; // on open ground
+uniform sampler2D lamps; // light near the lamps, and the glow of whole towns
+uniform vec4 cells[5];
+uniform vec4 flash; // lightning: place and brightness
+uniform vec4 dust; // a sandstorm: place, reach and strength
 uniform vec4 day[9];
 
 float scHash(vec2 p) {
@@ -7111,29 +7121,67 @@ void main(void) {
 	vec4 hour = mix(day[west], day[west + 1], column - float(west));
 	float misty = mix(haze[west], haze[west + 1], column - float(west));
 
-	// mist lies on the ground and thins out upwards, so that crowns, roofs and peaks stand out of it
-	vec4 valley = texture(valleys, clamp(p.xz / scHalf * 0.5 + 0.5, 0.0, 1.0));
+	vec2 spot = clamp(p.xz / scHalf * 0.5 + 0.5, 0.0, 1.0);
+	vec4 valley = texture(valleys, spot);
 	float inside = 1.0 - smoothstep(0.985, 1.0, max(abs(p.x) / scHalf.x, abs(p.z) / scHalf.y));
+	float over = max(0.0, p.y - 10.0 - valley.g * 400.0); // above the ground
+	float upHigh = smoothstep(2200.0, 9000.0, state.x); // realm colours and names stay readable from high up
+	vec3 toSun = normalize(vec3(scSun.x, 620.0, scSun.y));
+	float slant = clamp(length(scSun.xy) / 1400.0, 0.15, 1.0); // the flatter the sun, the longer its way through the air
+	float sunward = 0.5 + 0.5 * dot(ray, toSun);
+
+	// lamps and torches light the walls and the ground around them
+	vec2 lamp = hour.a > 0.02 ? texture(lamps, spot).rg * hour.a : vec2(0.0);
+	if (lamp.g > 0.0) {
+		float lit = lamp.r * exp(-over / 38.0) + lamp.g * 0.16 * exp(-over / 70.0);
+		// what glows by itself stays as it is
+		color.rgb += min(color.rgb, 0.6) / max(hour.rgb, vec3(0.3)) * vec3(0.92, 0.60, 0.30) * lit * 0.62 * (1.0 - smoothstep(0.55, 1.0, color.r));
+	}
+
+	// rain, snow and sand: how much of them hangs over this place
+	float ragged = 0.5;
+	vec2 fall = vec2(0.0);
+	if (cells[0].w != 0.0 || cells[1].w != 0.0 || cells[2].w != 0.0 || cells[3].w != 0.0 || cells[4].w != 0.0) {
+		ragged = scNoise(p.xz / 420.0 + scTime * 0.02);
+		for (int i = 0; i < 5; i++) {
+			float here = abs(cells[i].w) * (1.0 - smoothstep(0.45, 1.0, length(p.xz - cells[i].xy) / max(cells[i].z, 1.0) + (ragged - 0.5) * 0.5));
+			if (cells[i].w < 0.0) fall.y = max(fall.y, here);
+			else fall.x = max(fall.x, here);
+		}
+		// under a storm the light turns dark and blue, and colours fade
+		vec3 storm = mix(color.rgb, vec3(dot(color.rgb, vec3(0.3, 0.55, 0.15))), 0.30 * fall.x) * mix(vec3(1.0), vec3(0.80, 0.86, 0.94), fall.x * mix(1.0, 0.55, upHigh));
+		color.rgb = storm;
+	}
+	// lightning throws hard light on everything around it
+	if (flash.w > 0.0) {
+		vec2 off = p.xz - flash.xy;
+		color.rgb += (color.rgb * 1.7 + 0.05) * vec3(0.75, 0.88, 1.25) * flash.w * exp(-dot(off, off) / 2200000.0);
+	}
+
+	// mist lies on the ground and thins out upwards, so that crowns, roofs and peaks stand out of it.
 	// neither a valley nor a mountain foot: nothing for the mist to lie on
-	if (max(valley.r * 1.45, valley.b) > 0.05 && inside > 0.0) {
-		float above = max(0.0, p.y - 10.0 - valley.g * 400.0);
-		float drifting = scNoise(p.xz / 520.0 + scTime * vec2(-0.025, 0.012)) * 0.6 + scNoise(p.xz / 190.0 - scTime * vec2(0.03, 0.01)) * 0.4;
-		float hollow = misty * smoothstep(0.08, 0.75, valley.r * (0.55 + 0.9 * drifting)) * exp(-above / 26.0) * 0.55;
-		float foot = smoothstep(0.05, 0.8, valley.b) * smoothstep(0.22, 0.72, drifting + valley.b * 0.12) * (0.42 + 0.4 * misty + 0.15 * state.y) * exp(-above / 38.0) * (1.0 - 0.75 * smoothstep(4000.0, 9000.0, state.x)); // circles around every mountain from high up
-		vec3 white = mix(vec3(0.80, 0.84, 0.89), vec3(0.93, 0.90, 0.85), misty) * hour.rgb;
+	if (max(valley.r * 1.45, valley.b) > 0.02 && inside > 0.0) {
+		float drifting = scNoise(p.xz / 520.0 + scTime * vec2(-0.025, 0.012)) * 0.5 + scNoise(p.xz / 190.0 - scTime * vec2(0.03, 0.01)) * 0.32 + scNoise(p.xz / 74.0 + scTime * vec2(-0.04, 0.03)) * 0.18;
+		// it has no edge: the deeper the hollow the thicker it gets, and drifts tear it open
+		float hollow = misty * valley.r * smoothstep(-0.15, 1.15, valley.r * 0.5 + drifting * 0.9) * exp(-over / 26.0) * mix(0.62, 0.20, upHigh);
+		float foot = smoothstep(0.0, 0.9, valley.b) * smoothstep(0.18, 0.78, drifting + valley.b * 0.12) * (0.42 + 0.4 * misty + 0.15 * state.y) * exp(-over / 38.0) * (1.0 - 0.75 * smoothstep(4000.0, 9000.0, state.x)); // circles around every mountain from high up
+		vec3 white = mix(vec3(0.80, 0.84, 0.89), vec3(0.90, 0.89, 0.87), misty) * hour.rgb;
 		color.rgb = mix(color.rgb, white, max(hollow, foot) * inside);
 	}
 
 	// every ridge further away is a little paler and bluer, the heights rise out of the thickest of it
 	float away = max(0.0, long_ / state.x - 0.95);
-	float pale = (1.0 - exp(-away * (0.42 + 0.35 * misty + 0.12 * state.y))) * mix(1.0, 0.62, smoothstep(60.0, 320.0, p.y)) * 0.72;
-	color.rgb = mix(color.rgb, vec3(0.60, 0.71, 0.83) * hour.rgb, pale);
+	float pale = (1.0 - exp(-away * (0.42 + 0.35 * misty + 0.12 * state.y + 0.5 * fall.x + 0.9 * fall.y))) * mix(1.0, 0.62, smoothstep(60.0, 320.0, p.y)) * 0.72;
+	// towards a low sun the distance glows
+	float golden = pow(sunward, 5.0) * smoothstep(0.35, 1.0, slant) * scSun.z;
+	color.rgb = mix(color.rgb, mix(vec3(0.60, 0.71, 0.83), light * vec3(1.08, 0.92, 0.80), golden * 0.75) * hour.rgb, pale);
+	color.rgb += light * vec3(1.0, 0.72, 0.42) * golden * 0.07 * (1.0 - 0.6 * upHigh);
 
 	// fog on open ground: a low sheet that drifts and tears, thicker where one looks through it at a slant and where it is wet
 	float lying = mix(fog[west], fog[west + 1], column - float(west));
+	lying = max(lying, 0.20 * fall.x * (1.0 - upHigh)); // rain steams on the ground
 	if (lying > 0.004 && inside > 0.0) {
-		float deep = 30.0, ground = 10.0 + valley.g * 400.0;
-		float above = max(0.0, p.y - ground);
+		float deep = 30.0;
 		// two heights drift past each other, which gives it body when the camera moves
 		float rise = 1.0 / max(-ray.y, 0.25);
 		vec2 low = p.xz, high = p.xz - ray.xz * rise * 34.0, wind = scTime * vec2(-13.0, 6.0);
@@ -7143,14 +7191,26 @@ void main(void) {
 		float body = smoothstep(0.36, 0.78, sheet + (wisps - 0.5) * 0.36 + (lying - 0.6) * 0.3);
 		body *= 0.72 + 0.5 * valley.r + 0.35 * scWet(p.xz);
 		body *= mix(0.6, 1.0, smoothstep(1.0, 10.0, valley.g * 400.0)); // less over the water
-		float through = body * lying * exp(-above / deep) * min(rise, 2.6) * 1.9;
-		float most = mix(0.66, 0.32, smoothstep(2200.0, 9000.0, state.x)); // realm colours and names stay readable from high up
-		float cover = (1.0 - exp(-through)) * most * inside;
-		// grey-blue in the shade, and gold towards the low sun
-		vec3 toSun = normalize(vec3(scSun.x, 620.0, scSun.y));
-		float glow = pow(0.5 + 0.5 * dot(ray, toSun), 3.0) * scSun.z;
-		vec3 milk = mix(vec3(0.74, 0.79, 0.86), vec3(0.92, 0.93, 0.93), hour.g) * hour.rgb + light * glow * 0.45;
+		float through = body * lying * exp(-over / deep) * min(rise, 2.6) * 1.9;
+		float cover = (1.0 - exp(-through)) * mix(0.66, 0.32, upHigh) * inside;
+		// grey-blue in the shade of the clouds, bright in the gaps between them, and gold towards the low sun
+		float glow = sunward * sunward * sunward * scSun.z;
+		float gap = 1.0 - scCloud(p.xz);
+		vec3 milk = mix(vec3(0.74, 0.79, 0.86), vec3(0.92, 0.93, 0.93), hour.g) * hour.rgb * mix(1.0, 0.78 + 0.34 * gap, scSun.z) + light * glow * 0.45 * (0.35 + 0.85 * gap);
+		milk += vec3(1.0, 0.58, 0.27) * (lamp.g * 0.26 + lamp.r * 0.12); // the lamps of a town colour the fog around it
 		color.rgb = mix(color.rgb, milk, cover) + color.rgb * cover * smoothstep(0.75, 1.3, max(color.r, color.g)) * 0.7; // lamps shine through
+	}
+
+	// a wall of sand rolls over the desert
+	if (dust.w > 0.0 && inside > 0.0) {
+		vec2 q = p.xz - ray.xz / max(-ray.y, 0.25) * 60.0;
+		float far = length(q - dust.xy) / dust.z;
+		if (far < 1.35) {
+			vec2 gale = scTime * vec2(-150.0, -34.0);
+			float billow = scNoise((q + gale) / vec2(300.0, 150.0)) * 0.55 + scNoise((q + gale * 1.6) / vec2(120.0, 42.0)) * 0.30 + scNoise((q + gale * 2.3) / vec2(60.0, 13.0)) * 0.15;
+			float thick = (1.0 - smoothstep(0.35, 1.0, far + (billow - 0.5) * 0.7)) * dust.w * exp(-over / 170.0);
+			color.rgb = mix(color.rgb, mix(vec3(0.60, 0.43, 0.26), vec3(0.86, 0.69, 0.46), billow) * hour.rgb, thick * mix(0.80, 0.45, upHigh) * (0.55 + 0.6 * billow));
+		}
 	}
 
 	// where the sun finds a gap in the clouds its light shows in the air
@@ -7164,10 +7224,9 @@ void main(void) {
 			lit += (1.0 - scClouds(q.xz + scSun.xy * (1.0 - q.y / 620.0), scSun.w)) * dense;
 			most += dense;
 		}
-		// the flatter the sun, the longer its way through the air
-		float slant = clamp(length(scSun.xy) / 1400.0, 0.15, 1.0);
 		float shaft = smoothstep(0.35, 1.0, lit / max(most, 0.001)) * scSun.z * min(1.0, through / 1900.0);
-		color.rgb += light * hour.rgb * shaft * slant * 0.16;
+		// mist and rain give the light something to fall on
+		color.rgb += light * hour.rgb * shaft * slant * (0.19 + 0.16 * min(1.0, lying + misty)) * (0.6 + 0.8 * sunward);
 	}
 	glFragColor = color;
 }
@@ -7428,12 +7487,13 @@ void main(void) {
 	// flakes come down to the ground and lie there for a moment before they are gone
 	float drop = mix(fallen, max(0.0, fallen - 0.05) / 0.95, snow);
 	float land = 18.0 + 400.0 * textureLod(valleys, clamp(ground / half_ * 0.5 + 0.5, 0.0, 1.0), 0.0).g;
-	vec3 wind = normalize(mix(vec3(-0.22, 1.0, -0.10), vec3(-0.10, 1.0, -0.05), snow));
+	float gust = 0.5 + 0.5 * sin(time * 0.55 + ground.x / 900.0) * sin(time * 0.23 + ground.y / 700.0);
+	vec3 wind = normalize(mix(vec3(-0.16 - 0.30 * gust, 1.0, -0.08 - 0.12 * gust), vec3(-0.06 - 0.16 * gust, 1.0, -0.04 - 0.06 * gust), snow));
 	vec3 p = vec3(ground.x, land, ground.y) + wind * drop * tall;
 	p.xz += snow * smoothstep(0.0, 0.05, drop) * span * 0.006 * vec2(sin(time * 1.1 + uv.x * 40.0), cos(time * 0.9 + uv.y * 40.0));
 	vec3 side = normalize(cross(wind, eye - p));
 	float size = span * (0.8 + 0.4 * uv.y);
-	p += wind * position.y * size * mix(0.012, 0.0022, snow) + side * position.x * size * mix(0.00022, 0.0011, snow);
+	p += wind * position.y * size * mix(0.010 + 0.016 * fall.x * fract(uv.x * 7.0), 0.0022 + 0.0016 * fract(uv.x * 7.0), snow) + side * position.x * size * mix(0.00026, 0.0011 + 0.0008 * fract(uv.x * 7.0), snow);
 	vec2 edge = abs(ground - focus) / span * 2.0;
 	vFall = max(fall.x, fall.y) * (1.0 - smoothstep(0.8, 1.0, max(edge.x, edge.y))) * mix(smoothstep(0.0, 0.08, drop), smoothstep(0.0, 0.035, fallen), snow) * (1.0 - smoothstep(0.85, 1.0, drop)) * vec2(1.0 - snow, snow);
 	vPlace = vec2(position.x, position.y * 2.0 - 1.0);
@@ -7854,12 +7914,12 @@ void main(void) {
 
 	// clouds pass between the sun and the map
 	// thicker ones where it rains or snows
-	float overcast = max(scCloud(p), max(shower.x, shower.y * 0.6) * scSun.z) * mix(0.38, 0.30, sea);
+	float overcast = max(scCloud(p), max(shower.x, shower.y * 0.6) * scSun.z) * mix(0.30, 0.28, sea);
 	color *= 1.0 - overcast;
 	cover += overcast * (1.0 - cover);
 
 	// a shower darkens the ground and hangs a grey veil over it; snow brightens it
-	float wet = shower.x * 0.34;
+	float wet = shower.x * 0.22;
 	color *= 1.0 - wet;
 	cover += wet * (1.0 - cover);
 	float drape = max(shower.x * 0.16, shower.y * 0.30);
@@ -7873,7 +7933,7 @@ void main(void) {
 	if (misty > 0.0) {
 		float hollow = texture(valleys, clamp(p / halfSize * 0.5 + 0.5, 0.0, 1.0)).r;
 		float drifting = scNoise(p / 520.0 + scTime * vec2(-0.025, 0.012)) * 0.6 + scNoise(p / 190.0 - scTime * vec2(0.03, 0.01)) * 0.4;
-		float fog = misty * land * smoothstep(0.08, 0.75, hollow * (0.55 + 0.9 * drifting)) * smoothstep(0.0, 9.0, -shore) * 0.26; // the rest of it hangs in the air, see air.ts
+		float fog = misty * land * hollow * smoothstep(-0.15, 1.15, hollow * 0.5 + drifting * 0.9) * smoothstep(0.0, 9.0, -shore) * 0.22; // the rest of it hangs in the air, see air.ts
 		color = mix(color, vec3(0.86, 0.88, 0.90), fog);
 		cover = mix(cover, 1.0, fog);
 	}
@@ -8015,6 +8075,7 @@ float scSnow(vec2 p) {
 uniform highp sampler2DArray scTiles; // rgb and height
 uniform sampler2D scCover; // woodland floor, marsh, dry soil
 uniform sampler2D scRelief; // slope to the east and north, and how rocky the land is
+uniform sampler2D scTrodden; // yards and footpaths, see hamlets.blood
 float sgHash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
 	q += dot(q, q.yzx + 33.33);
@@ -8039,6 +8100,21 @@ vec4 sgOver(vec4 low, vec4 high, float share) {
 	float at = share * 2.0 - 1.0 + (high.a - low.a) * 0.9 * (1.0 - abs(share * 2.0 - 1.0));
 	return mix(low, high, smoothstep(-0.3, 0.3, at));
 }
+// the great landscapes, as in game/lands.blood: sands, dry grassland and moors, 0..1 each
+vec3 scLands(vec2 p) {
+	float south = smoothstep(0.0, 1.0, (-p.y - 2300.0 + 380.0 * sin(p.x / 900.0) + 260.0 * sin(p.x / 370.0 + p.y / 500.0)) / 1500.0);
+	float west = smoothstep(0.0, 1.0, (600.0 - p.x) / 900.0);
+	float north = smoothstep(0.0, 1.0, (p.y - 3700.0 + 420.0 * sin(p.x / 800.0) + 240.0 * sin(p.x / 310.0 - p.y / 420.0)) / 1500.0);
+	return vec3(south * west, south * (1.0 - west), north);
+}
+// the backs of the dunes: light on the side of the wind, shade below the crest, fine ripples close up
+float scDunes(vec2 p, float pixel) {
+	float along = dot(p, vec2(0.36, 0.93)) / 105.0 + sgNoise(p / 330.0) * 3.4 + sgNoise(p / 95.0 + 7.0) * 0.5;
+	float at = fract(along), high = smoothstep(0.30, 0.62, sgNoise(p / 540.0 + 31.0));
+	float lee = smoothstep(0.66, 0.76, at) * (1.0 - smoothstep(0.88, 1.0, at));
+	float ripple = sin(dot(p, vec2(0.52, 1.0)) * 1.15 + along * 9.0) * (1.0 - smoothstep(0.35, 1.1, pixel));
+	return 1.0 + high * (0.16 * smoothstep(0.0, 0.6, at) * (1.0 - lee) - 0.34 * lee) + 0.045 * ripple;
+}
 vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 	vec2 at = clamp(p / halfSize * 0.5 + 0.5, 0.001, 0.999);
 	vec3 cover = texture(scCover, at).rgb;
@@ -8051,25 +8127,38 @@ vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 	float big = sgNoise(p / 1150.0) * 0.6 + sgNoise(p / 430.0 + 5.0) * 0.4;
 	float mid = sgNoise(p / 150.0 + 9.0) * 0.6 + sgNoise(p / 52.0) * 0.4;
 
-	float dry = cover.b + season.y * 0.12 + (big - 0.5) * 0.35;
+	vec3 lands = scLands(p);
+	float dry = cover.b + season.y * 0.12 + (big - 0.5) * 0.35 + lands.x * 0.80 + lands.y * 0.34 - lands.z * 0.12;
 	float steppe = smoothstep(0.22, 0.62, dry + (mid - 0.5) * 0.45);
-	float sand = smoothstep(0.80, 1.05, dry + (mid - 0.5) * 0.3);
+	float sand = smoothstep(0.80, 1.05, dry + (mid - 0.5) * 0.3 - lands.y * 0.22);
 	float soil = smoothstep(0.60, 0.80, mid * 0.62 + big * 0.28 + steep * 0.42) * 0.85;
-	float leaf = smoothstep(0.30, 0.72, cover.r + (mid - 0.5) * 0.35);
-	float wet = smoothstep(0.32, 0.70, cover.g + (mid - 0.5) * 0.3);
-	float stone = smoothstep(0.38, 0.72, land.b * (0.42 + steep * 1.1) + smoothstep(0.45, 0.95, steep) * 0.8 + (mid - 0.5) * 0.4);
+	float worn = texture(scTrodden, at).r;
+	if (worn > 0.02) soil = max(soil, smoothstep(0.18, 0.62, worn + (sgNoise(p / 17.0) - 0.5) * 0.35));
+	float leaf = smoothstep(0.30, 0.72, cover.r * (1.0 - 0.7 * lands.x) + (mid - 0.5) * 0.35);
+	float wet = smoothstep(0.32, 0.70, cover.g + (mid - 0.5) * 0.3 + lands.z * (0.20 * big - 0.06));
+	float stone = smoothstep(0.38, 0.72, land.b * (0.42 + steep * 1.1) + smoothstep(0.45, 0.95, steep) * 0.8 + (mid - 0.5) * 0.4 + lands.z * 0.13);
 
 	vec4 g = sgTile(0.0, 118.0, p, dx, dy, wide, fine);
 	// the seasons in the grass
 	vec3 turn = vec3(0.97, 1.07, 0.92) + season.x * vec3(0.00, 0.20, -0.08) + season.y * vec3(0.34, 0.14, -0.04) + season.z * vec3(0.44, -0.02, -0.16) + season.w * vec3(0.16, 0.02, 0.10);
 	g.rgb *= turn * mix(vec3(0.88, 0.96, 0.90), vec3(1.20, 1.10, 0.98), big * 0.6 + mid * 0.4);
+	// clover, moss and lush hollows keep the green from being one colour
+	float lush = sgNoise(p / 210.0 + 61.0);
+	g.rgb *= mix(vec3(0.99, 1.01, 0.95), vec3(0.88, 1.03, 0.96), smoothstep(0.20, 0.80, lush));
+	// heather on the moors: brown most of the year, purple when summer ends
+	float heath = lands.z * smoothstep(0.42, 0.58, sgNoise(p / 260.0 + 17.0) * 0.6 + sgNoise(p / 83.0) * 0.4);
+	if (heath > 0.0) g.rgb = mix(g.rgb, dot(g.rgb, vec3(0.4, 0.5, 0.1)) * mix(vec3(1.30, 1.06, 0.84), vec3(1.46, 0.98, 1.24), max(season.y, season.z * 0.8)), heath * 0.72);
 	if (steppe > 0.01) {
 		vec4 dryGrass = sgTile(1.0, 130.0, p, dx, dy, wide, fine);
-		dryGrass.rgb *= mix(vec3(1.0), turn, 0.55);
+		dryGrass.rgb *= mix(vec3(1.0), turn, 0.55) * mix(vec3(1.0), vec3(1.16, 1.04, 0.80), lands.y);
 		g = sgOver(g, dryGrass, steppe);
 	}
 	if (soil > 0.01) g = sgOver(g, sgTile(5.0, 96.0, p, dx, dy, wide, fine), soil);
-	if (sand > 0.01) g = sgOver(g, sgTile(2.0, 190.0, p, dx, dy, wide * 0.6, fine), sand);
+	if (sand > 0.01) {
+		vec4 sands = sgTile(2.0, 190.0, p, dx, dy, wide * 0.6, fine);
+		if (lands.x > 0.05) sands.rgb *= mix(vec3(1.0), vec3(1.10, 1.0, 0.86) * scDunes(p, pixel), lands.x);
+		g = sgOver(g, sands, sand);
+	}
 	if (leaf > 0.01) {
 		vec4 floor_ = sgTile(3.0, 88.0, p, dx, dy, wide * 0.7, fine);
 		floor_.rgb *= vec3(1.0) + season.z * vec3(0.30, 0.06, -0.15) + season.x * vec3(-0.06, 0.08, 0.0);
@@ -8151,15 +8240,17 @@ void main(void) {
 	float snow = scSnow(vPlace), wet = scWet(vPlace) * (1.0 - snow);
 	float trodden = snow;
 	vec3 snowy = snow > 0.0 ? scSnowfield(vPlace, fine, snow) : vec3(0.0);
-	if (kind > 5.5) snow = trodden;
+	if (kind > 9.5) snow = trodden;
 	float lies = 0.94; // how much of the snow stays
-	if (kind < 5.5) {
+	if (kind < 9.5) {
 		vec2 size = vWhat.zw;
 		vec2 at = vUv * size;
 		// nobody ploughs a straight line: the sides and the furrows bend
 		vec2 sway = vec2(noise(vPlace / 95.0 + 3.0), noise(vPlace / 95.0 + 17.0)) - 0.5;
 		at += sway * 22.0;
-		float edge = min(min(vUv.x, 1.0 - vUv.x) * size.x, min(vUv.y, 1.0 - vUv.y) * size.y) - abs(sway.x) * 16.0 - abs(sway.y) * 10.0;
+		// small plots cannot spare as much of their rims
+		float room = clamp((min(size.x, size.y) - 20.0) / 60.0, 0.15, 1.0);
+		float edge = min(min(vUv.x, 1.0 - vUv.x) * size.x, min(vUv.y, 1.0 - vUv.y) * size.y) - (abs(sway.x) * 16.0 + abs(sway.y) * 10.0) * room;
 		float close = (1.0 - smoothstep(1.6, 4.5, pixel)) * fine;
 		float turn = at.y * 1.05 + rough * 0.8;
 		float furrow = (0.5 + 0.5 * sin(turn)) * close + 0.5 * (1.0 - close);
@@ -8194,6 +8285,33 @@ void main(void) {
 			color = crop(vec3(0.52, 0.46, 0.27), vec3(0.56, 0.49, 0.27), vec3(0.56, 0.42, 0.24), vec3(0.44, 0.36, 0.25)) * (0.9 + 0.2 * rough);
 			float vine = smoothstep(0.25, 0.75, 0.5 + 0.5 * cos(at.y * 0.6283)) * (1.0 - fine);
 			color = mix(color, crop(vec3(0.36, 0.52, 0.20), vec3(0.30, 0.46, 0.18), vec3(0.66, 0.34, 0.15), vec3(0.36, 0.28, 0.19)), vine * 0.7);
+		} else if (kind > 8.5) {
+			// long narrow strips, each of another family: corn, beans, bare earth, cabbages
+			float strip = floor(at.x / 13.0);
+			float who = hash(vec2(strip, floor(vWhat.y * 97.0)));
+			float rib = 0.5 + 0.5 * sin(at.x * 1.05 + rough * 0.8);
+			furrow = mix(0.5, rib, close);
+			vec3 corn = crop(vec3(0.44, 0.60, 0.21), vec3(0.93, 0.75, 0.30), vec3(0.66, 0.54, 0.33), vec3(0.38, 0.42, 0.20));
+			vec3 greens = crop(vec3(0.36, 0.52, 0.20), vec3(0.27, 0.46, 0.17), vec3(0.42, 0.45, 0.18), vec3(0.36, 0.36, 0.20));
+			vec3 earth = crop(vec3(0.44, 0.31, 0.20), vec3(0.50, 0.38, 0.23), vec3(0.40, 0.28, 0.18), vec3(0.34, 0.26, 0.19));
+			vec3 oats = crop(vec3(0.52, 0.64, 0.30), vec3(0.80, 0.76, 0.46), vec3(0.62, 0.52, 0.34), vec3(0.50, 0.46, 0.29));
+			color = who < 0.3 ? corn : who < 0.55 ? greens : who < 0.75 ? earth : oats;
+			color *= 0.88 + 0.22 * furrow;
+			float seam = abs(fract(at.x / 13.0) - 0.5) * 13.0;
+			color = mix(color, land * 0.75, smoothstep(5.2, 6.3, seam) * (1.0 - smoothstep(4.0, 9.0, pixel)) * 0.8);
+		} else if (kind > 7.5) {
+			// mustard, a sheet of yellow in spring
+			color = crop(vec3(0.95, 0.84, 0.16), vec3(0.62, 0.62, 0.24), vec3(0.58, 0.49, 0.29), vec3(0.38, 0.40, 0.20)) * (0.88 + 0.2 * rough) * (0.94 + 0.1 * furrow);
+		} else if (kind > 6.5) {
+			// flax, blue while it flowers
+			color = crop(vec3(0.40, 0.56, 0.28), vec3(0.42, 0.50, 0.72), vec3(0.68, 0.58, 0.36), vec3(0.40, 0.35, 0.24)) * (0.88 + 0.2 * rough) * (0.94 + 0.1 * furrow);
+		} else if (kind > 5.5) {
+			// pasture: grazed short, with darker tufts that the beasts leave and paths they have trodden
+			color = crop(vec3(0.44, 0.62, 0.24), vec3(0.54, 0.62, 0.27), vec3(0.52, 0.53, 0.26), vec3(0.45, 0.47, 0.29)) * (0.90 + 0.2 * rough);
+			color *= 1.0 - 0.20 * smoothstep(0.62, 0.78, noise(vPlace / 7.0 + 31.0));
+			color = mix(color, land, 0.35);
+			float path = 1.0 - smoothstep(0.02, 0.06, abs(noise(vPlace / 60.0 + vWhat.y * 13.0) - 0.5));
+			color = mix(color, soil * 1.6, path * 0.35);
 		} else {
 			color = crop(vec3(0.44, 0.60, 0.25), vec3(0.50, 0.57, 0.25), vec3(0.54, 0.48, 0.24), vec3(0.42, 0.42, 0.27)) * (0.88 + 0.2 * rough);
 			float shadow = 1.0 - smoothstep(3.0, 8.0, length(fract(at / 16.0) * 16.0 - 8.0));
@@ -8202,7 +8320,7 @@ void main(void) {
 		if (kind < 1.5) color *= 1.0 + 0.10 * lit;
 		color *= 0.90 + 0.20 * vWhat.y;
 		// real earth and blades instead of a flat tone, thinner where the ground is poor
-		float bare = kind > 1.5 && kind < 2.5 ? 1.0 : 0.25 + 0.5 * season.w;
+		float bare = kind > 1.5 && kind < 2.5 ? 1.0 : kind > 5.5 && kind < 6.5 ? 0.12 : 0.25 + 0.5 * season.w;
 		color *= mix(tufts, clods, bare) * 0.85 + 0.15;
 		color = mix(color, soil * 1.5, bare * 0.45);
 		color = mix(dot(color, vec3(0.30, 0.55, 0.15)) * vec3(1.02, 1.0, 0.92), color, 0.80);
@@ -8267,7 +8385,7 @@ void main(void) {
 	color *= mix(1.0, kind > 10.5 ? 0.78 : 0.62, wet);
 	color = mix(color, snowy, snow * lies);
 	// the snowed-in land around shines through
-	if (kind < 5.5) alpha *= 1.0 - 0.45 * snow * lies;
+	if (kind < 9.5) alpha *= 1.0 - 0.45 * snow * lies;
 	glFragColor = vec4(color, alpha);
 }
 //@ sultanPrints.vert
@@ -8349,11 +8467,13 @@ uniform float scTime;
 uniform vec4 burnt[8];
 uniform highp sampler2D heights;
 uniform sampler2D growth;
+uniform sampler2D scTrodden;
 uniform sampler2D scCover;
 uniform sampler2D scClimate;
 out vec3 vColor;
 out vec2 vCell;
-out vec2 vDead; // 1 for a dead stalk, and how much snow lies on it
+out vec2 vDead; // 1 for a dead stalk, -1 for grass, 0 for corn, and how much snow lies on it
+out vec3 vHead; // colour of seeds and flowers
 
 float scHash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -8390,6 +8510,13 @@ float scSnow(vec2 p) {
 float scCloud(vec2 p) {
 	return scSun.z <= 0.0 ? 0.0 : scClouds(p + scSun.xy, scSun.w) * scSun.z;
 }
+// the great landscapes, as in game/lands.blood: sands, dry grassland and moors, 0..1 each
+vec3 scLands(vec2 p) {
+	float south = smoothstep(0.0, 1.0, (-p.y - 2300.0 + 380.0 * sin(p.x / 900.0) + 260.0 * sin(p.x / 370.0 + p.y / 500.0)) / 1500.0);
+	float west = smoothstep(0.0, 1.0, (600.0 - p.x) / 900.0);
+	float north = smoothstep(0.0, 1.0, (p.y - 3700.0 + 420.0 * sin(p.x / 800.0) + 240.0 * sin(p.x / 310.0 - p.y / 420.0)) / 1500.0);
+	return vec3(south * west, south * (1.0 - west), north);
+}
 
 void main(void) {
 	float side = around.z;
@@ -8398,24 +8525,32 @@ void main(void) {
 	vec2 map = clamp(at / scHalf * 0.5 + 0.5, 0.001, 0.999);
 	vDead = vec2(0.0);
 	vec3 grows = textureLod(growth, map, 0.0).rgb;
+	grows *= 1.0 - smoothstep(0.12, 0.6, textureLod(scTrodden, map, 0.0).r); // nothing grows where people walk
 	float corn = step(grows.r, grows.g);
 	float share = max(grows.r, grows.g);
 	// the rim of the square is ragged and low, so that nobody sees where it ends
 	vec2 off = abs(root - around.xy) / (side * 0.5);
 	float rim = 1.0 - smoothstep(0.72, 0.98, max(off.x, off.y) + (uv.y - 0.5) * 0.2);
-	float stands = step(uv.y * 0.92 + 0.04, share) * rim * around.w;
+	vec3 lands = scLands(at);
+	// in the desert only a tussock here and there
+	float stands = step(uv.y * 0.92 + 0.04, share * (1.0 - 0.93 * lands.x * (1.0 - corn))) * rim * around.w;
 	if (stands < 0.02) {
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		vColor = vec3(0.0);
 		vCell = vec2(0.0);
+		vHead = vec3(0.0);
 		return;
 	}
 	float big = scNoise(at / 430.0 + 5.0), mid = scNoise(at / 90.0);
 	float dry = textureLod(scCover, map, 0.0).b + scSeason.y * 0.12;
 	// mostly thick sward, here and there tall grass gone to seed, thin wisps where it is dry
-	float seeds = step(0.90 - 0.10 * scSeason.y, uv2.x) * (1.0 - corn);
-	float wisps = step(uv2.x, clamp(dry * 0.7, 0.04, 0.5)) * (1.0 - corn);
-	float grass = size.y * (0.62 + 0.62 * mid) * (1.0 - 0.30 * scSeason.w + 0.25 * scSeason.x + 0.20 * scSeason.y) * (1.0 + 0.75 * seeds + 0.35 * wisps);
+	float seeds = step(0.90 - 0.10 * scSeason.y - 0.30 * lands.y, uv2.x) * (1.0 - corn);
+	float wisps = step(uv2.x, clamp(dry * 0.7 + lands.y * 0.25 + lands.x, 0.04, 1.0 - 0.45 * lands.y)) * (1.0 - corn);
+	float heath = lands.z * smoothstep(0.42, 0.58, scNoise(at / 260.0 + 17.0) * 0.6 + scNoise(at / 83.0) * 0.4);
+	float heather = step(uv2.x * 0.9 + 0.05, heath) * (1.0 - corn);
+	seeds *= 1.0 - heather;
+	wisps *= 1.0 - heather;
+	float grass = size.y * (0.62 + 0.62 * mid) * (1.0 - 0.30 * scSeason.w + 0.25 * scSeason.x + 0.20 * scSeason.y) * (1.0 + 0.65 * seeds + 0.30 * wisps - 0.12 * heather + 0.35 * lands.y);
 	float ear = 7.4 * (0.30 + 0.35 * scSeason.x + 0.75 * scSeason.y - 0.1 * scSeason.z);
 	// only the tips look out of deep snow
 	float snow = scSnow(at);
@@ -8448,7 +8583,7 @@ void main(void) {
 	// they lean away from the camera, which looks down on them, and so show their whole height
 	p.xz += ahead * up * tall * (0.6 + sway * 0.2);
 	p.y += up * tall;
-	vec4 cell = corn > 0.5 ? vec4(0.5, 0.0, 0.25, 0.20) : seeds > 0.5 ? vec4(0.0, 0.25, 0.25, 0.23) : wisps > 0.5 ? vec4(0.25, 0.25, 0.25, 0.18) : vec4(0.75, 0.0, 0.25, 0.125);
+	vec4 cell = corn > 0.5 ? vec4(0.5, 0.0, 0.25, 0.20) : vec4(heather > 0.5 ? 0.75 : seeds > 0.5 ? 0.25 : wisps > 0.5 ? 0.5 : 0.0, 0.0, 0.25, 1.0);
 	cell = mix(cell, vec4(kind * 0.25, 0.0, 0.25, 0.5), dead);
 	float across = uv2.y < 0.5 ? position.y : -position.y;
 	vCell = cell.xy + vec2(0.003) + (cell.zw - 0.006) * vec2(across * 0.5 + 0.5, up);
@@ -8456,13 +8591,15 @@ void main(void) {
 
 	vec3 green = mix(vec3(0.265, 0.320, 0.130), vec3(0.355, 0.385, 0.165), big * 0.5 + uv2.y * 0.5);
 	vec3 straw = vec3(0.600, 0.520, 0.280);
-	float yellow = clamp(smoothstep(0.25, 0.8, dry) * 0.8 + scSeason.y * 0.35 + scSeason.z * 0.45 + scSeason.w * 0.25 - scSeason.x * 0.3, 0.0, 0.9);
+	float yellow = clamp(smoothstep(0.25, 0.8, dry) * 0.8 + scSeason.y * 0.35 + scSeason.z * 0.45 + scSeason.w * 0.25 - scSeason.x * 0.3 + lands.y * 0.55 + lands.x * 0.7 + lands.z * 0.12, 0.0, 1.0);
 	vec3 meadow = mix(green, straw, yellow * (0.55 + 0.6 * uv.y));
+	meadow = mix(meadow, vec3(0.360, 0.300, 0.200), heather * 0.8);
 	vec3 field = mix(vec3(0.360, 0.440, 0.165), vec3(0.310, 0.350, 0.150), scSeason.w);
 	field = mix(field, vec3(0.880, 0.660, 0.240), scSeason.y);
 	field = mix(field, vec3(0.680, 0.540, 0.300), scSeason.z);
 	vec3 tone = mix(meadow, field, corn);
-	tone *= 1.0 - 0.36 * scWet(at);
+	float wet = scWet(at);
+	tone *= 1.0 - 0.17 * wet;
 	tone *= mix(0.86, 1.32, up) * (0.84 + 0.32 * uv2.y) * (0.88 + 0.35 * gust);
 	// flowers on the longest blades of the hay meadows
 	float flower = step(0.95, uv2.x) * grows.b * step(0.5, up) * (scSeason.x + 0.35 * scSeason.y);
@@ -8471,18 +8608,33 @@ void main(void) {
 	tone = mix(tone, stalk * (0.8 + 0.4 * uv2.y) * (1.0 - 0.3 * scWet(at)), dead);
 	tone = mix(tone, vec3(0.80, 0.85, 0.92), snow * smoothstep(0.16, 0.0, up)); // the foot is snowed in
 	tone = mix(tone, mix(vec3(0.075, 0.066, 0.060), vec3(0.20, 0.17, 0.14), up * uv2.y), fire * (1.0 - snow));
-	vDead = vec2(dead, snow);
-	vColor = tone * (1.0 - scCloud(at) * 0.4);
+	vDead = vec2(dead > 0.5 ? 1.0 : corn > 0.5 ? 0.0 : -1.0, snow);
+	vHead = heather > 0.5 ? mix(vec3(0.38, 0.29, 0.21), vec3(0.60, 0.37, 0.56), max(scSeason.y, scSeason.z * 0.8)) : mix(vec3(0.42, 0.42, 0.22), vec3(0.58, 0.49, 0.29), clamp(scSeason.y + scSeason.z + lands.y, 0.0, 1.0));
+	vHead *= (0.85 + 0.3 * uv2.y) * (1.0 - 0.32 * wet) * (1.0 - scCloud(at) * 0.33);
+	vColor = tone * (1.0 - scCloud(at) * 0.33);
 }
 //@ sultanMeadow.frag
 precision highp float;
 in vec3 vColor;
 in vec2 vCell;
 in vec2 vDead;
+in vec3 vHead;
 uniform sampler2D plants;
 uniform sampler2D stalks;
+uniform sampler2D blades; // see blades.blood
 layout(location = 0) out vec4 glFragColor;
 void main(void) {
+	if (vDead.x < -0.5) {
+		vec4 blade = texture(blades, vCell);
+		vec2 bx = dFdx(vCell) * vec2(1024.0, 256.0), by = dFdy(vCell) * vec2(1024.0, 256.0);
+		float far = max(0.0, 0.5 * log2(max(0.0001, max(dot(bx, bx), dot(by, by)))));
+		if (blade.a * (1.0 + far * 0.22) < 0.42) discard;
+		// thin yellow tips, dark roots, and light that shines through where a blade is thin
+		vec3 grass = vColor * (0.42 + 1.18 * blade.r) * mix(vec3(0.94, 1.03, 0.90), vec3(1.18, 1.06, 0.78), blade.g);
+		grass = mix(grass, vHead * (0.55 + 0.75 * blade.r), blade.b);
+		glFragColor = vec4(mix(grass, vec3(0.86, 0.90, 0.96), vDead.y * smoothstep(0.7, 1.0, blade.r) * 0.5), 1.0);
+		return;
+	}
 	vec4 plant = vDead.x > 0.5 ? texture(stalks, vCell) : texture(plants, vCell);
 	// smaller copies of the picture are blurred: without this, blades would vanish from afar
 	vec2 tx = dFdx(vCell) * 2048.0, ty = dFdy(vCell) * 2048.0;
@@ -9301,6 +9453,7 @@ float scSnow(vec2 p) {
 uniform highp sampler2DArray scTiles; // rgb and height
 uniform sampler2D scCover; // woodland floor, marsh, dry soil
 uniform sampler2D scRelief; // slope to the east and north, and how rocky the land is
+uniform sampler2D scTrodden; // yards and footpaths, see hamlets.blood
 float sgHash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
 	q += dot(q, q.yzx + 33.33);
@@ -9325,6 +9478,21 @@ vec4 sgOver(vec4 low, vec4 high, float share) {
 	float at = share * 2.0 - 1.0 + (high.a - low.a) * 0.9 * (1.0 - abs(share * 2.0 - 1.0));
 	return mix(low, high, smoothstep(-0.3, 0.3, at));
 }
+// the great landscapes, as in game/lands.blood: sands, dry grassland and moors, 0..1 each
+vec3 scLands(vec2 p) {
+	float south = smoothstep(0.0, 1.0, (-p.y - 2300.0 + 380.0 * sin(p.x / 900.0) + 260.0 * sin(p.x / 370.0 + p.y / 500.0)) / 1500.0);
+	float west = smoothstep(0.0, 1.0, (600.0 - p.x) / 900.0);
+	float north = smoothstep(0.0, 1.0, (p.y - 3700.0 + 420.0 * sin(p.x / 800.0) + 240.0 * sin(p.x / 310.0 - p.y / 420.0)) / 1500.0);
+	return vec3(south * west, south * (1.0 - west), north);
+}
+// the backs of the dunes: light on the side of the wind, shade below the crest, fine ripples close up
+float scDunes(vec2 p, float pixel) {
+	float along = dot(p, vec2(0.36, 0.93)) / 105.0 + sgNoise(p / 330.0) * 3.4 + sgNoise(p / 95.0 + 7.0) * 0.5;
+	float at = fract(along), high = smoothstep(0.30, 0.62, sgNoise(p / 540.0 + 31.0));
+	float lee = smoothstep(0.66, 0.76, at) * (1.0 - smoothstep(0.88, 1.0, at));
+	float ripple = sin(dot(p, vec2(0.52, 1.0)) * 1.15 + along * 9.0) * (1.0 - smoothstep(0.35, 1.1, pixel));
+	return 1.0 + high * (0.16 * smoothstep(0.0, 0.6, at) * (1.0 - lee) - 0.34 * lee) + 0.045 * ripple;
+}
 vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 	vec2 at = clamp(p / halfSize * 0.5 + 0.5, 0.001, 0.999);
 	vec3 cover = texture(scCover, at).rgb;
@@ -9337,25 +9505,38 @@ vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 	float big = sgNoise(p / 1150.0) * 0.6 + sgNoise(p / 430.0 + 5.0) * 0.4;
 	float mid = sgNoise(p / 150.0 + 9.0) * 0.6 + sgNoise(p / 52.0) * 0.4;
 
-	float dry = cover.b + season.y * 0.12 + (big - 0.5) * 0.35;
+	vec3 lands = scLands(p);
+	float dry = cover.b + season.y * 0.12 + (big - 0.5) * 0.35 + lands.x * 0.80 + lands.y * 0.34 - lands.z * 0.12;
 	float steppe = smoothstep(0.22, 0.62, dry + (mid - 0.5) * 0.45);
-	float sand = smoothstep(0.80, 1.05, dry + (mid - 0.5) * 0.3);
+	float sand = smoothstep(0.80, 1.05, dry + (mid - 0.5) * 0.3 - lands.y * 0.22);
 	float soil = smoothstep(0.60, 0.80, mid * 0.62 + big * 0.28 + steep * 0.42) * 0.85;
-	float leaf = smoothstep(0.30, 0.72, cover.r + (mid - 0.5) * 0.35);
-	float wet = smoothstep(0.32, 0.70, cover.g + (mid - 0.5) * 0.3);
-	float stone = smoothstep(0.38, 0.72, land.b * (0.42 + steep * 1.1) + smoothstep(0.45, 0.95, steep) * 0.8 + (mid - 0.5) * 0.4);
+	float worn = texture(scTrodden, at).r;
+	if (worn > 0.02) soil = max(soil, smoothstep(0.18, 0.62, worn + (sgNoise(p / 17.0) - 0.5) * 0.35));
+	float leaf = smoothstep(0.30, 0.72, cover.r * (1.0 - 0.7 * lands.x) + (mid - 0.5) * 0.35);
+	float wet = smoothstep(0.32, 0.70, cover.g + (mid - 0.5) * 0.3 + lands.z * (0.20 * big - 0.06));
+	float stone = smoothstep(0.38, 0.72, land.b * (0.42 + steep * 1.1) + smoothstep(0.45, 0.95, steep) * 0.8 + (mid - 0.5) * 0.4 + lands.z * 0.13);
 
 	vec4 g = sgTile(0.0, 118.0, p, dx, dy, wide, fine);
 	// the seasons in the grass
 	vec3 turn = vec3(0.97, 1.07, 0.92) + season.x * vec3(0.00, 0.20, -0.08) + season.y * vec3(0.34, 0.14, -0.04) + season.z * vec3(0.44, -0.02, -0.16) + season.w * vec3(0.16, 0.02, 0.10);
 	g.rgb *= turn * mix(vec3(0.88, 0.96, 0.90), vec3(1.20, 1.10, 0.98), big * 0.6 + mid * 0.4);
+	// clover, moss and lush hollows keep the green from being one colour
+	float lush = sgNoise(p / 210.0 + 61.0);
+	g.rgb *= mix(vec3(0.99, 1.01, 0.95), vec3(0.88, 1.03, 0.96), smoothstep(0.20, 0.80, lush));
+	// heather on the moors: brown most of the year, purple when summer ends
+	float heath = lands.z * smoothstep(0.42, 0.58, sgNoise(p / 260.0 + 17.0) * 0.6 + sgNoise(p / 83.0) * 0.4);
+	if (heath > 0.0) g.rgb = mix(g.rgb, dot(g.rgb, vec3(0.4, 0.5, 0.1)) * mix(vec3(1.30, 1.06, 0.84), vec3(1.46, 0.98, 1.24), max(season.y, season.z * 0.8)), heath * 0.72);
 	if (steppe > 0.01) {
 		vec4 dryGrass = sgTile(1.0, 130.0, p, dx, dy, wide, fine);
-		dryGrass.rgb *= mix(vec3(1.0), turn, 0.55);
+		dryGrass.rgb *= mix(vec3(1.0), turn, 0.55) * mix(vec3(1.0), vec3(1.16, 1.04, 0.80), lands.y);
 		g = sgOver(g, dryGrass, steppe);
 	}
 	if (soil > 0.01) g = sgOver(g, sgTile(5.0, 96.0, p, dx, dy, wide, fine), soil);
-	if (sand > 0.01) g = sgOver(g, sgTile(2.0, 190.0, p, dx, dy, wide * 0.6, fine), sand);
+	if (sand > 0.01) {
+		vec4 sands = sgTile(2.0, 190.0, p, dx, dy, wide * 0.6, fine);
+		if (lands.x > 0.05) sands.rgb *= mix(vec3(1.0), vec3(1.10, 1.0, 0.86) * scDunes(p, pixel), lands.x);
+		g = sgOver(g, sands, sand);
+	}
 	if (leaf > 0.01) {
 		vec4 floor_ = sgTile(3.0, 88.0, p, dx, dy, wide * 0.7, fine);
 		floor_.rgb *= vec3(1.0) + season.z * vec3(0.30, 0.06, -0.15) + season.x * vec3(-0.06, 0.08, 0.0);
@@ -9448,12 +9629,19 @@ vec3 scSnowfield(vec2 p, float fine, inout float snow) {
 		float wet = scWet(p) * (1.0 - snow);
 		float pool = 0.0;
 		if (wet > 0.0) {
-			ground.rgb *= mix(vec3(1.0), vec3(0.56, 0.55, 0.56), wet);
+			ground.rgb *= mix(vec3(1.0), vec3(0.72, 0.71, 0.71), wet);
 			pool = smoothstep(0.50, 0.62, scNoise(p / 38.0) * 0.62 + scNoise(p / 11.0) * 0.26 + (0.5 - bump) * 0.5 + wet * 0.16 - 0.06);
 			pool *= smoothstep(0.35, 0.8, wet) * smoothstep(0.965, 0.992, normalW.y) * scFine;
 			float flat_ = 1.0 - max(dot(viewDirectionW, normalW), 0.0);
 			ground.rgb = mix(ground.rgb, scSky(p) * (0.80 + 0.25 * scNoise(p / 5.0 + scTime * 1.4)), pool * 0.62);
 			ground.rgb += scSky(p) * wet * (0.03 + 0.30 * flat_ * flat_);
+			// while it rains drops ring in the puddles
+			if (pool > 0.05 && wet > 0.9) {
+				vec2 square = floor(p / 6.5);
+				float own = sgHash(square), beat = fract(scTime * 1.3 + own * 9.0);
+				float far = length(fract(p / 6.5) - 0.3 - 0.4 * vec2(own, sgHash(square + 31.0)));
+				ground.rgb += (1.0 - smoothstep(0.0, 0.055, abs(far - beat * 0.32))) * (1.0 - beat) * pool * 0.42 * (1.0 - smoothstep(0.6, 1.8, length(fwidth(p))));
+			}
 		}
 		ground.rgb = mix(ground.rgb, snowy, snow * 0.96);
 		float ashore = 1.0 - smoothstep(-0.5, 1.5, shore);
@@ -9623,7 +9811,7 @@ float scCloud(vec2 p) {
 #endif
 	baseColor.rgb = mix(baseColor.rgb, mix(vec3(0.44, 0.39, 0.25), vec3(0.80, 0.85, 0.92), lain), twig * (1.0 - smoothstep(0.05, 0.48, baseColor.a)) * 0.65);
 #endif
-	baseColor.rgb *= 1.0 - cloud * 0.4;
+	baseColor.rgb *= 1.0 - cloud * 0.36;
 }
 //@ season.ubo
 vec4 scSeason;
@@ -9636,7 +9824,7 @@ uniform sampler2D rbDistance;
 {
 	float away = texture(rbDistance, vPositionW.xz / vec2(17900.0, 13420.0) + 0.5).r * 639.3;
 	float band = 1.0 - smoothstep(rbShape.x * 0.12, rbShape.x, away);
-	alpha *= mix(rbShape.y, 1.0 + 0.35 * (1.0 - rbShape.y), band * band * (1.0 - rbShape.y) + rbShape.y * band);
+	alpha *= mix(0.22, 1.0, smoothstep(70.0, 150.0, rbShape.x)) * mix(rbShape.y, 1.0 + 0.35 * (1.0 - rbShape.y), band * band * (1.0 - rbShape.y) + rbShape.y * band);
 }
 //@ band.ubo
 vec2 rbShape;

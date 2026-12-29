@@ -1,0 +1,188 @@
+/// What spreads around the cities: suburbs outside their walls, each city in a manner of its own.
+namespace sultan.hamlets
+
+/// Suburbs begin this far from the middle of a city: outside the walls of the largest.
+const OUTSIDE: f64 = 128.0
+
+/// A place that has to stay free: the middle, and how far around it.
+@derive(Copy)
+struct Green { x: f64, z: f64, reach: f64 }
+
+/// How houses line the streets of a place. `close` is where they begin to stand further apart.
+@derive(Copy)
+struct Lining { x: f64, z: f64, close: f64, reach: f64, town: f64, folk: sultan.model.Folkland }
+
+/// Puts houses on both sides of streets, each with its front to the street, some with a yard behind.
+pub fn Plan.line(p: Plan, g: Ground, relief: sultan.relief.Relief, streets: Vec<Vec<[f64; 2]>>, l: Lining, greens: Vec<Green>, mut dice: sultan.chance.Dice) -> Vec<House> {
+    let made = Vec.new<House>()
+    for w in 0..streets.len() {
+        let since = 9.0
+        for i in 1..streets[w].len() {
+            let (a, b) = (streets[w][i - 1], streets[w][i])
+            let long = sultan.number.hypot(b[0] - a[0], b[1] - a[1])
+            since += long
+            let far = sultan.number.hypot(b[0] - l.x, b[1] - l.z)
+            if since < 16.5 || long < 0.1 || far > l.reach { continue }
+            let empty = 0.1 + 0.45 * sultan.number.clamp((far - l.close) / sultan.number.max(1.0, l.reach - l.close), 0.0, 1.0)
+            let (ux, uz) = ((b[0] - a[0]) / long, (b[1] - a[1]) / long)
+            let any = false
+            for side in [-1.0f64, 1.0] {
+                if dice.roll() < empty { continue }
+                let off = ASIDE + dice.roll() * 2.5
+                let (hx, hz) = (b[0] + uz * side * off, b[1] - ux * side * off)
+                if greens.any({ q => sultan.number.hypot(q.x - hx, q.z - hz) < q.reach }) || !p.room(g, relief, streets, made, hx, hz) { continue }
+                let kind = sultan.model.pick_dwelling(l.town, mut dice)
+                // the front looks at the street
+                let yaw = std.f64.atan2(uz * side, -ux * side) + (dice.roll() - 0.5) * 0.16
+                made.push(House { folk: l.folk, kind, at: stand(relief, hx, hz), yaw, size: 0.94 + dice.roll() * 0.16 })
+                any = true
+                let (yx, yz) = (b[0] + uz * side * (off + 16.0), b[1] - ux * side * (off + 16.0))
+                if dice.roll() < 0.5 && !greens.any({ q => sultan.number.hypot(q.x - yx, q.z - yz) < q.reach }) && p.room(g, relief, streets, made, yx, yz) {
+                    let sort = sultan.model.BACKYARD + dice.pick(3)
+                    made.push(House { folk: l.folk, kind: sort, at: stand(relief, yx, yz), yaw, size: 1.0 })
+                }
+            }
+            if any { since = 0.0 }
+        }
+    }
+    made
+}
+
+/// The stretches of the high roads that run through a ring around a place.
+priv fn roads_by(relief: sultan.relief.Relief, land: sultan.countryside.Countryside, x: f64, z: f64, from: f64, to: f64) -> Vec<Vec<[f64; 2]>> {
+    let out = Vec.new<Vec<[f64; 2]>>()
+    for l in land.road_lines {
+        let run = Vec.new<[f64; 2]>()
+        for i in 1..(l.len() / 2) {
+            let a: [f64; 2] = [sultan.countryside.world_x(l[i * 2 - 2]), sultan.countryside.world_z(l[i * 2 - 1])]
+            let b: [f64; 2] = [sultan.countryside.world_x(l[i * 2]), sultan.countryside.world_z(l[i * 2 + 1])]
+            let n = std.num.max(1, std.f64.ceil(sultan.number.hypot(b[0] - a[0], b[1] - a[1]) / 9.0).to_u64())
+            for k in 0..n {
+                let q: [f64; 2] = [sultan.number.lerp(a[0], b[0], k.to_f64() / n.to_f64()), sultan.number.lerp(a[1], b[1], k.to_f64() / n.to_f64())]
+                let far = sultan.number.hypot(q[0] - x, q[1] - z)
+                if far > from && far < to && relief.height(q[0], q[1]) > 1.0 { run.push(q) } else if run.len() > 0 {
+                    if run.len() > 4 { out.push(run.clone()) }
+                    run.clear()
+                }
+            }
+        }
+        if run.len() > 4 { out.push(move run) }
+    }
+    out
+}
+
+/// Streets, houses and a market outside the walls of every city: along the high roads, from the gates, and around.
+pub fn Plan.sprawl(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief, land: sultan.countryside.Countryside, layout: sultan.layout.Layout) {
+    let dice = sultan.chance.Dice.new(40427)
+    for t in layout.things {
+        if t.parent != "Settlements" || !t.name.starts_with("City") { continue }
+        let (x, z) = (t.at[0], t.at[2])
+        let folk = folk_at(relief, x, z)
+        let reach = 235.0 + dice.roll() * 80.0
+        let streets = roads_by(relief, land, x, z, 120.0, reach + 30.0)
+        let roads = streets.len()
+        let manner = dice.pick(3)
+        // rings around the walls, blocks as on a drawing board, or long arms with lanes on both sides
+        for i in 0..8u64 {
+            let odd = i % 2 == 1
+            let a = i.to_f64() * 0.7854 + (if odd { (dice.roll() - 0.5) * 0.3 } else { 0.0 })
+            let bend = (dice.roll() - 0.5) * (if manner == 2 { 0.07 } else { 0.04 })
+            if odd && (manner == 1 || dice.roll() < 0.3) { continue }
+            let (sx, sz) = (x + std.f64.sin(a) * OUTSIDE, z + std.f64.cos(a) * OUTSIDE)
+            let taken = false
+            for k in 0..roads { for q in streets[k] { if sultan.number.hypot(q[0] - sx, q[1] - sz) < 34.0 { taken = true } } }
+            if taken { continue }
+            let line = street(g, relief, x, z, a, bend, OUTSIDE, reach * (if manner == 2 { 1.0 + dice.roll() * 0.3 } else { 1.0 }))
+            if line.len() > 4 { streets.push(move line) }
+        }
+        if manner == 0 {
+            for k in 0..3u64 {
+                let r = 150.0 + k.to_f64() * (46.0 + dice.roll() * 10.0)
+                if r > reach { break }
+                for i in 0..8u64 {
+                    if dice.roll() > [0.96f64, 0.8, 0.55][k] { continue }
+                    let a = i.to_f64() * 0.7854
+                    let line = street(g, relief, x + std.f64.sin(a) * r, z + std.f64.cos(a) * r, a + 1.5708, 9.0 / r, 0.0, r * 0.7854 - 3.0)
+                    if line.len() > 4 { streets.push(move line) }
+                }
+            }
+        } else if manner == 1 {
+            for axis in 0..2u64 {
+                for i in 0..11u64 {
+                    let off = (i.to_f64() - 5.0) * 52.0
+                    if off == 0.0 || std.f64.abs(off) > reach { continue }
+                    let start = if std.f64.abs(off) < OUTSIDE { std.f64.sqrt(OUTSIDE * OUTSIDE - off * off) + 6.0 } else { 0.0 }
+                    for way in [-1.0f64, 1.0] {
+                        if dice.roll() < 0.12 { continue }
+                        let turn = (if axis == 0 { 0.0 } else { 1.5708 }) + (if way < 0.0 { std.f64.PI } else { 0.0 })
+                        let (sx, sz) = if axis == 0 { (x + off, z + way * start) } else { (x + way * start, z + off) }
+                        let line = street(g, relief, sx, sz, turn, 0.0, 0.0, std.f64.sqrt(sultan.number.max(0.0, reach * reach - off * off)) - start)
+                        if line.len() > 4 { streets.push(move line) }
+                    }
+                }
+            }
+        } else {
+            for w in 0..streets.len() {
+                let arm = streets[w].clone()
+                let k = 5u64
+                while k + 2 < arm.len() {
+                    let a = std.f64.atan2(arm[k + 1][0] - arm[k][0], arm[k + 1][1] - arm[k][1])
+                    for side in [-1.0f64, 1.0] {
+                        if dice.roll() < 0.2 { continue }
+                        let lane = street(g, relief, arm[k][0], arm[k][1], a + side * (1.3 + dice.roll() * 0.4), side * (dice.roll() - 0.4) * 0.08, 9.0, 60.0 + dice.roll() * 70.0)
+                        if lane.len() > 4 { streets.push(move lane) }
+                    }
+                    k += 6
+                }
+            }
+        }
+        // room in front, where a fort may be raised during the game
+        let greens = Vec.new<Green>()
+        for r in [141.0f64, 180.0] { greens.push(Green { x: x + std.f64.sin(3.6416) * r, z: z + std.f64.cos(3.6416) * r, reach: 58.0 }) }
+        let had = p.sites.len()
+        for i in 0..8u64 {
+            if p.sites.len() > had { break }
+            let a = i.to_f64() * 0.7854 + 0.3927
+            let (cx, cz) = (x + std.f64.sin(a) * 177.0, z + std.f64.cos(a) * 177.0)
+            if g.count(cx, cz, 22.0, BUILT | RIVER | FIELD | ROCK | TREE, 1) > 0 || uneven(relief, cx, cz, 22.0) > 8.0 || greens.any({ q => sultan.number.hypot(q.x - cx, q.z - cz) < q.reach + 24.0 }) { continue }
+            let near = sultan.number.INFINITY
+            for w in streets { for q in w { near = sultan.number.min(near, sultan.number.hypot(q[0] - cx, q[1] - cz)) } }
+            if near < 21.0 { continue }
+            p.put(mut g, relief, .Village, folk, 0, cx, cz, (dice.roll() - 0.5) * 0.8, 20.0, mut dice)
+        }
+        let made = p.line(g, relief, streets, Lining { x, z, close: 175.0, reach, town: 0.6, folk }, greens, mut dice)
+        for h in made {
+            g.mark(h.at[0], h.at[2], 8.0, BUILT)
+            p.houses.push(h)
+        }
+        for w in 0..streets.len() {
+            if w >= roads { p.lay(mut g, streets[w]) }
+            p.ways.push(streets[w].clone())
+        }
+        for q in greens { g.mark(q.x, q.z, q.reach, BUILT) }
+        p.centres.push([x, z, reach * 0.86])
+        p.wants.push([x, z, reach + 20.0, 3.0])
+    }
+}
+
+/// Makes a street one of the ways on the map.
+pub fn Plan.lay(mut p: Plan, mut g: Ground, way: Vec<[f64; 2]>) {
+    let line = Vec.new<f64>()
+    for q in way {
+        g.mark(q[0], q[1], 6.0, ROAD)
+        line.push(q[0] / 10.0 + 895.0)
+        line.push(671.0 - q[1] / 10.0)
+    }
+    p.paths.push(move line)
+}
+
+/// Fields right outside the walls make way for the suburbs; to be done before anything reads where fields are.
+pub fn yield_fields(mut land: sultan.countryside.Countryside, layout: sultan.layout.Layout) {
+    let cities = [t.at for t in layout.things if t.parent == "Settlements" && t.name.starts_with("City")]
+    let kept = Vec.new<Vec<f64>>()
+    for f in land.fields {
+        let mid = sultan.countryside.middle_of(f)
+        if !cities.any({ c => sultan.number.hypot(c[0] - mid[0], c[2] - mid[1]) < 270.0 }) { kept.push(f.clone()) }
+    }
+    land.fields = move kept
+}

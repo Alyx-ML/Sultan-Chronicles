@@ -3,9 +3,11 @@
 namespace sultan.scenery
 
 /// Things are drawn in squares of this size, so that those off screen cost nothing.
-const BLOCK: f64 = 2600.0
+const BLOCK: f64 = 1800.0
 /// Up to this distance from the camera the trees are the detailed ones.
 const CLOSE: f64 = 1500.0
+/// From here on even simpler ones, a few pixels high.
+const DISTANT: f64 = 3600.0
 const FOOT: f64 = 13.0
 const SHAPES: u64 = 3
 
@@ -16,10 +18,10 @@ struct Thing { x: f64, z: f64, yaw: f64, size: f64 }
 enum Of { Trees, Wild, Bare, Rock }
 
 @derive(Copy, Eq)
-enum Model { Fir, FarFir, Oak, FarOak, Palm, FarPalm, Shrub, BareShrub, Drift, DeadDrift, Reeds, Boulder, Crag }
+enum Model { Fir, FarFir, Oak, FarOak, Palm, FarPalm, Shrub, BareShrub, Drift, DeadDrift, Reeds, Boulder, Crag, Acacia, FarAcacia, DistantFir, DistantOak }
 
 /// `data` counts the lists of public/data/landscape.bin: firs, leafy trees, palms, shrubs, grass, boulders, crags; 7 are the
-/// reeds. `from` and `to` are the distances from the camera between which it is drawn. `extra` is left out on slow computers.
+/// reeds, 8 the acacias. `from` and `to` are the distances from the camera between which it is drawn. `extra` is left out on slow computers.
 struct Kind { name: str, data: u64, model: Model, from: f64, to: f64, size: f64, of: Of, extra: bool }
 
 const FAR: f64 = 1000000000.0
@@ -27,9 +29,9 @@ const FAR: f64 = 1000000000.0
 priv fn kinds() -> Vec<Kind> {
     [
         Kind { name: "Firs", data: 0, model: .Fir, from: 0.0, to: CLOSE, size: 1.08, of: .Trees, extra: false },
-        Kind { name: "FarFirs", data: 0, model: .FarFir, from: CLOSE, to: FAR, size: 1.08, of: .Trees, extra: false },
+        Kind { name: "FarFirs", data: 0, model: .FarFir, from: CLOSE, to: DISTANT, size: 1.08, of: .Trees, extra: false },
         Kind { name: "Broadleaf", data: 1, model: .Oak, from: 0.0, to: CLOSE, size: 1.0, of: .Trees, extra: false },
-        Kind { name: "FarBroadleaf", data: 1, model: .FarOak, from: CLOSE, to: FAR, size: 1.0, of: .Trees, extra: false },
+        Kind { name: "FarBroadleaf", data: 1, model: .FarOak, from: CLOSE, to: DISTANT, size: 1.0, of: .Trees, extra: false },
         Kind { name: "Palms", data: 2, model: .Palm, from: 0.0, to: CLOSE, size: 1.05, of: .Trees, extra: false },
         Kind { name: "FarPalms", data: 2, model: .FarPalm, from: CLOSE, to: FAR, size: 1.05, of: .Trees, extra: false },
         Kind { name: "Shrubs", data: 3, model: .Shrub, from: 0.0, to: 7000.0, size: 1.0, of: .Wild, extra: false },
@@ -40,6 +42,11 @@ priv fn kinds() -> Vec<Kind> {
         Kind { name: "DeadReeds", data: 7, model: .DeadDrift, from: 0.0, to: 4000.0, size: 1.1, of: .Bare, extra: false },
         Kind { name: "Boulders", data: 5, model: .Boulder, from: 0.0, to: 9000.0, size: 1.0, of: .Rock, extra: false },
         Kind { name: "Crags", data: 6, model: .Crag, from: 0.0, to: FAR, size: 0.95, of: .Rock, extra: false },
+        Kind { name: "Acacias", data: 8, model: .Acacia, from: 0.0, to: CLOSE, size: 1.0, of: .Trees, extra: false },
+        Kind { name: "FarAcacias", data: 8, model: .FarAcacia, from: CLOSE, to: FAR, size: 1.0, of: .Trees, extra: false },
+        // these two take their dice from the first two pairs, see pair_of
+        Kind { name: "DistantFirs", data: 0, model: .DistantFir, from: DISTANT, to: FAR, size: 1.08, of: .Trees, extra: false },
+        Kind { name: "DistantBroadleaf", data: 1, model: .DistantOak, from: DISTANT, to: FAR, size: 1.0, of: .Trees, extra: false },
     ]
 }
 
@@ -60,6 +67,16 @@ priv fn unpack(bytes: [u8]) -> Vec<Vec<Thing>> {
         out.push(list)
     }
     out
+}
+
+/// Where trees stand, and where rocks lie, for those who build between them.
+pub fn trees_and_rocks(bytes: [u8]) -> (Vec<[f64; 2]>, Vec<[f64; 2]>) {
+    let lists = unpack(bytes)
+    let trees = Vec.new<[f64; 2]>()
+    for k in 0..3u64 { for t in lists[k] { trees.push([t.x, t.z]) } }
+    let rocks = Vec.new<[f64; 2]>()
+    for k in 5..7u64 { for t in lists[k] { rocks.push([t.x, t.z]) } }
+    (trees, rocks)
 }
 
 /// A trace of red keeps the seasons from taking a stone for grass.
@@ -128,9 +145,37 @@ priv fn reed_beds(relief: sultan.relief.Relief, rivers: Vec<Vec<f64>>) -> Vec<Th
     out
 }
 
+/// Gives every landscape its own plants: palms and bare ground in the sands, acacias on the dry grassland, firs on the moors.
+/// The acacias come last, after a place for the reeds.
+priv fn settle(move lists: Vec<Vec<Thing>>) -> Vec<Vec<Thing>> {
+    let out = Vec.new<Vec<Thing>>()
+    for _ in 0..9u64 { out.push([]) }
+    let roll = sultan.chance.Dice.new(8101)
+    for k in 0..7u64 {
+        for t in lists[k] {
+            let luck = roll.roll()
+            let sands = sultan.lands.sands(t.x, t.z)
+            let steppe = sultan.lands.steppe(t.x, t.z)
+            let moor = sultan.lands.moor(t.x, t.z)
+            if k <= 1 && luck < sands {
+                // most of them are gone, the others are palms
+                if luck < sands * 0.45 { out[2].push(t) }
+            } else if k <= 1 && luck < steppe {
+                if luck < steppe * 0.7 { out[8].push(t) }
+            } else if k == 1 && luck < moor * 0.7 { out[0].push(t) }
+            else if (k == 3 && luck < sands * 0.7) || (k == 4 && luck < sands * 0.92) { continue }
+            else { out[k].push(t) }
+        }
+    }
+    out
+}
+
 struct Patch { mesh: u64, kind: Kind }
 
 pub struct Scenery { patches: Vec<Patch>, low: bool, fades: sultan.fades.Fades, falls: sultan.falls.Falls }
+
+/// Every form of a tree is grown with the same dice.
+priv fn pair_of(k: u64) -> u64 { if k >= 16 { k - 16 } else { k / 2 } }
 
 priv fn shaped(kit: sultan.model.Kit, model: Model, seed: u64, shape: u64) -> sultan.model.Sculpt {
     let roll = sultan.chance.Dice.new(seed)
@@ -148,15 +193,22 @@ priv fn shaped(kit: sultan.model.Kit, model: Model, seed: u64, shape: u64) -> su
         .DeadDrift => sultan.model.dead_drift(mut s, mut roll)
         .Reeds => sultan.model.reeds(mut s, mut roll)
         .Boulder => boulder(mut s, kit, mut roll, shape)
+        .Acacia => sultan.model.acacia(mut s, mut roll, false)
+        .FarAcacia => sultan.model.acacia(mut s, mut roll, true)
+        .DistantFir => sultan.model.distant_fir(mut s, mut roll)
+        .DistantOak => sultan.model.distant_oak(mut s, mut roll)
         .Crag => crag(mut s, kit, mut roll, shape)
     }
     s
 }
 
 /// Sets everything on the land, after it has its shape and before the seasons change the materials.
-pub fn Scenery.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints, relief: sultan.relief.Relief, bytes: [u8], rivers: Vec<Vec<f64>>) -> Scenery needs { sultan.gl.Gl } {
-    let lists = unpack(bytes)
-    lists.push(reed_beds(relief, rivers))
+pub fn Scenery.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints, relief: sultan.relief.Relief, bytes: [u8], rivers: Vec<Vec<f64>>, planted: Vec<sultan.hamlets.Tree>, ground: sultan.hamlets.Ground) -> Scenery needs { sultan.gl.Gl } {
+    let lists = settle(unpack(bytes))
+    // where people live and plough, the scrub is gone, and their own trees stand
+    for k in [3u64, 4] { lists[k] = lists[k].filter({ t => ground.wild(t.x, t.z) }) }
+    for t in planted { lists[t.list].push(Thing { x: t.x, z: t.z, yaw: sultan.heading.fract(t.x * 0.618) * 6.28, size: t.size }) }
+    lists[7] = reed_beds(relief, rivers)
     let brinks = Vec.new<sultan.falls.Brink>()
     for c in lists[6] { if c.size > 0.8 { brinks.push(sultan.falls.Brink { x: c.x, z: c.z, yaw: c.yaw, top: brow(relief, c.x, c.z, c.yaw) }) } }
     let out = Scenery { patches: [], low: false, fades: sultan.fades.Fades.new(), falls: sultan.falls.Falls.new(mut s, relief, move brinks) }
@@ -186,8 +238,19 @@ pub fn Scenery.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sul
         }
         let geometries = Vec.new<u64>()
         for shape in 0..SHAPES {
-            let model = shaped(kit, kind.model, 4001 * (k / 2 + 1) + 977 * (shape + 1), shape)
+            let model = shaped(kit, kind.model, 4001 * (pair_of(k) + 1) + 977 * (shape + 1), shape)
             geometries.push(s.shape(model.shape, false))
+        }
+        // distant trees throw the shadows of simpler ones
+        let shades = Vec.new<u64>()
+        let firs = kind.model == .FarFir || kind.model == .DistantFir
+        if firs || kind.model == .FarOak || kind.model == .DistantOak {
+            for shape in 0..SHAPES {
+                let roll = sultan.chance.Dice.new(4001 * (pair_of(k) + 1) + 977 * (shape + 1))
+                let model = sultan.model.plant(kit)
+                if firs { sultan.model.fir_shade(mut model, mut roll) } else { sultan.model.oak_shade(mut model, mut roll) }
+                shades.push(s.shape(model.shape, false))
+            }
         }
         for b in 0..blocks.len() {
             let (kx, kz) = keys[b]
@@ -206,6 +269,8 @@ pub fn Scenery.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sul
                 if places.len() == 0 { continue }
                 let mesh = s.mesh("${kind.name}_${kx}_${kz}_$shape", geometries[shape], material)
                 s.crowd(mesh, move places, [], false)
+                s.divide(mesh, 300.0)
+                if shades.len() > 0 { s.meshes[mesh].shade = shades[shape] }
                 s.meshes[mesh].shaded = kind.of != .Wild && kind.of != .Bare
                 // the many small rocks would cost more than all trees
                 s.meshes[mesh].casts = sultan.layout.solid(s.materials[material].name) && kind.name != "Boulders"
@@ -235,6 +300,6 @@ pub fn Scenery.update(mut c: Scenery, mut s: sultan.stage.Stage, winter: f64, dt
         let near = if c.low && from == CLOSE { 0.0 } else { from }
         let grows = if of == .Wild { dead < 1.0 } else { of != .Bare || dead > 0.0 }
         let shown = grows && away >= near && away < to && !(c.low && (extra || to == CLOSE))
-        c.fades.show(mut s, mesh, shown, dt, from == CLOSE)
+        c.fades.show(mut s, mesh, shown, dt, from == CLOSE || from == DISTANT)
     }
 }

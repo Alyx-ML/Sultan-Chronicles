@@ -3,13 +3,23 @@
 namespace sultan.settlements
 
 const WATER: f64 = 18.0
-const FORT: u64 = 3
-const PORT: u64 = 4
+const PORT: u64 = 3
+/// The first of the strongholds: three sizes of every manner of building.
+const FORT: u64 = 4
+/// What the people of a place go by, see citizens.blood.
+const GARRISON: u64 = 3
+const HAVEN: u64 = 4
+/// Days until the walls are whole again after a siege.
+const MENDING: i64 = 90
 /// Height of the authored scenery above the land.
 const FOOT: f64 = 14.0
 const NEW: str = "Stronghold - new"
 
 struct Kind { geometry: u64, masts: Vec<[f64; 3]>, reach: f64 }
+
+/// Walls that a siege has broken, and the hour since when they are being mended.
+@derive(Copy)
+struct Breach { province: i64, since: i64 }
 
 @derive(Copy)
 struct Spot { at: [f64; 3], yaw: f64, size: f64 }
@@ -27,6 +37,11 @@ pub struct Towns {
     places: Vec<f32>
     signature: str
     look_in: f64
+    besieged: Vec<i64>
+    breaches: Vec<Breach>
+    mending: u64
+    /// How many breaches are shown.
+    mended: u64
 }
 
 /// Around which things happen, and how far out it reaches.
@@ -35,7 +50,7 @@ pub struct Seat { pub x: f64, pub z: f64, pub reach: f64 }
 
 /// A place with people in it, or where hearths burn.
 @derive(Copy)
-pub struct Quarter { pub at: [f64; 3], pub yaw: f64, pub size: f64, pub level: u64, pub reach: f64 }
+pub struct Quarter { pub at: [f64; 3], pub yaw: f64, pub size: f64, pub level: u64, pub reach: f64, pub half: f64 = 0.0, pub walk: f64 = 0.0 }
 
 priv fn Spot.world(s: Spot) -> sultan.space.Mat { sultan.space.standing(s.at, s.yaw, s.size) }
 
@@ -67,12 +82,17 @@ priv fn add(mut kinds: Vec<Kind>, mut lights: Vec<sultan.daylight.LitGroup>, mut
 pub fn Towns.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, paints: sultan.paints.Paints, kit: sultan.model.Kit, relief: sultan.relief.Relief, mut sim: sultan.sim.Sim, ports: Vec<Vec<f64>>) -> Towns needs { sultan.gl.Gl } {
     let kinds = Vec.new<Kind>()
     let lights = Vec.new<sultan.daylight.LitGroup>()
-    let half = sultan.model.FORT_HALF
     add(mut kinds, mut lights, mut s, "CityModel0", sultan.model.city(kit, 0), [150.0, 0.55], gate(55.0), 66.0)
     add(mut kinds, mut lights, mut s, "CityModel1", sultan.model.city(kit, 1), [195.0, 0.68], gate(72.0), 84.0)
     add(mut kinds, mut lights, mut s, "CityModel2", sultan.model.city(kit, 2), [245.0, 0.8], gate(95.6), 105.0)
-    add(mut kinds, mut lights, mut s, "StrongholdModel", sultan.model.stronghold(kit), [150.0, 0.5], [[0.0, 49.0, 4.0], [-8.4, 35.0, -half], [8.4, 35.0, -half]], 92.0)
     add(mut kinds, mut lights, mut s, "Port", sultan.model.harbour(kit), [140.0, 0.5], [[-14.0, 40.0, -36.0], [12.0, 8.0, 98.0]], 70.0)
+    let halos: [[f64; 2]; 3] = [[95.0, 0.42], [150.0, 0.5], [185.0, 0.56]]
+    for manner in [sultan.model.Manner.Lowland, .Highland, .Coastal, .Desert] {
+        for size in 0..3u64 {
+            let sultan.model.Fort { model, masts } = sultan.model.stronghold(kit, manner, size)
+            add(mut kinds, mut lights, mut s, "Stronghold${kinds.len()}", move model, halos[size], move masts, sultan.model.FORT_REACH[size])
+        }
+    }
 
     // long pennants in the colours of whoever holds the place
     let flag = sultan.model.Sculpt.new(kit, .Bare)
@@ -95,7 +115,13 @@ pub fn Towns.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, paints:
     let banner_at = s.add_material(move banner)
     let pennants = sultan.paints.build(move flag, mut s, "Pennants", banner_at)
 
-    let t = Towns { kinds, towns: [], lights, material: paints.kit, banner: banner_at, pennants, places: [], signature: "", look_in: 0.0 }
+    let mending = sultan.paints.build(sultan.model.mending(kit), mut s, "Breaches", paints.kit)
+    s.crowd(mending, [], [], false)
+    s.meshes[mending].shaded = true
+    s.meshes[mending].enabled = false
+    let t = Towns { kinds, towns: [], lights, material: paints.kit, banner: banner_at, pennants, places: [], signature: "", look_in: 0.0, besieged: [], breaches: [], mending, mended: 0 }
+    let seats = Vec.new<[f64; 2]>()
+    for x in l.things { if x.parent == "Settlements" { seats.push([x.at[0], x.at[2]]) } }
     for i in 0..l.things.len() {
         if l.things[i].parent != "Settlements" { continue }
         let name = l.things[i].name.clone()
@@ -119,10 +145,15 @@ pub fn Towns.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, paints:
             t.towns.push(Town { name, mesh, kind: PORT, province, city: false, spot })
             continue
         }
-        let level = if kind == "Stronghold" { FORT } else { level_of(mut sim, province) }
+        let fort = kind == "Stronghold"
+        // the scene has one of them twice
+        if fort && t.towns.any({ x => x.kind >= FORT && sultan.number.hypot(x.spot.at[0] - at[0], x.spot.at[2] - at[2]) < 30.0 }) { continue }
+        let level = if fort { t.fort_kind(relief, sim, province, at[0], at[2], seats) } else { level_of(mut sim, province) }
         let spot = t.ground(relief, level, at[0], at[2])
+        // half of them turn their front the other way
+        if fort && std.f64.rem_euclid(std.f64.floor(at[0] / 10.0), 2.0) >= 1.0 { spot.yaw = std.f64.PI }
         let mesh = t.stand(mut s, level, name, spot)
-        t.towns.push(Town { name, mesh, kind: level, province, city: level < FORT, spot })
+        t.towns.push(Town { name, mesh, kind: level, province, city: !fort, spot })
     }
     t.place(mut s)
     t.raise(mut s, sim)
@@ -151,7 +182,7 @@ priv fn Towns.ground(t: Towns, relief: sultan.relief.Relief, kind: u64, x: f64, 
         high = sultan.number.max(high, h)
     }
     // a fort stands higher and has deep footings, or a slope would rise through its yard
-    Spot { at: [x, FOOT + sultan.number.lerp(low, high, if kind == FORT { 0.83 } else { 0.62 }), z], yaw: 0.0, size: 1.0 }
+    Spot { at: [x, FOOT + sultan.number.lerp(low, high, if kind >= FORT { 0.83 } else { 0.62 }), z], yaw: 0.0, size: 1.0 }
 }
 
 /// The town, fort or port of a province.
@@ -159,7 +190,7 @@ pub fn Towns.seat(t: Towns, world: sultan.world.World, province: i64) -> Seat {
     let best: Option<u64> = .None
     for wanted in 0..3u64 {
         if best is .Some(_) { break }
-        best = t.towns.find_index({ x => x.province == province && (wanted == 2 || (wanted == 0 && x.kind == FORT) || (wanted == 1 && x.city)) })
+        best = t.towns.find_index({ x => x.province == province && (wanted == 2 || (wanted == 0 && x.kind >= FORT) || (wanted == 1 && x.city)) })
     }
     if best is .Some(i) { return Seat { x: t.towns[i].spot.at[0], z: t.towns[i].spot.at[2], reach: t.kinds[t.towns[i].kind].reach } }
     let p = world.provinces[province.to_u64()]
@@ -172,12 +203,46 @@ pub const SCALE: f64 = 10.0
 /// Every place where hearths burn; `reach` tells how far around.
 pub fn Towns.hearths(t: Towns) -> Vec<Quarter> {
     let out = Vec.new<Quarter>()
-    for x in t.towns { out.push(Quarter { at: x.spot.at, yaw: x.spot.yaw, size: x.spot.size, level: x.kind, reach: t.kinds[x.kind].reach * (if x.kind == FORT { 0.35 } else { 0.6 }) }) }
+    for x in t.towns { out.push(Quarter { at: x.spot.at, yaw: x.spot.yaw, size: x.spot.size, level: people_of(x.kind), reach: t.kinds[x.kind].reach * (if x.kind >= FORT { 0.35 } else { 0.6 }) }) }
     out
 }
 
 /// Every place with people in it, see citizens.blood.
-pub fn Towns.quarters(t: Towns) -> Vec<Quarter> { [Quarter { at: x.spot.at, yaw: x.spot.yaw, size: x.spot.size, level: x.kind, reach: t.kinds[x.kind].reach } for x in t.towns] }
+pub fn Towns.quarters(t: Towns) -> Vec<Quarter> {
+    let out = Vec.new<Quarter>()
+    for x in t.towns {
+        let q = Quarter { at: x.spot.at, yaw: x.spot.yaw, size: x.spot.size, level: people_of(x.kind), reach: t.kinds[x.kind].reach }
+        if x.kind >= FORT {
+            let size = (x.kind - FORT) % 3
+            q.half = sultan.model.FORT_HALF[size]
+            // the walls by the sea are lower
+            q.walk = sultan.model.FORT_WALK[size] * (if (x.kind - FORT) / 3 == 2 { 0.78 } else { 1.0 })
+        }
+        out.push(q)
+    }
+    out
+}
+
+priv fn people_of(kind: u64) -> u64 { if kind >= FORT { GARRISON } else if kind == PORT { HAVEN } else { kind } }
+
+/// Which stronghold belongs somewhere: its manner by the country around, its size by what the province is worth.
+priv fn Towns.fort_kind(t: Towns, relief: sultan.relief.Relief, sim: sultan.sim.Sim, province: i64, x: f64, z: f64, seats: Vec<[f64; 2]>) -> u64 {
+    let k = province.to_u64()
+    let shore = false
+    for i in 0..16u64 { if relief.height(x + std.f64.cos(i.to_f64() * 0.3927) * 400.0, z + std.f64.sin(i.to_f64() * 0.3927) * 400.0) < 0.5 { shore = true } }
+    let kind = sim.world.provinces[k].kind()
+    let manner = if sultan.lands.sands(x, z) + sultan.lands.steppe(x, z) > 0.5 { 3u64 } else if kind == .Mountains || kind == .Hills || relief.height(x, z) > 95.0 { 1 } else if shore { 2 } else { 0 }
+    let worth = sim.provinces[k].dev + sim.provinces[k].forts * 2
+    let size = if worth >= 8 { 2u64 } else if worth >= 5 { 1 } else { 0 }
+    // no larger than the room beside its neighbours
+    let room = sultan.number.INFINITY
+    for s in seats {
+        let far = sultan.number.hypot(s[0] - x, s[1] - z)
+        if far > 30.0 { room = sultan.number.min(room, far) }
+    }
+    while size > 0 && sultan.model.FORT_REACH[size] + 70.0 > room { size -= 1 }
+    FORT + manner * 3 + size
+}
 
 /// Lets the pennants wave.
 pub fn Towns.wave(t: Towns, mut s: sultan.stage.Stage, seconds: f64) { sultan.wind.blow(mut s, t.banner, seconds) }
@@ -188,12 +253,15 @@ pub fn Towns.update(mut t: Towns, mut s: sultan.stage.Stage, relief: sultan.reli
     if t.look_in > 0.0 { return false }
     t.look_in = 600.0
     let changed = false
+    let seats = [[x.spot.at[0], x.spot.at[2]] for x in t.towns]
     for i in 0..t.towns.len() {
-        if !t.towns[i].city { continue }
-        let level = level_of(mut sim, t.towns[i].province)
-        if level == t.towns[i].kind { continue }
+        if t.towns[i].kind == PORT { continue }
         let at = t.towns[i].spot.at
+        let level = if t.towns[i].city { level_of(mut sim, t.towns[i].province) } else { t.fort_kind(relief, sim, t.towns[i].province, at[0], at[2], seats) }
+        if level == t.towns[i].kind { continue }
         let spot = t.ground(relief, level, at[0], at[2])
+        spot.yaw = t.towns[i].spot.yaw
+        spot.size = t.towns[i].spot.size
         let mesh = t.towns[i].mesh
         s.swap_shape(mesh, t.kinds[level].geometry)
         s.meshes[mesh].world = spot.world()
@@ -205,15 +273,16 @@ pub fn Towns.update(mut t: Towns, mut s: sultan.stage.Stage, relief: sultan.reli
     for k in 0..sim.provinces.len() {
         let id = sim.provinces[k].id
         let forts = sim.provinces[k].forts
-        let at = t.towns.find_index({ x => x.province == id && x.kind == FORT })
+        let at = t.towns.find_index({ x => x.province == id && x.kind >= FORT })
         match at {
             .None => {
                 if forts <= 0 { continue }
                 let .Some((x, z)) = t.room(relief, sim, id) else { continue }
-                let spot = t.ground(relief, FORT, x, z)
+                let kind = t.fort_kind(relief, sim, id, x, z, seats)
+                let spot = t.ground(relief, kind, x, z)
                 spot.size = 0.6
-                let mesh = t.stand(mut s, FORT, NEW, spot)
-                t.towns.push(Town { name: NEW, mesh, kind: FORT, province: id, city: false, spot })
+                let mesh = t.stand(mut s, kind, NEW, spot)
+                t.towns.push(Town { name: NEW, mesh, kind, province: id, city: false, spot })
                 changed = true
             }
             .Some(i) => {
@@ -225,8 +294,42 @@ pub fn Towns.update(mut t: Towns, mut s: sultan.stage.Stage, relief: sultan.reli
         }
     }
     if changed { t.place(mut s) }
+    t.mend(mut s, sim, changed)
     t.raise(mut s, sim)
     changed
+}
+
+/// Where a siege has ended the walls are mended for some months.
+priv fn Towns.mend(mut t: Towns, mut s: sultan.stage.Stage, sim: sultan.sim.Sim, moved: bool) needs { sultan.gl.Gl } {
+    let held = [p.id for p in sim.provinces if p.siege is .Some(_)]
+    let before = t.breaches.len()
+    t.breaches = [b for b in t.breaches if sim.hour >= b.since && sim.hour - b.since < MENDING * 24 && !held.contains(b.province)]
+    let fresh = t.breaches.len() != before
+    for id in t.besieged {
+        if held.contains(id) { continue }
+        t.breaches.push(Breach { province: id, since: sim.hour })
+        fresh = true
+    }
+    t.besieged = move held
+    if !fresh && !moved { return }
+    let places = Vec.new<f32>()
+    for b in t.breaches {
+        let fort = t.towns.find_index({ x => x.province == b.province && x.kind >= FORT })
+        let .Some(i) = (if fort is .Some(_) { fort } else { t.towns.find_index({ x => x.province == b.province && x.city }) }) else { continue }
+        let x = t.towns[i]
+        let aside: f64 = -24.0
+        let wall: f64 = 0.0
+        if x.kind >= FORT {
+            let size = (x.kind - FORT) % 3
+            aside = -sultan.model.FORT_HALF[size] * 0.55
+            wall = sultan.model.FORT_HALF[size] + 2.5
+        } else { wall = sultan.model.CITY_REACH[x.kind] * 0.93 }
+        let at = x.spot.world().point([aside, 0.0, -wall])
+        for n in sultan.space.standing(at, x.spot.yaw, x.spot.size * (if x.kind >= FORT { 0.9 } else { 0.8 })).m { places.push(n) }
+    }
+    t.mended = places.len() / 16
+    s.crowd(t.mending, places, [], false)
+    s.meshes[t.mending].enabled = t.mended > 0
 }
 
 /// Free ground beside the seat of a province, for something about to be built.

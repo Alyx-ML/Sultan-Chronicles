@@ -1,10 +1,9 @@
-/// Smoke over the roofs, herds, deer, people in the fields, fishing boats, dolphins and whales, falling leaves and petals.
+/// Smoke over the roofs, herds, deer, fishing boats, dolphins and whales, falling leaves and petals.
 namespace sultan.life
 
 const FOOT: f64 = 15.0
 const SEA: f64 = 18.0
 const LEAVES: u64 = 170
-const ROWS: [f64; 4] = [-6.0, 9.0, -17.0, 20.0]
 
 @derive(Copy)
 struct Leaf { x: f64, z: f64, top: f64, ground: f64, age: f64, life: f64, spin: f64, petal: bool }
@@ -18,10 +17,6 @@ pub struct Life {
     sheep: sultan.throng.Throng
     cattle: sultan.throng.Throng
     deer: sultan.throng.Throng
-    /// With scythes for the harvest, with hoes for the rest of the year, and carrying the sheaves home.
-    workers: sultan.throng.Throng
-    hoers: sultan.throng.Throng
-    bearers: sultan.throng.Throng
     boats: sultan.throng.Throng
     dolphins: sultan.throng.Throng
     whales: sultan.throng.Throng
@@ -34,7 +29,6 @@ pub struct Life {
     wild: Vec<Home>
     fishers: Vec<Home>
     deeps: Vec<Home>
-    fields: Vec<Home>
     low: bool
     time: f64
     dice: sultan.chance.Dice
@@ -62,31 +56,19 @@ pub fn Life.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan
     for i in 0..herds.len() { herds[i].big = land.herds[i][2] == 1.0 }
     let deeps = homes(land.deeps, 4.1)
     for i in 0..deeps.len() { deeps[i].big = i % 4 == 0 }
-    let fields = Vec.new<Home>()
-    for i in 0..land.fields.len() {
-        let f = land.fields[i]
-        if f[8] >= 3.0 || i % 3 != 0 { continue }
-        let row26 = sultan.countryside.middle_of(f)
-        let x = row26[0]
-        let z = row26[1]
-        fields.push(Home { x, z, seed: fields.len().to_f64() * 1.9, yaw: std.f64.atan2(f[2] - f[0], -(f[3] - f[1])), big: false })
-    }
-    let smoke = sultan.smoke.Smoke.new(mut s, "ChimneySmoke", 900, sultan.smoke.Look { rise: 62.0, size: 15.0, rate: 0.075, young: [0.62, 0.61, 0.6], old: [0.83, 0.84, 0.86], density: 0.42, wind: [30.0, 13.0] })
+    let smoke = sultan.smoke.Smoke.new(mut s, "ChimneySmoke", 2400, sultan.smoke.Look { rise: 62.0, size: 15.0, rate: 0.075, young: [0.62, 0.61, 0.6], old: [0.83, 0.84, 0.86], density: 0.42, wind: [30.0, 13.0] })
     let spouts = sultan.smoke.Smoke.new(mut s, "Spouts", 8, sultan.smoke.Look { rise: 34.0, size: 13.0, rate: 0.7, young: [0.94, 0.97, 1.0], old: [0.86, 0.93, 0.97], density: 0.7, wind: [7.0, 3.0] })
     let made = Life {
         smoke, spouts
         sheep: sultan.throng.Throng.new(sultan.model.alone(kit, "sheep"), mut s, "Sheep", m)
         cattle: sultan.throng.Throng.new(sultan.model.alone(kit, "cow"), mut s, "Cattle", m)
         deer: sultan.throng.Throng.new(sultan.model.alone(kit, "deer"), mut s, "Deer", m)
-        workers: sultan.throng.Throng.new(sultan.model.alone(kit, "peasant"), mut s, "Labourers", m)
-        hoers: sultan.throng.Throng.new(sultan.model.townsman(kit, .Hoe), mut s, "Hoers", m)
-        bearers: sultan.throng.Throng.new(sultan.model.townsman(kit, .Sheaf), mut s, "SheafBearers", m)
         boats: sultan.throng.Throng.new(sultan.model.smack(kit), mut s, "FishingBoats", m)
         dolphins: sultan.throng.Throng.new(sultan.model.swimmer(kit, false), mut s, "Dolphins", m)
         whales: sultan.throng.Throng.new(sultan.model.swimmer(kit, true), mut s, "Whales", m)
         leaf_crowd: sultan.throng.Throng.new(leaf(kit, sultan.model.rgb(0.86, 0.45, 0.13), 2.1), mut s, "FallingLeaves", m)
         petal_crowd: sultan.throng.Throng.new(leaf(kit, sultan.model.rgb(1.0, 0.84, 0.88), 1.3), mut s, "Petals", m)
-        leaves: [], oaks: move oaks, orchards: move orchards, herds, wild: homes(land.deer, 5.3), fishers: homes(land.fishing, 2.9), deeps, fields
+        leaves: [], oaks: move oaks, orchards: move orchards, herds, wild: homes(land.deer, 5.3), fishers: homes(land.fishing, 2.9), deeps
         low: false, time: 0.0, dice: sultan.chance.Dice.new(seed)
     }
     made.kindle(mut s, hearths)
@@ -139,9 +121,6 @@ pub fn Life.update(mut l: Life, mut s: sultan.stage.Stage, relief: sultan.relief
     l.sheep.begin()
     l.cattle.begin()
     l.deer.begin()
-    l.workers.begin()
-    l.hoers.begin()
-    l.bearers.begin()
     l.boats.begin()
     l.dolphins.begin()
     l.whales.begin()
@@ -160,31 +139,6 @@ pub fn Life.update(mut l: Life, mut s: sultan.stage.Stage, relief: sultan.relief
         for i in 0..l.wild.len() {
             let herd = l.wild[i]
             if view.covers(herd.x, herd.z, 2.6, 2.4, 1.2) { graze(mut l.deer, relief, herd, 4, 10.0, 0.09, time, small) }
-        }
-        // work ends at dusk, and there is little to do in the snow; the harvest needs every hand
-        let hands = sultan.number.round(2.0 + 2.0 * season[1] + season[2]).to_u64()
-        if dark < 0.4 && winter < 0.5 {
-            let reaping = season[1] + season[2] > 0.5
-            for k in 0..l.fields.len() {
-                let field = l.fields[k]
-                if !view.covers(field.x, field.z, 2.6, 2.4, 1.2) { continue }
-                let sin = std.f64.sin(field.yaw)
-                let cos = std.f64.cos(field.yaw)
-                for i in 0..hands {
-                    let own = field.seed + i.to_f64() * 3.1
-                    let walk = std.f64.sin(time * 0.04 + own) * 16.0
-                    let row = ROWS[i % 4]
-                    let x = field.x + sin * walk + row * cos
-                    let z = field.z + cos * walk - row * sin
-                    let swing = std.f64.sin(time * 1.6 + own)
-                    let y = FOOT + relief.height(x, z)
-                    let yaw = field.yaw + swing * 0.35
-                    let pitch = 0.12 + swing * 0.12
-                    if !reaping { l.hoers.lean(x, y, z, yaw, small * 0.95, 0.0, pitch) }
-                    else if i % 3 == 2 { l.bearers.lean(x, y, z, yaw, small * 0.95, 0.0, pitch) }
-                    else { l.workers.lean(x, y, z, yaw, small * 0.95, 0.0, pitch) }
-                }
-            }
         }
     }
 
@@ -240,9 +194,6 @@ pub fn Life.update(mut l: Life, mut s: sultan.stage.Stage, relief: sultan.relief
     l.sheep.end(mut s)
     l.cattle.end(mut s)
     l.deer.end(mut s)
-    l.workers.end(mut s)
-    l.hoers.end(mut s)
-    l.bearers.end(mut s)
     l.boats.end(mut s)
     l.dolphins.end(mut s)
     l.whales.end(mut s)
