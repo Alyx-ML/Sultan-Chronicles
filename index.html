@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="game-build" content="776057a5c1d5">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Sultan Chronicles</title>
+	<meta name="description" content="A grand strategy game of eight Sultans, in the browser.">
+	<link rel="preload" href="fonts/aref-ruqaa-400-latin-ext.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="preload" href="fonts/aref-ruqaa-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="preload" href="fonts/aref-ruqaa-700-latin-ext.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="preload" href="fonts/aref-ruqaa-700-latin.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="preload" href="fonts/fira-sans-400-latin-ext.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="preload" href="fonts/fira-sans-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="preload" href="fonts/fira-sans-500-latin-ext.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="preload" href="fonts/fira-sans-500-latin.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="preload" href="fonts/fira-sans-600-latin-ext.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="preload" href="fonts/fira-sans-600-latin.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="icon" href="favicon.ico">
+	<link rel="stylesheet" href="game.css">
+	<script src="glue.js" defer></script>
+</head>
+<body>
+	<main>
+		<canvas id="map" tabindex="0"></canvas>
+		<div id="interface"></div>
+		<div class="sc-loading">
+			<h1>Sultan Chronicles</h1>
+			<div class="sc-loading-bar" role="progressbar" aria-label="Loading the map" aria-valuenow="0"><i style="width: 0%"></i></div>
+			<p>Unrolling the maps…</p>
+		</div>
+	</main>
+</body>
+</html>
