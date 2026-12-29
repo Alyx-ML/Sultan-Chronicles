@@ -239,7 +239,7 @@ function unpack(bytes) {
 		waiting.push({ bytes, done, failed });
 		const most = Math.max(1, Math.min(Math.floor((navigator.hardwareConcurrency || 2) * 0.5), 4));
 		if (helpers.size < most && ![...helpers].some((h) => !h.job)) {
-			const worker = new Worker("/unpack.js");
+			const worker = new Worker("unpack.js");
 			const helper = { worker, job: null };
 			const end = (use) => {
 				const { job } = helper;
@@ -272,13 +272,14 @@ function handOut() {
 const release = (bytes) => { bytes?.buffer.transfer?.(0); };
 
 async function fetched(url) {
-	const response = await fetch(url);
+	const response = await fetch(address(url));
 	if (!response.ok) throw new Error(`${url}: ${response.status}`);
 	return new Uint8Array(await response.arrayBuffer());
 }
 
 const published = new Map();
-const address = (url) => url.startsWith("pen:") ? published.get(url.slice(4)) ?? "" : url;
+// the game may lie in a folder of its site, as on GitHub Pages: "/map/…" is looked for beside the page
+const address = (url) => url.startsWith("pen:") ? published.get(url.slice(4)) ?? "" : url.replace(/^\/(?!\/)/, "");
 
 async function bring(t, url, flip) {
 	if (url.endsWith(".ktx2")) {
@@ -1018,7 +1019,7 @@ function kept(name) {
 /** Keeps the game's files in the browser, so that the next visit starts at once and works without a connection, see public/sw.js. */
 function keepForLater() {
 	if (!("serviceWorker" in navigator)) return;
-	navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" })
+	navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
 		.then(() => navigator.serviceWorker.ready)
 		.then(({ active }) => {
 			// on the first visit most files were loaded before the worker could see them
@@ -1032,7 +1033,7 @@ async function start() {
 	const files = FILES.map((name) => fetched(`/data/${name}`));
 	for (const file of files) file.catch(() => {}); // the first failure is reported below
 	const env = { ...shell, ...graphics, ...pens, ...page, ...dom, ...sound };
-	const module = await WebAssembly.instantiateStreaming(fetch("/sultan.wasm"), { env });
+	const module = await WebAssembly.instantiateStreaming(fetch("sultan.wasm"), { env });
 	game = module.instance.exports;
 	game.__wasm_call_ctors?.();
 	const still = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0;

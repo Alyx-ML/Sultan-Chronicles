@@ -1,12 +1,14 @@
 /**
  * Keeps the files of the game. The page itself always comes from the network when there is one, and says which build it
- * belongs to (see server/main.blood): files of another build are thrown away, so pictures and code always fit together.
+ * belongs to, in a header (see server/main.blood) or, where files are all there is, in <meta name="game-build">: files of another build are thrown away, so pictures and code always fit together.
  */
 const PAGE = "sultan-page";
 const FILES = "sultan-files-";
+/** The folder of the game: "/", or another one if the site holds more than the game. */
+const ROOT = new URL("./", location.href).pathname;
 let store = null;
 
-const ours = (url) => url.origin === location.origin && /^\/((data|fonts|ktx|map|models|ui)\/|(sultan\.wasm|glue\.js|unpack\.js|game\.css)$)/.test(url.pathname);
+const ours = (url) => url.origin === location.origin && url.pathname.startsWith(ROOT) && /^((data|fonts|ktx|map|models|ui)\/|(sultan\.wasm|glue\.js|unpack\.js|game\.css)$)/.test(url.pathname.slice(ROOT.length));
 
 async function files() {
 	store ??= (await caches.keys()).find((name) => name.startsWith(FILES)) ?? FILES + "first";
@@ -17,17 +19,17 @@ async function page(request) {
 	try {
 		const response = await fetch(request);
 		if (response.ok) {
-			const build = response.headers.get("x-game-build");
+			const build = response.headers.get("x-game-build") ?? (await response.clone().text()).match(/<meta name="game-build" content="([^"]+)"/)?.[1];
 			if (build) {
 				store = FILES + build;
 				for (const name of await caches.keys()) if (name.startsWith(FILES) && name !== store) await caches.delete(name);
 				await caches.open(store); // remembers the build even if this worker is stopped
 			}
-			await (await caches.open(PAGE)).put("/", response.clone());
+			await (await caches.open(PAGE)).put(ROOT, response.clone());
 		}
 		return response;
 	} catch (error) {
-		const kept = await (await caches.open(PAGE)).match("/");
+		const kept = await (await caches.open(PAGE)).match(ROOT);
 		if (kept) return kept;
 		throw error;
 	}
@@ -50,7 +52,7 @@ self.addEventListener("fetch", (event) => {
 	const { request } = event;
 	const url = new URL(request.url);
 	if (request.method !== "GET" || request.headers.has("range")) return;
-	if (request.mode === "navigate" && url.origin === location.origin && url.pathname === "/") event.respondWith(page(request));
+	if (request.mode === "navigate" && url.origin === location.origin && url.pathname === ROOT) event.respondWith(page(request));
 	else if (ours(url)) event.respondWith(file(request));
 });
 
@@ -59,7 +61,7 @@ self.addEventListener("message", (event) => {
 	if (!Array.isArray(event.data)) return;
 	event.waitUntil((async () => {
 		const pages = await caches.open(PAGE);
-		if (!(await pages.match("/"))) await page(new Request("/"));
+		if (!(await pages.match(ROOT))) await page(new Request(ROOT));
 		const cache = await files();
 		for (const address of event.data) {
 			const url = new URL(address, location.origin);
