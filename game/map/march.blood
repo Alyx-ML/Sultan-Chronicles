@@ -1,0 +1,243 @@
+/// What armies carry through the dark and leave behind in the snow: torches, and footprints that melt away.
+namespace sultan.march
+
+/// An army as it stands on the map this frame. At sea its flag flies from the mainmast.
+@derive(Copy)
+pub struct Post { pub id: i64, pub realm: i64, pub x: f64, pub y: f64, pub z: f64, pub yaw: f64, pub scale: f64, pub marching: bool, pub afloat: bool, pub shown: bool }
+
+/// The season sheet lies at 18 over the land, see atmosphere.blood.
+const SHEET: f64 = 18.0
+/// Where the flames burn in the models of the companies, and the stern lantern of the flagship.
+const LINE: [[f64; 3]; 8] = [[43.5, 25.0, 16.0], [-38.5, 25.0, 16.0], [27.0, 25.0, 0.0], [-21.5, 25.0, 0.0], [7.0, 25.0, 4.0], [-11.0, 25.0, 4.0], [41.0, 30.0, -17.0], [-35.0, 30.0, -17.0]]
+const COLUMN: [[f64; 3]; 7] = [[11.8, 25.0, 8.0], [-6.2, 25.0, -8.5], [11.8, 25.0, -29.0], [-6.2, 25.0, -37.0], [11.8, 25.0, -54.0], [-4.0, 30.0, 55.0], [10.0, 30.0, 33.0]]
+const SHIP: [[f64; 3]; 1] = [[0.0, 28.5, -42.5]]
+const MOST: u64 = 1200
+
+pub struct Torches { lines: sultan.throng.Throng, columns: sultan.throng.Throng, flames: sultan.throng.Throng, pools: sultan.throng.Throng, fire: u64, light: u64 }
+
+priv fn poles(kit: sultan.model.Kit, spots: [[f64; 3]]) -> sultan.model.Sculpt {
+    let s = sultan.model.Sculpt.new(kit, .Buildings)
+    for row28 in spots {
+        let x = row28[0]
+        let y = row28[1]
+        let z = row28[2]
+        s.pole(sultan.model.skinned(0.36, 0.24, 0.14, .Timber), [x, y - 14.0, z - 1.5], [x, y - 1.0, z], 0.35, 0.45, 5)
+        s.pole(sultan.model.rgb(0.1, 0.08, 0.07), [x, y - 2.4, z - 0.1], [x, y, z + 0.1], 0.8, 1.0, 6)
+    }
+    s
+}
+
+/// Tongues of fire that cross each other, in two colours.
+pub fn fire(mut g: sultan.glow.GlowShape, outer: [f64; 3], inner: [f64; 3], from: f64, outline: [[f64; 2]; 7], strengths: [f64; 8]) {
+    for k in 0..3u64 {
+        let cos = std.f64.cos(k.to_f64() * 1.047)
+        let sin = std.f64.sin(k.to_f64() * 1.047)
+        for pass in 0..2u64 {
+            let size = if pass == 0 { 1.0 } else { 0.6 }
+            let points = Vec.new<[f64; 3]>()
+            points.push([0.0, from, 0.0])
+            for row29 in outline {
+                let a = row29[0]
+                let y = row29[1]
+                points.push([a * cos * size, y * size, a * sin * size]) }
+            g.fan(if pass == 0 { outer } else { inner }, points, strengths)
+        }
+    }
+}
+
+pub fn Torches.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints) -> Torches needs { sultan.gl.Gl } {
+    let lines = sultan.throng.Throng.new(poles(kit, LINE), mut s, "Torches_line", paints.kit)
+    let columns = sultan.throng.Throng.new(poles(kit, COLUMN), mut s, "Torches_column", paints.kit)
+    let burning = s.add_material(sultan.glow.material("SultanTorches"))
+    let flame = sultan.glow.GlowShape.new()
+    flame.disc([1.0, 0.52, 0.16], [0.0, 2.0, 0.0], 9.0, 0.55)
+    fire(mut flame, [1.0, 0.42, 0.1], [1.0, 0.8, 0.38], 1.4, [[-1.4, 0.0], [-1.7, 2.4], [-0.8, 5.4], [0.2, 9.0], [0.9, 5.0], [1.7, 2.4], [1.4, 0.0]], [1.0, 0.5, 0.5, 0.4, 0.0, 0.4, 0.5, 0.5])
+    let flames = flame.build(mut s, "TorchFlames", burning, 1012.0) // after the veil of the night
+    // firelight on the ground; it takes some of the snow's blue away, so that it stays orange
+    let glow = sultan.glow.material("SultanTorchlight")
+    glow.depth = sultan.gl.DEPTH_ALWAYS // it lies over every slope, like the glow of the towns
+    glow.blend = sultan.gl.BLEND_PREMULTIPLIED
+    glow.number("cover", 0.6)
+    let light = s.add_material(move glow)
+    let pool = sultan.glow.GlowShape.new()
+    pool.disc([1.0, 0.5, 0.16], sultan.space.ZERO, 52.0, 0.42)
+    let pools = pool.build(mut s, "TorchPools", light, 1011.0)
+    Torches { lines, columns, flames: sultan.throng.Throng.of(mut s, flames), pools: sultan.throng.Throng.of(mut s, pools), fire: burning, light }
+}
+
+/// `dark` as in daylight.blood; in winter the torches are lit earlier in the evening.
+pub fn Torches.update(mut t: Torches, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, time: f64, posts: Vec<Post>, dark: f64, winter: f64) {
+    let lit = sultan.number.min(1.0, dark * (1.5 + winter))
+    t.lines.begin()
+    t.columns.begin()
+    t.flames.begin()
+    t.pools.begin()
+    s.materials[t.fire].number("strength", lit)
+    s.materials[t.light].number("strength", lit)
+    let used = 0u64
+    if lit > 0.02 {
+        for post in posts {
+            if !post.shown { continue }
+            let count = if post.afloat { SHIP.len() } else if post.marching { COLUMN.len() } else { LINE.len() }
+            used += count
+            if used > MOST { break }
+            if !post.afloat {
+                if post.marching { t.columns.add(post.x, post.y, post.z, post.yaw, post.scale) } else { t.lines.add(post.x, post.y, post.z, post.yaw, post.scale) }
+            }
+            let sin = std.f64.sin(post.yaw)
+            let cos = std.f64.cos(post.yaw)
+            for i in 0..count {
+                let row27 = if post.afloat { SHIP[i] } else if post.marching { COLUMN[i] } else { LINE[i] }
+                let x = row27[0]
+                let y = row27[1]
+                let z = row27[2]
+                let px = post.x + (x * cos + z * sin) * post.scale
+                let pz = post.z + (z * cos - x * sin) * post.scale
+                // each flickers in its own time, and its light with it
+                let own = time + i.to_f64() * 5.3 + post.id.to_f64() * 2.1
+                let flicker = std.f64.sin(own * 7.3) * 0.5 + std.f64.sin(own * 12.1 + 1.0) * 0.3 + std.f64.sin(own * 18.7 + 2.0) * 0.2
+                t.flames.lean(px, post.y + y * post.scale, pz, i.to_f64() * 1.3, post.scale * (1.0 + 0.14 * flicker), 0.12 * std.f64.sin(own * 2.7), 0.1 * std.f64.sin(own * 3.1))
+                t.pools.add(px, sultan.number.max(post.y + 4.0, SHEET + relief.height(px, pz)) + 1.0, pz, 0.0, post.scale * (if post.afloat { 1.5 } else { 1.0 }) * (1.0 + 0.05 * flicker))
+            }
+        }
+    }
+    t.lines.end(mut s)
+    t.columns.end(mut s)
+    t.flames.end(mut s)
+    t.pools.end(mut s)
+}
+
+const PRINTS: u64 = 2400
+/// From one row of prints to the next, and where the last men of a column walk.
+const STRIDE: f64 = 8.4
+const TAIL: f64 = -58.0
+/// Heights of the camera between which the prints fade out.
+const NEAR: f64 = 1700.0
+const FAR: f64 = 2900.0
+const LONG_AGO: f32 = -1000000.0
+
+pub struct Footprints {
+    material: u64
+    mesh: u64
+    born: Vec<f32>
+    next: u64
+    /// Where each army last left a row.
+    last: Map<i64, [f64; 2]>
+}
+
+priv fn oval(mut s: sultan.shape.Shape, x: f64, z: f64, wide: f64, long: f64, turn: f64, hue: [f64; 3], middle: f64, rim: f64) {
+    let base = s.points()
+    sultan.shape.push3(mut s.positions, x, 0.0, z)
+    sultan.shape.push4(mut s.colors, hue[0], hue[1], hue[2], middle)
+    let cos = std.f64.cos(turn)
+    let sin = std.f64.sin(turn)
+    for i in 0..11u64 {
+        let a = i.to_f64() / 10.0 * std.f64.PI * 2.0
+        let u = std.f64.cos(a) * wide
+        let v = std.f64.sin(a) * long
+        sultan.shape.push3(mut s.positions, x + u * cos + v * sin, 0.0, z + v * cos - u * sin)
+        sultan.shape.push4(mut s.colors, hue[0], hue[1], hue[2], rim)
+        if i > 0 { s.triangle(base, base + i, base + i + 1) }
+    }
+}
+
+pub fn Footprints.new(mut s: sultan.stage.Stage) -> Footprints needs { sultan.gl.Gl } {
+    let m = sultan.stage.Material.own("SultanPrints", "sultanPrints")
+    m.blended = true
+    m.culls = false
+    m.writes_depth = false
+    m.z_offset = -2.0
+    m.number("now", 0.0)
+    m.number("strength", 0.0)
+    let material = s.add_material(move m)
+    // one row: a left and a right foot for each of the three files, the hollow in blue shade, its far rim in the light
+    let shape = sultan.shape.Shape.new()
+    // snow trodden by the many before them
+    oval(mut shape, 0.0, 0.0, 19.0, 10.0, 0.0, [0.5, 0.57, 0.72], 0.42, 0.0)
+    for f in 0..3u64 {
+        let file = (f.to_f64() - 1.0) * 9.0
+        for side in [-1.0f64, 1.0] {
+            let z = side * STRIDE * 0.25 + std.f64.sin(f.to_f64() * 4.1 + side) * 1.1
+            let x = file + side * 1.7 + std.f64.sin(f.to_f64() * 2.7 + side * 3.0) * 0.6
+            oval(mut shape, x + 0.25, z + 0.4, 1.95, 3.1, side * 0.16, [0.97, 0.98, 1.0], 0.7, 0.3)
+            oval(mut shape, x, z, 1.45, 2.6, side * 0.16, [0.14, 0.18, 0.3], 1.0, 0.7)
+        }
+    }
+    let geometry = s.shape(shape, false)
+    let born = Vec.filled(PRINTS, LONG_AGO)
+    let ages = sultan.gl.Gl.buffer()
+    sultan.gl.Gl.fill_floats(ages, 0, born, 1)
+    s.geometries[geometry].borns = ages
+    let mesh = s.mesh("Footprints", geometry, material)
+    s.crowd(mesh, Vec.filled(PRINTS * 16, 0.0f32), [], true)
+    s.meshes[mesh].always = true
+    s.meshes[mesh].alpha_index = 1009.0 // after the falling snow, which would wash them out, but under the night
+    s.meshes[mesh].enabled = false
+    Footprints { material, mesh, born, next: 0, last: Map.new() }
+}
+
+priv fn Footprints.send(f: Footprints, s: sultan.stage.Stage) needs { sultan.gl.Gl } { sultan.gl.Gl.fill_floats(s.geometries[s.meshes[f.mesh].geometry].borns, 0, f.born, 1) }
+
+/// `hours` is the time of the game: the trail is as long at every speed, and stays while the game is paused.
+pub fn Footprints.update(mut f: Footprints, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, sky: sultan.atmosphere.Atmosphere, hours: f64, posts: Vec<Post>, height: f64) needs { sultan.gl.Gl } {
+    let strength = sultan.heading.near(height, NEAR, FAR)
+    let fresh = false
+    if strength == 0.0 { f.last.clear() }
+    else {
+        for post in posts {
+            if !post.marching || post.afloat || !post.shown {
+                let _ = f.last.remove(post.id)
+                continue
+            }
+            let stride = STRIDE * post.scale
+            // it has only just come into sight, or was moved
+            let .Some(last) = f.last.get_cloned(post.id) else {
+                f.last.insert(post.id, [post.x, post.z])
+                continue
+            }
+            let far = sultan.number.hypot(post.x - last[0], post.z - last[1])
+            if far > stride * 30.0 {
+                f.last.insert(post.id, [post.x, post.z])
+                continue
+            }
+            let sin = std.f64.sin(post.yaw)
+            let cos = std.f64.cos(post.yaw)
+            let gone = stride
+            while gone <= far {
+                gone += stride
+                let rest = sultan.number.max(stride, sultan.number.hypot(post.x - last[0], post.z - last[1]))
+                last = [last[0] + (post.x - last[0]) * stride / rest, last[1] + (post.z - last[1]) * stride / rest]
+                let x = last[0] + sin * TAIL * post.scale
+                let z = last[1] + cos * TAIL * post.scale
+                if relief.height(x, z) < 0.5 || sky.snow_at(x, z) < 0.35 { continue }
+                f.tread(mut s, relief, x, z, post, hours)
+                fresh = true
+            }
+            f.last.insert(post.id, last)
+        }
+    }
+    if fresh { f.send(s) }
+    s.meshes[f.mesh].enabled = strength > 0.0
+    s.materials[f.material].number("now", hours)
+    s.materials[f.material].number("strength", strength)
+}
+
+/// Another game has begun.
+pub fn Footprints.clear(mut f: Footprints, s: sultan.stage.Stage) needs { sultan.gl.Gl } {
+    f.last.clear()
+    for i in 0..f.born.len() { f.born[i] = LONG_AGO }
+    f.send(s)
+}
+
+/// One row, lying on the slope.
+priv fn Footprints.tread(mut f: Footprints, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, x: f64, z: f64, post: Post, hours: f64) {
+    let sin = std.f64.sin(post.yaw)
+    let cos = std.f64.cos(post.yaw)
+    let size = post.scale
+    let d = 8.0 * size
+    let pitch = -std.f64.atan2(relief.height(x + sin * d, z + cos * d) - relief.height(x - sin * d, z - cos * d), 2.0 * d)
+    let roll = std.f64.atan2(relief.height(x + cos * d, z - sin * d) - relief.height(x - cos * d, z + sin * d), 2.0 * d)
+    s.move_one(f.mesh, f.next, sultan.space.compose([size, size, size], sultan.space.turn_of(post.yaw, pitch, roll), [x, SHEET + relief.height(x, z) + 0.8, z]))
+    f.born[f.next] = hours.to_f32()
+    f.next = (f.next + 1) % PRINTS
+}

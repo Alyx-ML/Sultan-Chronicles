@@ -1,0 +1,260 @@
+/// Matrices and places in space. x is east, y up and z north; a camera looks along its own z.
+/// A matrix is kept the way the graphics card reads it, with the place in numbers 12 to 14. Sums are worked out in double
+/// and kept in single precision.
+namespace sultan.space
+
+@derive(Copy)
+pub struct Mat { pub m: [f32; 16] }
+
+pub const ONE: [f64; 3] = [1.0, 1.0, 1.0]
+pub const ZERO: [f64; 3] = [0.0, 0.0, 0.0]
+
+pub fn identity() -> Mat { packed([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]) }
+
+pub fn packed(v: [f64; 16]) -> Mat {
+    let out: [f32; 16] = [0.0; 16]
+    for i in 0..16u64 { out[i] = v[i].to_f32() }
+    Mat { m: out }
+}
+
+pub fn Mat.at(a: Mat, i: u64) -> f64 { a.m[i].to_f64() }
+pub fn Mat.place(a: Mat) -> [f64; 3] { [a.at(12), a.at(13), a.at(14)] }
+
+/// First `a`, then `b`.
+pub fn Mat.then(a: Mat, b: Mat) -> Mat {
+    let out: [f64; 16] = [0.0; 16]
+    for r in 0..4u64 {
+        for c in 0..4u64 {
+            out[r * 4 + c] = a.at(r * 4) * b.at(c) + a.at(r * 4 + 1) * b.at(4 + c) + a.at(r * 4 + 2) * b.at(8 + c) + a.at(r * 4 + 3) * b.at(12 + c)
+        }
+    }
+    packed(out)
+}
+
+/// A turn as four numbers: about y first, then x, then z.
+pub fn turn_of(yaw: f64, pitch: f64, roll: f64) -> [f64; 4] {
+    let sr = std.f64.sin(roll * 0.5)
+    let cr = std.f64.cos(roll * 0.5)
+    let sp = std.f64.sin(pitch * 0.5)
+    let cp = std.f64.cos(pitch * 0.5)
+    let sy = std.f64.sin(yaw * 0.5)
+    let cy = std.f64.cos(yaw * 0.5)
+    [cy * sp * cr + sy * cp * sr, sy * cp * cr - cy * sp * sr, cy * cp * sr - sy * sp * cr, cy * cp * cr + sy * sp * sr]
+}
+
+/// Size, then turn, then place.
+pub fn compose(size: [f64; 3], turn: [f64; 4], place: [f64; 3]) -> Mat {
+    let row62 = turn
+    let x = row62[0]
+    let y = row62[1]
+    let z = row62[2]
+    let w = row62[3]
+    let x2 = x + x
+    let y2 = y + y
+    let z2 = z + z
+    let xx = x * x2
+    let xy = x * y2
+    let xz = x * z2
+    let yy = y * y2
+    let yz = y * z2
+    let zz = z * z2
+    let wx = w * x2
+    let wy = w * y2
+    let wz = w * z2
+    packed([
+        (1.0 - (yy + zz)) * size[0], (xy + wz) * size[0], (xz - wy) * size[0], 0.0,
+        (xy - wz) * size[1], (1.0 - (xx + zz)) * size[1], (yz + wx) * size[1], 0.0,
+        (xz + wy) * size[2], (yz - wx) * size[2], (1.0 - (xx + yy)) * size[2], 0.0,
+        place[0], place[1], place[2], 1.0,
+    ])
+}
+
+/// Something that stands upright: turned about y and sized alike in every direction.
+pub fn standing(place: [f64; 3], yaw: f64, size: f64) -> Mat { compose([size, size, size], turn_of(yaw, 0.0, 0.0), place) }
+
+pub fn moved(x: f64, y: f64, z: f64) -> Mat { packed([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, z, 1.0]) }
+
+/// The other way round; the matrix itself if it has none.
+pub fn Mat.inverse(a: Mat) -> Mat {
+    let rows: [[f64; 8]; 4] = [[0.0; 8]; 4]
+    for r in 0..4u64 {
+        for c in 0..4u64 { rows[r][c] = a.at(r * 4 + c) }
+        rows[r][4 + r] = 1.0
+    }
+    for c in 0..4u64 {
+        let best = c
+        for r in (c + 1)..4 { if std.f64.abs(rows[r][c]) > std.f64.abs(rows[best][c]) { best = r } }
+        if rows[best][c] == 0.0 { return a }
+        let line = rows[best]
+        rows[best] = rows[c]
+        let by = line[c]
+        for k in 0..8u64 { line[k] /= by }
+        rows[c] = line
+        for r in 0..4u64 {
+            let times = rows[r][c]
+            if r == c || times == 0.0 { continue }
+            for k in 0..8u64 { rows[r][k] -= times * line[k] }
+        }
+    }
+    let out: [f64; 16] = [0.0; 16]
+    for r in 0..4u64 { for c in 0..4u64 { out[r * 4 + c] = rows[r][4 + c] } }
+    packed(out)
+}
+
+/// Where a point ends up, divided by its depth where the matrix has a perspective.
+pub fn Mat.point(a: Mat, p: [f64; 3]) -> [f64; 3] {
+    let w = 1.0 / (p[0] * a.at(3) + p[1] * a.at(7) + p[2] * a.at(11) + a.at(15))
+    [
+        (p[0] * a.at(0) + p[1] * a.at(4) + p[2] * a.at(8) + a.at(12)) * w,
+        (p[0] * a.at(1) + p[1] * a.at(5) + p[2] * a.at(9) + a.at(13)) * w,
+        (p[0] * a.at(2) + p[1] * a.at(6) + p[2] * a.at(10) + a.at(14)) * w,
+    ]
+}
+
+/// Where a direction ends up.
+pub fn Mat.way(a: Mat, p: [f64; 3]) -> [f64; 3] {
+    [p[0] * a.at(0) + p[1] * a.at(4) + p[2] * a.at(8), p[0] * a.at(1) + p[1] * a.at(5) + p[2] * a.at(9), p[0] * a.at(2) + p[1] * a.at(6) + p[2] * a.at(10)]
+}
+
+pub fn dot(a: [f64; 3], b: [f64; 3]) -> f64 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+pub fn plus(a: [f64; 3], b: [f64; 3]) -> [f64; 3] { [a[0] + b[0], a[1] + b[1], a[2] + b[2]] }
+pub fn minus(a: [f64; 3], b: [f64; 3]) -> [f64; 3] { [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
+pub fn times(a: [f64; 3], by: f64) -> [f64; 3] { [a[0] * by, a[1] * by, a[2] * by] }
+pub fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
+pub fn length(a: [f64; 3]) -> f64 { std.f64.sqrt(dot(a, a)) }
+
+pub fn unit(a: [f64; 3]) -> [f64; 3] {
+    let l = length(a)
+    if l == 0.0 || l == 1.0 { return a }
+    times(a, 1.0 / l)
+}
+
+/// The view from `eye` towards `target`.
+pub fn look_at(eye: [f64; 3], target: [f64; 3], up: [f64; 3]) -> Mat {
+    let z = unit(minus(target, eye))
+    let x = cross(up, z)
+    x = if dot(x, x) == 0.0 { [1.0, 0.0, 0.0] } else { unit(x) }
+    let y = unit(cross(z, x))
+    packed([x[0], y[0], z[0], 0.0, x[1], y[1], z[1], 0.0, x[2], y[2], z[2], 0.0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1.0])
+}
+
+/// `fov` is the angle from the bottom of the picture to its top.
+pub fn perspective(fov: f64, aspect: f64, near: f64, far: f64) -> Mat {
+    let t = 1.0 / std.f64.tan(fov * 0.5)
+    packed([t / aspect, 0.0, 0.0, 0.0, 0.0, t, 0.0, 0.0, 0.0, 0.0, (far + near) / (far - near), 1.0, 0.0, 0.0, -2.0 * far * near / (far - near), 0.0])
+}
+
+pub fn orthographic(left: f64, right: f64, bottom: f64, top: f64, near: f64, far: f64) -> Mat {
+    packed([
+        2.0 / (right - left), 0.0, 0.0, 0.0, 0.0, 2.0 / (top - bottom), 0.0, 0.0, 0.0, 0.0, 2.0 / (far - near), 0.0,
+        (left + right) / (left - right), (top + bottom) / (bottom - top), -(far + near) / (far - near), 1.0,
+    ])
+}
+
+/// Turns everything over at the level plane `y = height`.
+pub fn mirrored(height: f64) -> Mat { packed([1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0 * height, 0.0, 1.0]) }
+
+/// The six sides of what a camera sees: near, far, left, right, top, bottom. Inside, x a + y b + z c + d is positive.
+@derive(Copy)
+pub struct Frustum { pub planes: [[f64; 4]; 6] }
+
+pub fn Mat.frustum(t: Mat) -> Frustum {
+    let out: [[f64; 4]; 6] = [[0.0; 4]; 6]
+    let sides: [(u64, f64); 6] = [(2, 1.0), (2, -1.0), (0, 1.0), (0, -1.0), (1, -1.0), (1, 1.0)]
+    for i in 0..6u64 {
+        let (k, sign) = sides[i]
+        let p: [f64; 4] = [0.0; 4]
+        for r in 0..4u64 { p[r] = t.at(r * 4 + 3) + sign * t.at(r * 4 + k) }
+        let l = std.f64.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2])
+        let by = if l == 0.0 { 0.0 } else { 1.0 / l }
+        for r in 0..4u64 { p[r] *= by }
+        out[i] = p
+    }
+    Frustum { planes: out }
+}
+
+/// A box that lies along the axes, and the ball around it.
+@derive(Copy)
+pub struct Bounds { pub low: [f64; 3], pub high: [f64; 3] }
+
+pub fn no_bounds() -> Bounds {
+    let far = sultan.number.INFINITY
+    Bounds { low: [far, far, far], high: [-far, -far, -far] }
+}
+
+pub fn Bounds.add(mut b: Bounds, p: [f64; 3]) {
+    for k in 0..3u64 {
+        b.low[k] = sultan.number.min(b.low[k], p[k])
+        b.high[k] = sultan.number.max(b.high[k], p[k])
+    }
+}
+
+pub fn Bounds.join(mut b: Bounds, o: Bounds) {
+    b.add(o.low)
+    b.add(o.high)
+}
+
+pub fn Bounds.empty(b: Bounds) -> bool { b.low[0] > b.high[0] }
+pub fn Bounds.middle(b: Bounds) -> [f64; 3] { times(plus(b.low, b.high), 0.5) }
+pub fn Bounds.half(b: Bounds) -> [f64; 3] { times(minus(b.high, b.low), 0.5) }
+/// Whether a ray may go through it.
+pub fn Bounds.met(b: Bounds, from: [f64; 3], way: [f64; 3]) -> bool {
+    let near = 0.0
+    let far = sultan.number.INFINITY
+    for i in 0..3u64 {
+        if std.f64.abs(way[i]) < 1.0e-12 {
+            if from[i] < b.low[i] - 0.001 || from[i] > b.high[i] + 0.001 { return false }
+            continue
+        }
+        let one = (b.low[i] - 0.001 - from[i]) / way[i]
+        let other = (b.high[i] + 0.001 - from[i]) / way[i]
+        near = sultan.number.max(near, sultan.number.min(one, other))
+        far = sultan.number.min(far, sultan.number.max(one, other))
+    }
+    near <= far
+}
+pub fn Bounds.radius(b: Bounds) -> f64 { length(minus(b.high, b.low)) * 0.5 }
+
+/// The box around this one after it was moved and turned.
+pub fn Bounds.through(b: Bounds, world: Mat) -> Bounds {
+    let out = no_bounds()
+    for i in 0..8u64 {
+        out.add(world.point([
+            if i % 2 == 0 { b.low[0] } else { b.high[0] },
+            if i / 2 % 2 == 0 { b.low[1] } else { b.high[1] },
+            if i / 4 == 0 { b.low[2] } else { b.high[2] },
+        ]))
+    }
+    out
+}
+
+/// Whether any of the box may be in the picture.
+pub fn Frustum.sees(f: Frustum, b: Bounds) -> bool {
+    for p in f.planes {
+        // the corner that lies furthest along this side
+        let x = if p[0] > 0.0 { b.high[0] } else { b.low[0] }
+        let y = if p[1] > 0.0 { b.high[1] } else { b.low[1] }
+        let z = if p[2] > 0.0 { b.high[2] } else { b.low[2] }
+        if p[0] * x + p[1] * y + p[2] * z + p[3] < 0.0 { return false }
+    }
+    true
+}
+
+/// How far along a ray a triangle is hit, if it is. `way` need not be of length 1.
+pub fn hit(from: [f64; 3], way: [f64; 3], a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Option<f64> {
+    let e1 = minus(b, a)
+    let e2 = minus(c, a)
+    let p = cross(way, e2)
+    let det = dot(e1, p)
+    if det == 0.0 { return .None }
+    let inv = 1.0 / det
+    let t = minus(from, a)
+    let u = dot(t, p) * inv
+    if u < 0.0 || u > 1.0 { return .None }
+    let q = cross(t, e1)
+    let v = dot(way, q) * inv
+    if v < 0.0 || u + v > 1.0 { return .None }
+    let far = dot(e2, q) * inv
+    if far < 0.0 { return .None }
+    .Some(far)
+}

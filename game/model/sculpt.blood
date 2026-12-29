@@ -1,0 +1,343 @@
+/// Building smooth-shaded models with a colour at every point.
+namespace sultan.model
+
+/// A colour, which may name the surface it has in the pictures of the kit.
+@derive(Copy)
+pub struct Rgb { pub r: f64, pub g: f64, pub b: f64, pub skin: Skin = .None }
+
+/// A lit window: its middle, the way it faces (radians, 0 = +z), its width and height.
+@derive(Copy)
+pub struct Window { pub at: [f64; 3], pub yaw: f64, pub wide: f64, pub high: f64 }
+
+/// Where the part in hand lies in the whole model.
+@derive(Copy)
+pub struct Spot { priv at: [f64; 3], priv yaw: f64, priv size: f64 }
+
+pub struct Sculpt {
+    pub shape: sultan.shape.Shape
+    priv paint: Paint
+    priv patches: Vec<Patch>
+    priv here: Spot
+    priv sin: f64
+    priv cos: f64
+    priv mark: f64
+}
+
+/// The white corner of the pictures.
+const PLAIN_UV: [f64; 2] = [0.004, 0.004]
+const NOWHERE: [f64; 3] = [0.0, 0.0, 0.0]
+const UP: [f64; 3] = [0.0, 1.0, 0.0]
+
+pub fn lerp(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
+pub fn rgb(r: f64, g: f64, b: f64) -> Rgb { Rgb { r, g, b } }
+pub fn skinned(r: f64, g: f64, b: f64, skin: Skin) -> Rgb { Rgb { r, g, b, skin } }
+pub fn mix(a: Rgb, b: Rgb, t: f64) -> Rgb { Rgb { r: lerp(a.r, b.r, t), g: lerp(a.g, b.g, t), b: lerp(a.b, b.b, t), skin: a.skin } }
+pub fn shade(c: Rgb, by: f64) -> Rgb { Rgb { r: c.r * by, g: c.g * by, b: c.b * by, skin: c.skin } }
+pub fn minus(a: [f64; 3], b: [f64; 3]) -> [f64; 3] { [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
+pub fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
+pub fn length(a: [f64; 3]) -> f64 { sultan.number.hypot3(a[0], a[1], a[2]) }
+
+pub fn unit(a: [f64; 3]) -> [f64; 3] {
+    let l = length(a)
+    if l == 0.0 { return a }
+    [a[0] / l, a[1] / l, a[2] / l]
+}
+
+/// Between two points.
+priv fn way(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] { [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)] }
+
+/// Runs up and down between 0 and 1, so that a patch laid again and again meets its mirror image.
+priv fn fold(t: f64) -> f64 { 1.0 - std.f64.abs(std.f64.rem_euclid(t, 2.0) - 1.0) }
+
+/// A point on the circle around `at` in the plane of `u` and `v`.
+priv fn around(at: [f64; 3], u: [f64; 3], v: [f64; 3], c: f64, s: f64) -> [f64; 3] {
+    [at[0] + u[0] * c + v[0] * s, at[1] + u[1] * c + v[1] * s, at[2] + u[2] * c + v[2] * s]
+}
+
+/// Models with a paint are drawn with its material; bare ones show their own colours.
+pub fn Sculpt.new(kit: Kit, paint: Paint) -> Sculpt {
+    Sculpt {
+        shape: sultan.shape.Shape.new(),
+        paint,
+        patches: kit.patches(paint),
+        here: Spot { at: NOWHERE, yaw: 0.0, size: 1.0 },
+        sin: 0.0,
+        cos: 1.0,
+        mark: 1.0,
+    }
+}
+
+priv fn Sculpt.settle(mut s: Sculpt, here: Spot) {
+    s.here = here
+    s.sin = std.f64.sin(here.yaw)
+    s.cos = std.f64.cos(here.yaw)
+}
+
+/// Moves, turns and scales everything added from here on, for models put together from others.
+pub fn Sculpt.place(mut s: Sculpt, at: [f64; 3], yaw: f64, size: f64) { s.settle(Spot { at, yaw, size }) }
+
+/// Goes to a place inside the current one. Hand what it returns to `leave`.
+pub fn Sculpt.enter(mut s: Sculpt, at: [f64; 3], yaw: f64, size: f64) -> Spot {
+    let before = s.here
+    let to = s.spot(at)
+    s.settle(Spot { at: to, yaw: before.yaw + yaw, size: before.size * size })
+    before
+}
+
+pub fn Sculpt.leave(mut s: Sculpt, before: Spot) { s.settle(before) }
+
+/// Where a point of the current part ends up in the whole model.
+pub fn Sculpt.spot(s: Sculpt, p: [f64; 3]) -> [f64; 3] {
+    let t = s.turned(p)
+    [s.here.at[0] + t[0] * s.here.size, s.here.at[1] + t[1] * s.here.size, s.here.at[2] + t[2] * s.here.size]
+}
+
+pub fn Sculpt.yaw(s: Sculpt) -> f64 { s.here.yaw }
+pub fn Sculpt.size(s: Sculpt) -> f64 { s.here.size }
+
+/// A number kept with every point added from here on, for materials that move parts of a model.
+pub fn Sculpt.mark(mut s: Sculpt, value: f64) { s.mark = value }
+
+priv fn Sculpt.turned(s: Sculpt, p: [f64; 3]) -> [f64; 3] { [p[0] * s.cos + p[2] * s.sin, p[1], p[2] * s.cos - p[0] * s.sin] }
+
+/// Size of a patch on this model, in its present units.
+priv fn Sculpt.tile(s: Sculpt) -> f64 { PATCH * GROWN / s.here.size }
+
+priv fn Sculpt.patch_of(s: Sculpt, skin: Skin) -> Option<Patch> {
+    if skin == .None { return .None }
+    for p in s.patches { if p.skin == skin { return .Some(p) } }
+    .None
+}
+
+priv fn Sculpt.add(mut s: Sculpt, p: [f64; 3], normal: [f64; 3], color: Rgb, uv: [f64; 2]) {
+    let to = s.spot(p)
+    let n = s.turned(normal)
+    sultan.shape.push3(mut s.shape.positions, to[0], to[1], to[2])
+    sultan.shape.push3(mut s.shape.normals, n[0], n[1], n[2])
+    sultan.shape.push4(mut s.shape.colors, color.r, color.g, color.b, s.mark)
+    if s.paint != .Bare { sultan.shape.push2(mut s.shape.uvs, uv[0], uv[1]) }
+}
+
+/// The colour and the place in the picture for a point `u`, `v` units along a surface.
+priv fn Sculpt.dress(s: Sculpt, color: Rgb, u: f64, v: f64) -> (Rgb, [f64; 2]) {
+    let .Some(patch) = s.patch_of(color.skin) else { return (color, PLAIN_UV) }
+    let a = fold(u / s.tile())
+    let b = fold(v / s.tile())
+    let at = PLAIN_UV
+    for k in 0..2u64 { at[k] = lerp(lerp(patch.uv[0][k], patch.uv[1][k], a), lerp(patch.uv[3][k], patch.uv[2][k], a), b) }
+    (rgb(color.r / patch.mean[0], color.g / patch.mean[1], color.b / patch.mean[2]), at)
+}
+
+priv fn Sculpt.normal_of(s: Sculpt, i: u64) -> [f64; 3] {
+    [s.shape.normals[i * 3].to_f64(), s.shape.normals[i * 3 + 1].to_f64(), s.shape.normals[i * 3 + 2].to_f64()]
+}
+
+priv fn Sculpt.point(s: Sculpt, i: u64) -> [f64; 3] {
+    [s.shape.positions[i * 3].to_f64(), s.shape.positions[i * 3 + 1].to_f64(), s.shape.positions[i * 3 + 2].to_f64()]
+}
+
+/// Adds a triangle whose front is on the side that `front` points to.
+priv fn Sculpt.face(mut s: Sculpt, a: u64, b: u64, c: u64, front: [f64; 3]) {
+    let n = cross(minus(s.point(a), s.point(b)), minus(s.point(c), s.point(b)))
+    if n[0] * front[0] + n[1] * front[1] + n[2] * front[2] < 0.0 { s.shape.triangle(a, c, b) } else { s.shape.triangle(a, b, c) }
+}
+
+/// Adds a model of the kit. Returns its windows. `cloth` dyes what a figure wears in the colour of its realm.
+pub fn Sculpt.part(mut s: Sculpt, kit: Kit, name: str, at: [f64; 3], yaw: f64, size: [f64; 3], tint: Rgb, cloth: Option<Rgb>) -> Vec<Window> {
+    let part = kit.part(name)
+    let lit: Vec<Window> = []
+    let was = s.enter(at, yaw, 1.0)
+    let base = s.shape.points()
+    for i in 0..(part.positions.len() / 3) {
+        let p: [f64; 3] = [part.positions[i * 3] * size[0] / 100.0, part.positions[i * 3 + 1] * size[1] / 100.0, part.positions[i * 3 + 2] * size[2] / 100.0]
+        let n = unit([part.normals[i * 3] / size[0], part.normals[i * 3 + 1] / size[1], part.normals[i * 3 + 2] / size[2]])
+        let color = tint
+        if cloth is .Some(dye) && i < part.cloth.len() && part.cloth[i] != 0 { color = dye }
+        s.add(p, n, color, [part.uvs[i * 2] / 20000.0, part.uvs[i * 2 + 1] / 20000.0])
+    }
+    for t in 0..(part.indices.len() / 3) {
+        let a = base + part.indices[t * 3]
+        let front = s.normal_of(a)
+        s.face(a, base + part.indices[t * 3 + 1], base + part.indices[t * 3 + 2], front)
+    }
+    for l in part.lamps {
+        lit.push(Window {
+            at: s.spot([l[0] * size[0], l[2] * size[1], l[1] * size[2]]),
+            yaw: s.here.yaw + std.f64.PI - l[3],
+            wide: l[4] * size[0] * s.here.size,
+            high: l[5] * size[1] * s.here.size,
+        })
+    }
+    s.leave(was)
+    lit
+}
+
+/// A part of the kit as it is, `size` times as large.
+pub fn Sculpt.piece(mut s: Sculpt, kit: Kit, name: str, at: [f64; 3], yaw: f64, size: f64) -> Vec<Window> {
+    s.part(kit, name, at, yaw, [size, size, size], rgb(1.0, 1.0, 1.0), .None)
+}
+
+/// A smooth surface through rows of points. `out` says which way is outside at a point;
+/// `lift` leans the normals upwards, so that thin cloth and wings are bright from both sides.
+pub fn Sculpt.surface(mut s: Sculpt, rows: Vec<Vec<[f64; 3]>>, color: (u64, u64) -> Rgb, out: [f64; 3] -> [f64; 3], lift: f64) {
+    let base = s.shape.points()
+    let wide = rows[0].len()
+    let tall = rows.len()
+    // how far along the surface every row and column lies, measured where it is widest
+    let down: Vec<f64> = [0.0]
+    let across: Vec<f64> = [0.0]
+    for r in 1..tall {
+        let most = -sultan.number.INFINITY
+        for c in 0..wide { most = sultan.number.max(most, length(minus(rows[r][c], rows[r - 1][c]))) }
+        down.push(down[r - 1] + most)
+    }
+    for c in 1..wide {
+        let most = -sultan.number.INFINITY
+        for r in 0..tall { most = sultan.number.max(most, length(minus(rows[r][c], rows[r][c - 1]))) }
+        across.push(across[c - 1] + most)
+    }
+    // with few points a patch is stretched rather than folded between them
+    let tile = s.tile()
+    let fit_down = sultan.number.min(1.0, (tall - 1).to_f64() * tile / sultan.number.max(0.000001, down[tall - 1]))
+    let fit_across = sultan.number.min(1.0, (wide - 1).to_f64() * tile / sultan.number.max(0.000001, across[wide - 1]))
+    for r in 0..tall {
+        for c in 0..wide {
+            let p = rows[r][c]
+            let side = minus(rows[r][std.num.min(wide - 1, c + 1)], rows[r][if c > 0 { c - 1 } else { 0 }])
+            let along = minus(rows[std.num.min(tall - 1, r + 1)][c], rows[if r > 0 { r - 1 } else { 0 }][c])
+            let o = out(p)
+            let square = cross(side, along)
+            // where a row shrinks to a point there is nothing to measure
+            let n = unit(if length(square) > 0.0001 { square } else { o })
+            if n[0] * o[0] + n[1] * o[1] + n[2] * o[2] < 0.0 { n = [-n[0], -n[1], -n[2]] }
+            n = unit([n[0] * (1.0 - lift), n[1] * (1.0 - lift) + lift, n[2] * (1.0 - lift)])
+            let (tint, uv) = s.dress(color(r, c), across[c] * fit_across, down[r] * fit_down)
+            s.add(p, n, tint, uv)
+            if r > 0 && c > 0 {
+                let i = base + r * wide + c
+                let front = s.normal_of(i)
+                s.face(i, i - 1, i - wide, front)
+                s.face(i - 1, i - wide - 1, i - wide, front)
+            }
+        }
+    }
+}
+
+/// A sheet of leaves cut out of a picture: rows of points with their places in it. It is seen from both sides.
+pub fn Sculpt.leaf(mut s: Sculpt, rows: Vec<Vec<[f64; 3]>>, uvs: Vec<Vec<[f64; 2]>>, color: u64 -> Rgb, normal: u64 -> [f64; 3]) {
+    let base = s.shape.points()
+    let wide = rows[0].len()
+    for r in 0..rows.len() {
+        for c in 0..wide {
+            // the pictures are half as bright as what they show
+            s.add(rows[r][c], normal(c), shade(color(r), 2.0), uvs[r][c])
+            if r == 0 || c == 0 { continue }
+            let i = base + r * wide + c
+            s.shape.triangle(i, i - 1, i - wide)
+            s.shape.triangle(i - 1, i - wide - 1, i - wide)
+        }
+    }
+}
+
+/// A flat face lit by a normal of its own, and seen from that side.
+pub fn Sculpt.flat(mut s: Sculpt, color: Rgb, points: [[f64; 3]], normal: [f64; 3]) { s.flat_seen(color, points, normal, normal) }
+
+/// The same, seen from the side that `front` points to.
+pub fn Sculpt.flat_seen(mut s: Sculpt, color: Rgb, points: [[f64; 3]], normal: [f64; 3], front: [f64; 3]) {
+    let facing = s.turned(front)
+    if s.paint != .Bare && color.skin != .None {
+        s.pave(color, points, normal, facing)
+        return
+    }
+    let base = s.shape.points()
+    for p in points { s.add(p, normal, color, PLAIN_UV) }
+    for i in 1..(points.len() - 1) { s.face(base, base + i, base + i + 1, facing) }
+}
+
+/// A flat face in the skin of its colour: laid out in squares as large as a patch.
+priv fn Sculpt.pave(mut s: Sculpt, color: Rgb, points: [[f64; 3]], normal: [f64; 3], facing: [f64; 3]) {
+    let tile = s.tile()
+    let base = s.shape.points()
+    if points.len() == 4 {
+        // courses of stone lie level: v runs along the side that climbs
+        let climbs = std.f64.abs(points[1][1] - points[0][1]) > std.f64.abs(points[3][1] - points[0][1])
+        let p = points[0]
+        let q = if climbs { points[3] } else { points[1] }
+        let r = points[2]
+        let t = if climbs { points[1] } else { points[3] }
+        let long = sultan.number.max(length(minus(p, q)), length(minus(t, r)))
+        let high = sultan.number.max(length(minus(p, t)), length(minus(q, r)))
+        let n = std.num.max(1, std.f64.ceil(long / tile - 0.2).to_u64())
+        let m = std.num.max(1, std.f64.ceil(high / tile - 0.2).to_u64())
+        let u_step = if n == 1 { sultan.number.min(long, tile) } else { tile }
+        let v_step = if m == 1 { sultan.number.min(high, tile) } else { tile }
+        for j in 0..=m {
+            for i in 0..=n {
+                let a = i.to_f64() / n.to_f64()
+                let at = way(way(p, q, a), way(t, r, a), j.to_f64() / m.to_f64())
+                let (tint, uv) = s.dress(color, u_step * i.to_f64(), v_step * j.to_f64())
+                s.add(at, normal, tint, uv)
+                if i == 0 || j == 0 { continue }
+                let k = base + j * (n + 1) + i
+                s.face(k, k - 1, k - n - 1, facing)
+                s.face(k - 1, k - n - 2, k - n - 1, facing)
+            }
+        }
+        return
+    }
+    // other outlines are cut from one patch
+    let u = unit(minus(points[1], points[0]))
+    let v = unit(cross(unit(normal), u))
+    let flat: Vec<[f64; 2]> = []
+    let low_u = sultan.number.INFINITY
+    let low_v = sultan.number.INFINITY
+    for p in points {
+        let o = minus(p, points[0])
+        let a = o[0] * u[0] + o[1] * u[1] + o[2] * u[2]
+        let b = o[0] * v[0] + o[1] * v[1] + o[2] * v[2]
+        low_u = sultan.number.min(low_u, a)
+        low_v = sultan.number.min(low_v, b)
+        flat.push([a, b])
+    }
+    let span = tile
+    for f in flat { span = sultan.number.max(span, sultan.number.max(f[0] - low_u, f[1] - low_v)) }
+    for i in 0..points.len() {
+        let (tint, uv) = s.dress(color, (flat[i][0] - low_u) / span * tile, (flat[i][1] - low_v) / span * tile)
+        s.add(points[i], normal, tint, uv)
+    }
+    for i in 1..(points.len() - 1) { s.face(base, base + i, base + i + 1, facing) }
+}
+
+/// A round pole that may taper: masts, yards, beaks.
+pub fn Sculpt.pole(mut s: Sculpt, color: Rgb, from: [f64; 3], to: [f64; 3], thick: f64, thin: f64, sides: u64) {
+    let axis = unit(minus(to, from))
+    let u = unit(cross(axis, if std.f64.abs(axis[1]) > 0.9 { [1.0, 0.0, 0.0] } else { UP }))
+    let v = cross(axis, u)
+    let rows: Vec<Vec<[f64; 3]>> = [[], []]
+    for i in 0..=sides {
+        let a = i.to_f64() / sides.to_f64() * std.f64.PI * 2.0
+        rows[0].push(around(from, u, v, std.f64.cos(a) * thick, std.f64.sin(a) * thick))
+        rows[1].push(around(to, u, v, std.f64.cos(a) * thin, std.f64.sin(a) * thin))
+    }
+    let middle: [f64; 3] = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0, (from[2] + to[2]) / 2.0]
+    s.surface(rows, { _, _ => color }, { p =>
+        let d = minus(p, middle)
+        let along = d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2]
+        [d[0] - axis[0] * along, d[1] - axis[1] * along, d[2] - axis[2] * along]
+    }, 0.0)
+}
+
+/// A box without its underside, around a middle.
+pub fn Sculpt.block(mut s: Sculpt, color: Rgb, middle: [f64; 3], size: [f64; 3]) {
+    let a = middle[0] - size[0] / 2.0
+    let b = middle[0] + size[0] / 2.0
+    let c = middle[1] - size[1] / 2.0
+    let e = middle[1] + size[1] / 2.0
+    let f = middle[2] - size[2] / 2.0
+    let g = middle[2] + size[2] / 2.0
+    s.flat(color, [[a, e, f], [a, e, g], [b, e, g], [b, e, f]], UP)
+    s.flat(color, [[a, c, g], [b, c, g], [b, e, g], [a, e, g]], [0.0, 0.0, 1.0])
+    s.flat(color, [[a, c, f], [b, c, f], [b, e, f], [a, e, f]], [0.0, 0.0, -1.0])
+    s.flat(color, [[b, c, f], [b, c, g], [b, e, g], [b, e, f]], [1.0, 0.0, 0.0])
+    s.flat(color, [[a, c, f], [a, c, g], [a, e, g], [a, e, f]], [-1.0, 0.0, 0.0])
+}

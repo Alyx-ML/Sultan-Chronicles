@@ -1,0 +1,174 @@
+/// The way in from the page. public/glue.js calls these and passes the browser's side of things on; everything else happens in here.
+namespace sultan.root
+
+pub extern service Shell {
+    /// The loading screen: percent, and 0 while loading, 1 when it can go, 2 when it failed.
+    fn loading(percent: u32, state: u32) = "sc_loading"
+}
+
+/// How long the loading screen waits for everything to be ready, in milliseconds.
+const PATIENCE: f64 = 20000.0
+
+pub struct App {
+    files: Vec<Vec<u8>>
+    arrived: Vec<bool>
+    /// One as soon as all files are there.
+    game: Vec<sultan.game.Game>
+    face: sultan.face.Face
+    choice: sultan.settings.Choice
+    settled: str
+    still: bool
+    wide: f64
+    high: f64
+    dense: f64
+    now: f64
+    began: f64
+    /// What the loading screen shows.
+    percent: u32
+    state: u32
+}
+
+priv fn text_of(bytes: [u8]) -> str { std.text.from_utf8_lossy(bytes) }
+
+/// Starts the game with what the browser has kept from last time. Returns the number that all other calls ask for, 0 if it failed.
+@export("sultan_start")
+pub fn start(graphics: [u8], settled: [u8], scale: [u8], prefs: [u8], ruler: [u8], still: u32) -> u64 needs { sultan.page.Page } {
+    let count = sultan.game.FILES.len()
+    let app = App {
+        files: [], arrived: Vec.filled(count, false), game: [],
+        face: sultan.face.Face.new(text_of(scale), text_of(prefs), text_of(ruler), still != 0, sultan.page.seed()),
+        choice: sultan.settings.read_choice(text_of(graphics)), settled: text_of(settled), still: still != 0,
+        wide: 1440.0, high: 900.0, dense: 1.0, now: 0.0, began: 0.0, percent: 0, state: 0,
+    }
+    for _ in 0..count { app.files.push([]) }
+    match std.hot.try_box_new<App>(move app) {
+        .Ok(raw) => raw
+        .Err(_) => 0
+    }
+}
+
+priv fn App.show(mut a: App, part: f64, state: u32) needs { Shell } {
+    let percent = sultan.number.round(sultan.number.clamp(part, 0.0, 1.0) * 100.0).to_u32()
+    if percent == a.percent && state == a.state { return }
+    a.percent = percent
+    a.state = state
+    Shell.loading(percent, state)
+}
+
+priv fn App.take_file(mut a: App, name: str, bytes: [u8]) needs { sultan.gl.Gl, sultan.page.Page, Shell } {
+    let .Some(i) = sultan.game.FILES.find_index({ f => f == name }) else { return }
+    if a.arrived[i] { return }
+    a.arrived[i] = true
+    a.files[i] = bytes.to_vec()
+    let here = a.arrived.count({ x => x })
+    a.show(0.4 * here.to_f64() / a.arrived.len().to_f64(), 0)
+    if here < a.arrived.len() { return }
+    let files = std.mem.replace(mut a.files, [])
+    try {
+        let g = sultan.game.Game.new(mut files, a.choice, a.settled, a.still)?
+        g.resize(a.wide, a.high, a.dense)
+        a.game.push(move g)
+        a.began = a.now
+    } catch { std.json.Bad { .. } => {
+        sultan.page.Page.warn("The game's files are damaged.")
+        a.show(0.4, 2)
+    } }
+}
+
+/// A file of sultan.game.FILES, or a saved game: "saved" for each, then "searched".
+@export("sultan_feed")
+pub fn feed(app: u64, name: [u8], bytes: [u8]) needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen, Shell } {
+    let .Some(a) = std.hot.try_box_take<App>(app) else { return }
+    let what = text_of(name)
+    match what {
+        "saved" => { if a.game.len() > 0 { a.game[0].found(text_of(bytes)) } }
+        "searched" => { if a.game.len() > 0 { a.game[0].searched() } }
+        _ => { a.take_file(what, bytes) }
+    }
+    let _ = std.hot.try_box_put<App>(app, move a)
+}
+
+@export("sultan_frame")
+pub fn frame(app: u64, now: f64, hidden: u32)
+    needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen, sultan.dom.Dom, sultan.sound.Sound, Shell } {
+    let .Some(a) = std.hot.try_box_take<App>(app) else { return }
+    a.now = now
+    if a.game.len() > 0 {
+        a.game[0].frame(now, hidden != 0)
+        if a.state == 0 {
+            if a.began == 0.0 { a.began = now }
+            let ready = a.game[0].open || now - a.began > PATIENCE
+            a.show(0.4 + 0.6 * a.game[0].ui.warmth, if ready { 1 } else { 0 })
+        }
+        if a.state == 1 { sultan.interface.frame(mut a.game[0], mut a.face, now) }
+    }
+    let _ = std.hot.try_box_put<App>(app, move a)
+}
+
+/// The size of the window in pixels of the page, and the pixels of the screen to each of them.
+@export("sultan_resize")
+pub fn resize(app: u64, wide: f64, high: f64, dense: f64) {
+    let .Some(a) = std.hot.try_box_take<App>(app) else { return }
+    a.wide = wide
+    a.high = high
+    a.dense = dense
+    a.face.wide = wide
+    a.face.high = high
+    if a.game.len() > 0 {
+        a.game[0].resize(wide, high, dense)
+        a.game[0].ui.notify()
+    }
+    let _ = std.hot.try_box_put<App>(app, move a)
+}
+
+/// Something happened to an element of the interface. Returns 1 if the browser should not do what it usually does,
+/// 2 if nobody else should hear of it, 3 for both.
+@export("sultan_event")
+pub fn event(app: u64, element: u32, kind: u32, number: f64, text: [u8]) -> u32
+    needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen, sultan.dom.Dom, sultan.sound.Sound } {
+    let .Some(a) = std.hot.try_box_take<App>(app) else { return 0 }
+    let answer: u32 = 0
+    if a.game.len() > 0 { answer = sultan.interface.event(mut a.game[0], mut a.face, element, kind, number, text_of(text)) }
+    let _ = std.hot.try_box_put<App>(app, move a)
+    answer
+}
+
+/// The pointer on the map: 0 pressed, 1 moved, 2 let go, 3 left, 4 wheel. `by` is the button, or how far the wheel went. Anywhere: 5 moved, 6 pressed outside the explanations.
+@export("sultan_pointer")
+pub fn pointer(app: u64, what: u32, x: f64, y: f64, by: f64) needs { sultan.gl.Gl, sultan.dom.Dom } {
+    let .Some(a) = std.hot.try_box_take<App>(app) else { return }
+    if what == 5 { sultan.interface.pointer(mut a.face, x, y) }
+    if a.game.len() > 0 {
+        match what {
+            0 => { a.game[0].pointer_down(x, y, by.to_i64()) }
+            1 => { a.game[0].pointer_move(x, y) }
+            2 => { a.game[0].pointer_up(x, y) }
+            3 => { a.game[0].pointer_leave() }
+            4 => { a.game[0].wheel(x, y, by) }
+            6 => { sultan.interface.away(mut a.game[0], mut a.face) }
+            _ => {}
+        }
+    }
+    let _ = std.hot.try_box_put<App>(app, move a)
+}
+
+/// `what` 0 a key was let go, 1 pressed. `typing` in a field, `control` on something that has the focus and keeps its own keys.
+/// Returns 1 if the browser should not do what it usually does.
+@export("sultan_key")
+pub fn key(app: u64, what: u32, name: [u8], typing: u32, control: u32) -> u32 needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen } {
+    let .Some(a) = std.hot.try_box_take<App>(app) else { return 0 }
+    let answer: u32 = 0
+    if a.game.len() > 0 {
+        if what == 0 { a.game[0].key_up(text_of(name)) } else if a.game[0].key_down(text_of(name), typing != 0, control != 0) { answer = 1 }
+    }
+    let _ = std.hot.try_box_put<App>(app, move a)
+    answer
+}
+
+/// The window lost the focus, or with `leaving` the page is being closed.
+@export("sultan_away")
+pub fn away(app: u64, leaving: u32) needs { sultan.page.Page } {
+    let .Some(a) = std.hot.try_box_take<App>(app) else { return }
+    if a.game.len() > 0 { if leaving != 0 { a.game[0].autosave(true) } else { a.game[0].blur() } }
+    let _ = std.hot.try_box_put<App>(app, move a)
+}

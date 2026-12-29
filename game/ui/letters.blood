@@ -1,0 +1,88 @@
+/// Letters without their marks and in small size, so that a name is found however it is typed.
+namespace sultan.letters
+
+/// Each group is a plain letter and the ones that become it.
+const GROUPS: [str; 54] = [
+    ";;",
+    "``",
+    "aÀÁÂÃÄÅàáâãäåĀāĂăĄąǍǎǞǟǠǡǺǻȀȁȂȃȦȧḀḁẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặ",
+    "bḂḃḄḅḆḇ",
+    "cÇçĆćĈĉĊċČčḈḉ",
+    "dĎďḊḋḌḍḎḏḐḑḒḓ",
+    "eÈÉÊËèéêëĒēĔĕĖėĘęĚěȄȅȆȇȨȩḔḕḖḗḘḙḚḛḜḝẸẹẺẻẼẽẾếỀềỂểỄễỆệ",
+    "fḞḟ",
+    "gĜĝĞğĠġĢģǦǧǴǵḠḡ",
+    "hĤĥȞȟḢḣḤḥḦḧḨḩḪḫẖ",
+    "iÌÍÎÏìíîïĨĩĪīĬĭĮįİǏǐȈȉȊȋḬḭḮḯỈỉỊị",
+    "jĴĵǰ",
+    "kĶķǨǩḰḱḲḳḴḵ",
+    "lĹĺĻļĽľḶḷḸḹḺḻḼḽ",
+    "mḾḿṀṁṂṃ",
+    "nÑñŃńŅņŇňǸǹṄṅṆṇṈṉṊṋ",
+    "oÒÓÔÕÖòóôõöŌōŎŏŐőƠơǑǒǪǫǬǭȌȍȎȏȪȫȬȭȮȯȰȱṌṍṎṏṐṑṒṓỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợ",
+    "pṔṕṖṗ",
+    "rŔŕŖŗŘřȐȑȒȓṘṙṚṛṜṝṞṟ",
+    "sŚśŜŝŞşŠšȘșṠṡṢṣṤṥṦṧṨṩ",
+    "tŢţŤťȚțṪṫṬṭṮṯṰṱẗ",
+    "uÙÚÛÜùúûüŨũŪūŬŭŮůŰűŲųƯưǓǔǕǖǗǘǙǚǛǜȔȕȖȗṲṳṴṵṶṷṸṹṺṻỤụỦủỨứỪừỬửỮữỰự",
+    "vṼṽṾṿ",
+    "wŴŵẀẁẂẃẄẅẆẇẈẉẘ",
+    "xẊẋẌẍ",
+    "yÝýÿŶŷŸȲȳẎẏẙỲỳỴỵỶỷỸỹ",
+    "zŹźŻżŽžẐẑẒẓẔẕ",
+    "¨΅",
+    "··",
+    "ʹʹ",
+    "αΆά",
+    "εΈέ",
+    "ηΉή",
+    "ιΊΐΪίϊ",
+    "οΌό",
+    "υΎΫΰϋύ",
+    "ωΏώ",
+    "ϒϓϔ",
+    "аӐӑӒӓ",
+    "гЃѓ",
+    "еЀЁѐёӖӗ",
+    "жӁӂӜӝ",
+    "зӞӟ",
+    "иЍЙйѝӢӣӤӥ",
+    "кЌќ",
+    "оӦӧ",
+    "уЎўӮӯӰӱӲӳ",
+    "чӴӵ",
+    "ыӸӹ",
+    "эӬӭ",
+    "іЇї",
+    "ѵѶѷ",
+    "әӚӛ",
+    "өӪӫ",
+]
+
+/// Marks that stand by themselves after their letter: from U+0300 up to U+036F.
+priv fn is_mark(c: std.text.Char) -> bool { c >= '\u{300}' && c <= '\u{36f}' }
+
+pub fn plain(text: str) -> str {
+    let ascii = true
+    for i in 0..text.len() { if text.byte(i) >= 128 { ascii = false } }
+    if ascii { return std.text.lower(text) }
+    let out = ""
+    for c in text.chars() {
+        if is_mark(c) { continue }
+        let found = false
+        if c >= 192 {
+            for g in GROUPS {
+                let among = false
+                for x in g.chars() { if x == c { among = true } }
+                if found || !among { continue }
+                for first in g.chars() {
+                    out.push_char(first)
+                    break
+                }
+                found = true
+            }
+        }
+        if !found { out.push_char(c) }
+    }
+    std.text.lower(out)
+}

@@ -1,0 +1,60 @@
+/// Light that adds to what lies behind it: windows, glows, fires, lightning.
+namespace sultan.glow
+
+/// Faces with a colour and a strength at every corner.
+pub struct GlowShape { pub shape: sultan.shape.Shape }
+
+pub fn GlowShape.new() -> GlowShape { GlowShape { shape: sultan.shape.Shape.new() } }
+
+pub fn GlowShape.fan(mut g: GlowShape, hue: [f64; 3], points: [[f64; 3]], strengths: [f64]) {
+    let base = g.shape.points()
+    for i in 0..points.len() {
+        sultan.shape.push3(mut g.shape.positions, points[i][0], points[i][1], points[i][2])
+        sultan.shape.push4(mut g.shape.colors, hue[0], hue[1], hue[2], strengths[i])
+        if i > 1 { g.shape.triangle(base, base + i - 1, base + i) }
+    }
+}
+
+/// A round glow lying flat.
+pub fn GlowShape.disc(mut g: GlowShape, hue: [f64; 3], middle: [f64; 3], radius: f64, strength: f64) {
+    let rings: [[f64; 2]; 3] = [[0.35, 0.42], [0.7, 0.1], [1.0, 0.0]]
+    for i in 0..16u64 {
+        g.fan(hue, [middle, on_ring(middle, radius, 0.35, i), on_ring(middle, radius, 0.35, i + 1)], [strength, strength * 0.42, strength * 0.42])
+        for k in 0..2u64 {
+            let row56 = rings[k]
+            let r0 = row56[0]
+            let s0 = row56[1]
+            let row57 = rings[k + 1]
+            let r1 = row57[0]
+            let s1 = row57[1]
+            g.fan(hue, [on_ring(middle, radius, r0, i), on_ring(middle, radius, r1, i), on_ring(middle, radius, r1, i + 1), on_ring(middle, radius, r0, i + 1)],
+                [s0 * strength, s1 * strength, s1 * strength, s0 * strength])
+        }
+    }
+}
+
+priv fn on_ring(middle: [f64; 3], radius: f64, r: f64, i: u64) -> [f64; 3] {
+    let a = i.to_f64() / 16.0 * std.f64.PI * 2.0
+    [middle[0] + std.f64.cos(a) * r * radius, middle[1], middle[2] + std.f64.sin(a) * r * radius]
+}
+
+/// Puts the shape on the stage, hidden from nothing and always drawn.
+pub fn GlowShape.build(move g: GlowShape, mut s: sultan.stage.Stage, name: str, material: u64, alpha_index: f64) -> u64 needs { sultan.gl.Gl } {
+    let geometry = s.shape(g.shape, false)
+    let mesh = s.mesh(name, geometry, material)
+    s.meshes[mesh].always = true
+    s.meshes[mesh].alpha_index = alpha_index
+    mesh
+}
+
+pub fn material(name: str) -> sultan.stage.Material {
+    let m = sultan.stage.Material.own(name, "sultanGlow")
+    m.blended = true
+    m.blend = sultan.gl.BLEND_ONEONE
+    m.culls = false
+    m.writes_depth = false
+    m.number("strength", 0.0)
+    m.number("cover", 0.0)
+    m.four("local", [0.0, 0.0, 0.0, 0.0])
+    m
+}

@@ -1,0 +1,104 @@
+/// Gets everything on the map ready behind the loading screen. The browser prepares a shader when it is first drawn with, and
+/// most things are first drawn when the player zooms in: without this they would appear one after another.
+namespace sultan.warm
+
+/// Heights the map is looked at from behind the loading screen: down in the grass, and where trees, towns and their shadows fill the view.
+const HEIGHTS: [f64; 2] = [300.0, 3500.0]
+/// Frames in which everything is drawn from each height.
+const FRAMES: u64 = 3
+/// Time for a frame's share of the work, in milliseconds, and when the game starts with whatever is there.
+const SHARE: f64 = 30.0
+const ENOUGH: f64 = 12000.0
+
+pub struct WarmUp {
+    waiting: Vec<u64>
+    all: f64
+    next: u64
+    stage: u64
+    drawn: u64
+    begun: f64
+    /// Drawn for this frame only, although out of sight.
+    hidden: Vec<u64>
+    outside: Vec<u64>
+}
+
+/// To be made when everything stands on the map.
+pub fn WarmUp.new(s: sultan.stage.Stage, now: f64) -> WarmUp {
+    let waiting = [i for i in 0..s.meshes.len() if s.meshes[i].visible]
+    let all = sultan.number.max(1.0, waiting.len().to_f64())
+    WarmUp { waiting, all, next: 0, stage: 0, drawn: 0, begun: now, hidden: [], outside: [] }
+}
+
+/// Where the camera should be.
+pub fn WarmUp.height(w: WarmUp) -> f64 { HEIGHTS[std.num.min(w.stage, 1)] }
+
+/// 0..1
+pub fn WarmUp.progress(w: WarmUp) -> f64 { 0.9 * (1.0 - w.waiting.len().to_f64() / w.all) + 0.1 * (w.stage.to_f64() / 2.0) }
+
+/// Called every frame when everything has decided whether it shows, before it is drawn. True when all is done.
+/// `missing` tells that the last frame lacked a shader.
+pub fn WarmUp.step(mut w: WarmUp, mut s: sultan.stage.Stage, now: f64, missing: bool) -> bool needs { sultan.gl.Gl, sultan.page.Page } {
+    if now - w.begun > ENOUGH {
+        let list = if w.waiting.len() == 0 { "all shaders" } else { "" }
+        for i in 0..std.num.min(w.waiting.len(), 8) {
+            if i > 0 { list.push(", ") }
+            list.push(s.meshes[w.waiting[i]].name)
+        }
+        sultan.page.Page.warn("WarmUp: started without waiting for $list")
+        return true
+    }
+    if w.waiting.len() > 0 {
+        w.prepare(mut s)
+        return false
+    }
+    if w.drawn < FRAMES {
+        w.drawn += 1
+        w.show_all(mut s)
+        return false
+    }
+    // shadows and mirror images have shaders of their own, which are asked for while drawing
+    if missing {
+        w.show_all(mut s)
+        return false
+    }
+    w.drawn = 0
+    w.stage += 1
+    w.stage >= 2
+}
+
+/// Asks for the shaders and pictures of as many models as fit in a frame; the browser makes them side by side.
+priv fn WarmUp.prepare(mut w: WarmUp, mut s: sultan.stage.Stage) needs { sultan.gl.Gl, sultan.page.Page } {
+    let until = sultan.page.Page.clock() + SHARE
+    let n = w.waiting.len()
+    while n > 0 && w.waiting.len() > 0 && sultan.page.Page.clock() < until {
+        n -= 1
+        w.next = w.next % w.waiting.len()
+        if s.ready(w.waiting[w.next]) { let _ = w.waiting.try_remove(w.next) } else { w.next += 1 }
+    }
+}
+
+/// Draws what is hidden or out of view for one frame: graphics cards finish their part of the work only then.
+priv fn WarmUp.show_all(mut w: WarmUp, mut s: sultan.stage.Stage) {
+    s.rehearsal = .Some(w.drawn % 2 == 0)
+    for i in 0..s.meshes.len() {
+        // shaders of our own may still wait for their numbers
+        if s.materials[s.meshes[i].material].shader != "" || !s.meshes[i].visible { continue }
+        if !s.meshes[i].enabled {
+            s.meshes[i].enabled = true
+            w.hidden.push(i)
+        }
+        if !s.meshes[i].always {
+            s.meshes[i].always = true
+            w.outside.push(i)
+        }
+    }
+}
+
+/// Called after the frame was drawn.
+pub fn WarmUp.hide_again(mut w: WarmUp, mut s: sultan.stage.Stage) {
+    s.rehearsal = .None
+    for i in w.hidden { s.meshes[i].enabled = false }
+    for i in w.outside { s.meshes[i].always = false }
+    w.hidden.clear()
+    w.outside.clear()
+}

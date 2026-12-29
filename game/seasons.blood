@@ -1,0 +1,51 @@
+/// The four seasons: when they come and how much of each lies over the map.
+namespace sultan.seasons
+
+@derive(Copy, Eq, Show)
+pub enum Season { Spring, Summer, Autumn, Winter }
+
+@derive(Copy)
+pub struct Stretch { pub season: Season, pub day: i64, pub days: i64 }
+
+/// Month and day on which each season begins: the equinoxes and solstices.
+const BEGINS: [(Season, i64, i64); 4] = [(.Spring, 3, 21), (.Summer, 6, 21), (.Autumn, 9, 23), (.Winter, 12, 21)]
+
+/// 0 before a, 1 from b to c, 0 again after d; days of the year, which may run past 365 into the next.
+priv fn span(day: f64, a: f64, b: f64, c: f64, d: f64) -> f64 {
+    let at = if day < a { day + 365.0 } else { day }
+    let t = sultan.number.clamp(sultan.number.min((at - a) / (b - a), (d - at) / (d - c)), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The season by the calendar, about three months each, with its day and how many it has.
+pub fn season_at(day: f64) -> Stretch {
+    let now = sultan.sun.days_of(day)
+    let year = sultan.calendar.civil_from_days(now).year
+    let season = Season.Winter
+    let began = 0i64
+    for y in (year - 1)..(year + 2) {
+        for (name, month, date) in BEGINS {
+            let at = sultan.calendar.days_from_civil(y, month, date)
+            if at > now { return Stretch { season, day: now - began + 1, days: at - began } }
+            season = name
+            began = at
+        }
+    }
+    Stretch { season, day: now - began + 1, days: 91 }
+}
+
+/// How much of each season lies over the map on a day of the game: spring, summer, autumn, winter (0..1). Each fades into
+/// the next over about four weeks.
+pub fn season_of(day: f64) -> [f64; 4] {
+    let of = sultan.sun.day_of_year(day) + (day - std.f64.floor(day))
+    [span(of, 66.0, 94.0, 157.0, 185.0), span(of, 157.0, 185.0, 250.0, 278.0), span(of, 250.0, 278.0, 341.0, 369.0), span(of, 341.0, 369.0, 430.0, 458.0)]
+}
+
+/// How many of the wild plants have withered, 0..1, for the winter part of `season_of`.
+pub fn withered(winter: f64) -> f64 { sultan.number.clamp(winter * 1.5 - 0.15, 0.0, 1.0) }
+
+/// How many leaves the trees and hedges have shed, 0..1: some in late autumn, the rest as winter comes.
+pub fn shed(season: [f64; 4]) -> f64 {
+    let late = sultan.number.clamp((season[2] - 0.75) / 0.25, 0.0, 1.0)
+    sultan.number.max(sultan.number.min(1.0, season[3] * 1.9), late * late * (3.0 - 2.0 * late) * 0.3)
+}

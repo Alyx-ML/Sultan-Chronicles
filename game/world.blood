@@ -1,0 +1,112 @@
+/// The map as the atlas has it: provinces, realms, roads and the chronicle. Read once from public/data/world.json.
+namespace sultan.world
+
+@derive(Copy, Eq)
+pub enum Terrain { Plains, Forest, Jungle, Hills, Marsh, Mountains }
+
+@derive(std.Json)
+pub struct Land {
+    pub id: i64
+    pub name: str
+    pub owner: i64
+    pub x: f64
+    pub y: f64
+    pub lx: f64
+    pub ly: f64
+    pub area: f64
+    /// See `Terrain`, in its order.
+    pub terrain: i64
+    pub coastal: bool
+    pub cities: i64
+    pub forts: i64
+    pub ports: i64
+    pub road: i64
+    /// Neighbours over land, then over sea.
+    pub n: Vec<i64>
+    pub sea: Vec<i64>
+    pub settlements: Vec<str>
+}
+
+@derive(std.Json)
+pub struct Throne { pub id: i64, pub name: str, pub color: str, pub capital: i64 }
+
+@derive(std.Json)
+pub struct Tale { pub when: str, pub text: str }
+
+@derive(std.Json)
+pub struct Hero { pub name: str, pub realm: i64, pub lore: str }
+
+@derive(std.Json)
+pub struct World {
+    pub width: f64
+    pub height: f64
+    pub realms: Vec<Throne>
+    pub provinces: Vec<Land>
+    /// Province, province (-1 is the sea), first point and number of points in the ProvinceBorders mesh.
+    pub borders: Vec<Vec<i64>>
+    pub roads: Vec<Vec<i64>>
+    /// Two realms and how well they like each other.
+    pub relations: Vec<Vec<i64>>
+    /// Two realms and their treaty: 0 alliance, 1 non-aggression, 2 trade.
+    pub pacts: Vec<Vec<i64>>
+    pub history: Vec<Tale>
+    pub heroes: Vec<Hero>
+}
+
+pub fn parse(text: str) -> World fails { std.json.Bad } { std.json.decode<World>(text)? }
+
+pub fn Land.kind(l: Land) -> Terrain {
+    match l.terrain {
+        0 => .Plains,
+        1 => .Forest,
+        2 => .Jungle,
+        3 => .Hills,
+        4 => .Marsh,
+        _ => .Mountains,
+    }
+}
+
+pub fn Terrain.label(t: Terrain) -> str {
+    match t {
+        .Plains => "Plains",
+        .Forest => "Forest",
+        .Jungle => "Jungle",
+        .Hills => "Hills",
+        .Marsh => "Marsh",
+        .Mountains => "Mountains",
+    }
+}
+
+/// How fast armies march over it.
+pub fn Terrain.pace(t: Terrain) -> f64 {
+    match t {
+        .Plains => 1.0,
+        .Forest => 0.75,
+        .Jungle => 0.6,
+        .Hills => 0.7,
+        .Marsh => 0.55,
+        .Mountains => 0.5,
+    }
+}
+
+pub fn Terrain.defense(t: Terrain) -> f64 {
+    match t {
+        .Plains => 1.0,
+        .Forest => 1.2,
+        .Jungle => 1.25,
+        .Hills => 1.3,
+        .Marsh => 1.2,
+        .Mountains => 1.5,
+    }
+}
+
+pub fn Terrain.tax(t: Terrain) -> f64 {
+    match t {
+        .Plains => 1.0,
+        .Forest => 0.9,
+        .Jungle => 0.8,
+        .Hills => 0.9,
+        .Marsh => 0.7,
+        .Mountains => 0.7,
+    }
+}

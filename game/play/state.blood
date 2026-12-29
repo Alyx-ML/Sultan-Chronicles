@@ -1,0 +1,127 @@
+/// The meeting point of the game and the interface: what is open, what is asked and what is announced.
+namespace sultan.state
+
+@derive(Copy, Eq)
+pub enum PanelId { Realm, Armies, Diplomacy, Wars, Ledger, Chronicle }
+@derive(Copy, Eq)
+pub enum Mood { Info, Good, Bad }
+@derive(Copy, Eq)
+pub enum Look { Plain, Primary, Danger }
+
+/// What the answer to a question sets in motion.
+@derive(Copy)
+pub enum Deed {
+    Nothing
+    Hint
+    ReturnToTitle
+    Crown(i64)
+    Disband(i64)
+    BreakAlliance(i64)
+    DeclareWar(i64)
+    /// War, terms, and whether the side of the player wins.
+    Peace(i64, sultan.sim.Terms, Option<sultan.sim.Side>)
+    Refuse(i64)
+}
+
+pub struct Button { pub label: str, pub look: Look, pub deed: Deed }
+
+/// One side of a war.
+pub struct Party { pub title: str, pub realms: Vec<i64>, pub men: f64 }
+
+pub struct Dialog {
+    pub title: str
+    pub body: str
+    /// Realm whose colours and banner head the dialog, or -1.
+    pub realm: i64
+    /// None, or two sides of a war, compared by strength.
+    pub sides: Vec<Party>
+    /// The pause menu carries the interface settings and the list of controls.
+    pub menu: bool
+    pub buttons: Vec<Button>
+    /// Makes the dialog dismissible with Escape; none when the player has to decide.
+    pub cancel: Option<Deed>
+}
+
+pub struct Toast { pub id: i64, pub text: str, pub mood: Mood, pub ms: f64 }
+
+pub struct State {
+    /// How much of the map is ready to be drawn, 0..1.
+    pub warmth: f64
+    pub panel: Option<PanelId>
+    /// Realm opened in the diplomacy panel.
+    pub diplomacy_with: i64
+    pub outliner: bool
+    /// The search line is open.
+    pub finding: bool
+    /// Parts of the window the interface lies on. Names on the map keep clear of them.
+    pub covers: Vec<sultan.labels.Edges>
+    pub dialog: Option<Dialog>
+    pub toast: Option<Toast>
+    pub toasts: i64
+    /// Goes up whenever the interface has to be drawn anew.
+    pub version: u64
+}
+
+pub fn State.new() -> State { State { warmth: 0.0, panel: .None, diplomacy_with: -1, outliner: true, finding: false, covers: [], dialog: .None, toast: .None, toasts: 0, version: 0 } }
+
+pub fn State.notify(mut u: State) { u.version += 1 }
+
+/// Time stands still and the map ignores the mouse while this is true.
+pub fn State.blocked(u: State) -> bool { u.dialog is .Some(_) }
+
+pub fn State.toggle_panel(mut u: State, panel: PanelId) {
+    let open = u.panel is .Some(now) && now == panel
+    u.panel = if open { .None } else { .Some(panel) }
+    u.notify()
+}
+
+pub fn State.close_panel(mut u: State) {
+    u.panel = .None
+    u.notify()
+}
+
+pub fn State.open_diplomacy(mut u: State, realm: i64) {
+    u.panel = .Some(.Diplomacy)
+    u.diplomacy_with = realm
+    u.notify()
+}
+
+pub fn State.find(mut u: State, open: bool) {
+    if u.finding == open { return }
+    u.finding = open
+    u.notify()
+}
+
+pub fn State.toggle_outliner(mut u: State) {
+    u.outliner = !u.outliner
+    u.notify()
+}
+
+pub fn State.show_dialog(mut u: State, move dialog: Dialog) {
+    u.dialog = .Some(move dialog)
+    u.notify()
+}
+
+pub fn State.show_toast(mut u: State, text: str, mood: Mood, ms: f64) {
+    u.toasts += 1
+    u.toast = .Some(Toast { id: u.toasts, text: text.clone(), mood, ms })
+    u.notify()
+}
+
+pub fn State.clear_toast(mut u: State, id: i64) {
+    let same = u.toast is .Some(t) && t.id == id
+    if !same { return }
+    u.toast = .None
+    u.notify()
+}
+
+/// Back to an empty interface, for a new game.
+pub fn State.reset(mut u: State) {
+    u.panel = .None
+    u.finding = false
+    u.covers = []
+    u.diplomacy_with = -1
+    u.dialog = .None
+    u.toast = .None
+    u.notify()
+}

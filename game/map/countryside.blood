@@ -1,0 +1,82 @@
+/// Where fields, rivers, roads and everything along them lie, worked out by tools/atlas/countryside.py. Scenery only: the
+/// rules never look at it.
+namespace sultan.countryside
+
+/// A road or a sea lane between two provinces, as x and y in turn, in atlas pixels.
+pub struct Route { pub ends: [i64; 2], pub points: Vec<f64> }
+
+/// A bridge: its middle, which way it runs, and half its length.
+@derive(Copy)
+struct Span { x: f64, z: f64, sin: f64, cos: f64, half: f64 }
+
+pub struct Countryside {
+    pub rivers: Vec<Vec<f64>>
+    pub road_lines: Vec<Vec<f64>>
+    pub tracks: Vec<Vec<f64>>
+    pub bridges: Vec<Vec<f64>>
+    pub villages: Vec<Vec<f64>>
+    pub windmills: Vec<Vec<f64>>
+    pub watermills: Vec<Vec<f64>>
+    pub inns: Vec<Vec<f64>>
+    /// Four corners and what grows there: wheat, stubble, fallow, meadow, vines, orchard.
+    pub fields: Vec<Vec<f64>>
+    pub herds: Vec<Vec<f64>>
+    pub deer: Vec<Vec<f64>>
+    pub fishing: Vec<Vec<f64>>
+    pub deeps: Vec<Vec<f64>>
+    /// Already in the units of the map: x, z and the way out to sea.
+    pub ports: Vec<Vec<f64>>
+    pub lanes: Vec<Route>
+    pub roads: Vec<Route>
+    spans: Vec<Span>
+}
+
+/// From atlas pixels to the map.
+pub fn world_x(x: f64) -> f64 { (x - 895.0) * 10.0 }
+pub fn world_z(y: f64) -> f64 { (671.0 - y) * 10.0 }
+
+priv fn rows(file: std.json.Cursor, key: str) -> Vec<Vec<f64>> fails { std.json.Bad } {
+    let at = file.field(key)?
+    let out = Vec.new<Vec<f64>>()
+    while at.next_elem()? is .Some(row) { out.push(row.decode<Vec<f64>>()?) }
+    out
+}
+
+priv fn routes(file: std.json.Cursor, key: str) -> Vec<Route> fails { std.json.Bad } {
+    let at = file.field(key)?
+    let out = Vec.new<Route>()
+    while at.next_elem()? is .Some(row) {
+        let ends = row.field("ends")?.decode<Vec<i64>>()?
+        out.push(Route { ends: [ends[0], ends[1]], points: row.field("points")?.decode<Vec<f64>>()? })
+    }
+    out
+}
+
+pub fn Countryside.read(text: [u8]) -> Countryside fails { std.json.Bad } {
+    let f = std.json.Cursor.new(text)
+    let bridges = rows(f, "bridges")?
+    let spans = Vec.new<Span>()
+    for b in bridges { spans.push(Span { x: world_x(b[0]), z: world_z(b[1]), sin: std.f64.sin(b[2]), cos: std.f64.cos(b[2]), half: (b[3] * 10.0 / 100.0 + 0.12) * 50.0 }) }
+    Countryside {
+        rivers: rows(f, "rivers")?, road_lines: rows(f, "roadLines")?, tracks: rows(f, "tracks")?, bridges, villages: rows(f, "villages")?
+        windmills: rows(f, "windmills")?, watermills: rows(f, "watermills")?, inns: rows(f, "inns")?, fields: rows(f, "fields")?, herds: rows(f, "herds")?
+        deer: rows(f, "deer")?, fishing: rows(f, "fishing")?, deeps: rows(f, "deeps")?, ports: rows(f, "ports")?, lanes: routes(f, "seaLanes")?, roads: routes(f, "roads")?, spans
+    }
+}
+
+/// How far a road is raised where it runs over a bridge.
+pub fn Countryside.rise(c: Countryside, x: f64, z: f64) -> f64 {
+    for b in c.spans {
+        let dx = x - b.x
+        let dz = z - b.z
+        if std.f64.abs(dx) > b.half || std.f64.abs(dz) > b.half { continue }
+        let at = (dx * b.sin + dz * b.cos) / b.half
+        if std.f64.abs(at) < 1.0 && std.f64.abs(dx * b.cos - dz * b.sin) < 14.0 {
+            return 1.25 * (3.0 + 9.0 * std.f64.cos(at * std.f64.PI / 2.0)) * sultan.number.min(1.0, (1.0 - std.f64.abs(at)) * 8.0)
+        }
+    }
+    0.0
+}
+
+/// The middle of a field, on the map.
+pub fn middle_of(f: Vec<f64>) -> [f64; 2] { [world_x((f[0] + f[2] + f[4] + f[6]) / 4.0), world_z((f[1] + f[3] + f[5] + f[7]) / 4.0)] }

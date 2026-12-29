@@ -1,0 +1,75 @@
+/// Colours of the map modes, shared by the map and its legend. Political mode uses the realms' own colours.
+namespace sultan.tints
+
+@derive(Copy, Eq)
+pub enum MapMode { Political, Diplomatic, Development, Terrain }
+
+const YOU: str = "#d8b05e"
+const ALLY: str = "#5c9e5b"
+const PACT: str = "#3f8ea0"
+const NEUTRAL: str = "#8d9087"
+const WAR: str = "#b53c2c"
+const GROWTH: [str; 7] = ["#5d5f63", "#6b6a5c", "#807650", "#998446", "#b3923d", "#cda236", "#e8b530"]
+
+pub fn of_terrain(t: sultan.world.Terrain) -> str {
+    match t {
+        .Plains => "#a8b45a",
+        .Forest => "#3f7a48",
+        .Jungle => "#1f6b5c",
+        .Hills => "#b08a4e",
+        .Marsh => "#6d7f94",
+        .Mountains => "#7b6a66",
+    }
+}
+
+priv fn of_growth(dev: i64) -> str {
+    let step = std.f64.floor(std.num.max(0, dev - 1).to_f64() * 0.75).to_u64()
+    GROWTH[std.num.min(step, 6)].clone()
+}
+
+/// Label and colour of everything the legend of a map mode explains.
+pub fn legend(mode: MapMode) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    match mode {
+        .Political => {}
+        .Diplomatic => {
+            out.push(("You", YOU.clone()))
+            out.push(("Ally", ALLY.clone()))
+            out.push(("Pact", PACT.clone()))
+            out.push(("Neutral", NEUTRAL.clone()))
+            out.push(("At war", WAR.clone()))
+        }
+        .Development => {
+            for dev in [1i64, 4, 6, 8, 10] { out.push(("$dev", of_growth(dev))) }
+        }
+        .Terrain => {
+            let all: Vec<sultan.world.Terrain> = [.Plains, .Forest, .Jungle, .Hills, .Marsh, .Mountains]
+            for t in all { out.push((t.label(), of_terrain(t))) }
+        }
+    }
+    out
+}
+
+/// Colour of a province in a map mode; none leaves it to the realm's own colour.
+pub fn of_province(sim: sultan.sim.Sim, mode: MapMode, pid: i64) -> Option<str> {
+    let p = sim.provinces[pid.to_u64()]
+    match mode {
+        .Political => .None,
+        .Terrain => .Some(of_terrain(sim.world.provinces[pid.to_u64()].kind())),
+        .Development => .Some(of_growth(p.dev)),
+        .Diplomatic => {
+            let realm = p.controller
+            if realm < 0 || sim.player < 0 { return .None }
+            if realm == sim.player { return .Some(YOU.clone()) }
+            if sim.hostile(sim.player, realm) { return .Some(WAR.clone()) }
+            match sim.pact(sim.player, realm) {
+                .Some(.Alliance) => .Some(ALLY.clone()),
+                .Some(_) => .Some(PACT.clone()),
+                .None => .Some(NEUTRAL.clone()),
+            }
+        }
+    }
+}
+
+/// "#rrggbb" as three numbers from 0 to 1.
+pub fn parsed(hex: str) -> [f64; 3] { [sultan.heraldry.channel(hex, 0).to_f64() / 255.0, sultan.heraldry.channel(hex, 1).to_f64() / 255.0, sultan.heraldry.channel(hex, 2).to_f64() / 255.0] }

@@ -1,0 +1,163 @@
+/// Replaces the cones that mark the mountains in the scene by eroded peaks standing on the relief. Every one is a different
+/// turn, size and shade of one of a few shapes.
+namespace sultan.mountains
+
+/// Points along a side of one shape in public/map/mountains.webp, which holds two rows of three.
+const TILE: f64 = 192.0
+/// Mountains are grouped in squares of this size, so that those off screen are not drawn.
+const BLOCK: f64 = 4500.0
+/// Points along a side of one shape in public/data/mountains.bin, and how many shapes it holds.
+const POINTS: u64 = 33
+const KINDS: u64 = 6
+
+struct Peak { x: f64, z: f64, indices: Vec<u32> }
+struct Block { geometry: u64, peaks: Vec<Peak> }
+
+pub struct Mountains {
+    pub material: u64
+    pub summits: Vec<sultan.caps.Summit>
+    /// Place and size of every mark, for the mist at the foot.
+    pub marks: Vec<[f64; 3]>
+    blocks: Vec<Block>
+    faced: f64
+}
+
+/// Places as precise as matrices keep them: what is drawn by lot from them must come out the same everywhere.
+priv fn single(x: f64) -> f64 { x.to_f32().to_f64() }
+
+/// The same number for the same place, 0..1.
+priv fn chance(x: f64, z: f64, salt: f64) -> f64 {
+    let s = std.f64.sin(x * 12.9898 + z * 78.233 + salt * 37.719) * 43758.5453
+    s - std.f64.floor(s)
+}
+
+pub fn Mountains.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, relief: sultan.relief.Relief, heights: [u8], climate: u32) -> Mountains needs { sultan.gl.Gl } {
+    let shapes = sultan.gl.Gl.texture(1, 1, 0, sultan.gl.FORM_RGBA8)
+    sultan.gl.Gl.sampling(shapes, sultan.gl.DEEP, 0, 4)
+    sultan.gl.Gl.picture(shapes, "/map/mountains.webp", 1)
+    let rock = sultan.gl.Gl.texture(1, 1, 0, sultan.gl.FORM_RGBA8)
+    sultan.gl.Gl.sampling(rock, sultan.gl.DEEP, 1, 4)
+    sultan.gl.Gl.picture(rock, "/map/rock.ktx2", 0)
+    let m = match s.material_named("SC_Props") {
+        .Some(i) => s.materials[i].like("SC_Mountains")
+        .None => sultan.stage.Material.standard("SC_Mountains")
+    }
+    m.picture = shapes
+    m.blended = true
+    m.forces_depth = true
+    m.plugins = sultan.shaders.Plugin.Mountain.bit()
+    m.sample("scClimate", climate)
+    m.sample("scRock", rock)
+    let material = s.add_material(move m)
+
+    let towns = Vec.new<[f64; 2]>()
+    for t in l.things { if t.parent == "Settlements" { towns.push([single(t.at[0]), single(t.at[2])]) } }
+    let keys = Vec.new<(i64, i64)>()
+    let groups = Vec.new<Vec<u64>>()
+    let marks = Vec.new<[f64; 3]>()
+    for i in 0..l.things.len() {
+        let t = l.things[i].clone()
+        if t.parent != "Decor" || !t.name.starts_with("Mountain") { continue }
+        marks.push([t.at[0], t.at[2], t.size[0]])
+        if !t.visible { continue }
+        l.things[i].visible = false
+        let key = (std.f64.floor(single(t.at[0]) / BLOCK).to_i64(), std.f64.floor(single(t.at[2]) / BLOCK).to_i64())
+        match keys.find_index({ k => k == key }) {
+            .Some(g) => groups[g].push(i)
+            .None => {
+                keys.push(key)
+                groups.push([i])
+            }
+        }
+    }
+    let out = Mountains { material, summits: [], marks, blocks: [], faced: 0.0 }
+    for g in 0..groups.len() {
+        // far ones first, so that a fading foot covers what stands behind it. See face()
+        groups[g].sort_by({ a, b => sultan.number.order(l.things[b].at[2], l.things[a].at[2]) })
+        let shape = sultan.shape.Shape.new()
+        let turns = Vec.new<f32>()
+        let peaks = Vec.new<Peak>()
+        for i in groups[g] {
+            let from = shape.indices.len()
+            out.summits.push(build(l.things[i], heights, relief, towns, mut shape, mut turns))
+            peaks.push(Peak { x: single(l.things[i].at[0]), z: single(l.things[i].at[2]), indices: shape.indices[from..shape.indices.len()].to_vec() })
+        }
+        shape.find_normals()
+        let geometry = s.shape(shape, false)
+        let own = sultan.gl.Gl.buffer()
+        sultan.gl.Gl.fill_floats(own, 0, turns, 0)
+        s.geometries[geometry].turns = own
+        let (kx, kz) = keys[g]
+        let mesh = s.mesh("Mountains_$kx,$kz", geometry, material)
+        s.meshes[mesh].alpha_index = 1002.0 // after the sheet over the map, which it stands on
+        s.meshes[mesh].casts = true
+        out.blocks.push(Block { geometry, peaks })
+    }
+    out
+}
+
+priv fn build(mark: sultan.layout.Thing, heights: [u8], relief: sultan.relief.Relief, towns: [[f64; 2]], mut out: sultan.shape.Shape, mut turns: Vec<f32>) -> sultan.caps.Summit {
+    let x = single(mark.at[0])
+    let z = single(mark.at[2])
+    let kind = std.f64.floor(chance(x, z, 1.0) * KINDS.to_f64()).to_u64()
+    let wide = 205.0 * mark.size[0] * (0.85 + 0.45 * chance(x, z, 2.0))
+    // a mountain next to a town makes room for it
+    let room = sultan.number.INFINITY
+    for t in towns { room = sultan.number.min(room, sultan.number.hypot(t[0] - x, t[1] - z)) }
+    let half = sultan.number.min(wide, sultan.number.max(85.0, (room - 50.0) / 0.75))
+    let tall = 235.0 * mark.size[1] * (0.7 + 0.7 * std.f64.pow(chance(x, z, 3.0), 1.5)) * std.f64.sqrt(half / wide)
+    let yaw = chance(x, z, 4.0) * std.f64.PI * 2.0
+    let cos = std.f64.cos(yaw)
+    let sin = std.f64.sin(yaw)
+    let shade = chance(x, z, 5.0)
+    let first = out.points()
+    let top = sultan.caps.Summit { x, y: 0.0, z, half }
+    let n = POINTS
+    let base = kind * n * n
+    for j in 0..n {
+        for i in 0..n {
+            let u = i.to_f64() / (n - 1).to_f64()
+            let v = j.to_f64() / (n - 1).to_f64()
+            let lx = (u * 2.0 - 1.0) * half
+            let lz = (1.0 - v * 2.0) * half
+            let px = x + lx * cos + lz * sin
+            let pz = z - lx * sin + lz * cos
+            let h = heights[base + j * n + i].to_f64() / 255.0
+            // the foot sinks into the land where it fades out: a rim in the air would cut off the mist behind it
+            let foot = sultan.number.clamp((0.2 - h) / 0.17, 0.0, 1.0)
+            let py = sultan.relief.LAND_Y + 8.0 + relief.height(px, pz) + h * tall - foot * foot * (12.0 + 0.07 * tall)
+            if py > top.y {
+                top.x = px
+                top.y = py
+                top.z = pz
+            }
+            sultan.shape.push3(mut out.positions, px, py, pz)
+            sultan.shape.push2(mut out.uvs, ((kind % 3).to_f64() + (u * (TILE - 1.0) + 0.5) / TILE) / 3.0, 1.0 - ((kind / 3).to_f64() + (v * (TILE - 1.0) + 0.5) / TILE) / 2.0)
+            sultan.shape.push4(mut turns, cos * tall / half, sin * tall / half, tall, shade)
+            if i == n - 1 || j == n - 1 { continue }
+            let k = base + j * n + i
+            // below 0.02 of 255 there is nothing to see
+            if heights[k] < 6 && heights[k + 1] < 6 && heights[k + n] < 6 && heights[k + n + 1] < 6 { continue }
+            let at = first + j * n + i
+            let below = at + n
+            out.triangle(below + 1, at + 1, at)
+            out.triangle(below, below + 1, at)
+        }
+    }
+    top
+}
+
+/// Sorts the mountains again once the view has turned far enough.
+pub fn Mountains.face(mut m: Mountains, mut s: sultan.stage.Stage, turn: f64, ahead: [f64; 2]) needs { sultan.gl.Gl } {
+    let turned = turn - m.faced
+    if std.f64.abs(std.f64.atan2(std.f64.sin(turned), std.f64.cos(turned))) < 0.3 { return }
+    m.faced = turn
+    for b in 0..m.blocks.len() {
+        let order: Vec<(f64, u64)> = []
+        for i in 0..m.blocks[b].peaks.len() { order.push((m.blocks[b].peaks[i].x * ahead[0] + m.blocks[b].peaks[i].z * ahead[1], i)) }
+        order.sort_by({ p, q => sultan.number.order(q.0, p.0) })
+        let indices = Vec.new<u32>()
+        for (_, i) in order { for k in m.blocks[b].peaks[i].indices { indices.push(k) } }
+        s.reorder(m.blocks[b].geometry, indices)
+    }
+}

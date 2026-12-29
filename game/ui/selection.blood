@@ -1,0 +1,257 @@
+/// The command panel in the bottom left corner: the selected province or army.
+namespace sultan.selection
+
+priv fn at(id: i64) -> u64 { id.to_u64() }
+
+/// Starts the heading of a card, up to its scrolling part; what is in that follows, and `close` twice.
+priv fn head(mut s: sultan.dom.Sheet, sim: sultan.sim.Sim, realm: i64, title: str, subtitle: str, pin: i64, pinned: bool) {
+    s.open("div", "sc-desk-head")
+    s.open("header", "")
+    sultan.parts.realm_banner(mut s, sim, realm, 30.0)
+    s.open("h2", "")
+    s.text(title)
+    s.leaf("small", "", subtitle)
+    s.close()
+    if pin >= 0 {
+        sultan.parts.icon_button(mut s, "pin", "pin", if pinned { "Take off the list at the right" } else { "Pin to the list at the right" }, 18.0, if pinned { "true" } else { "false" }, .Pin(pin))
+    }
+    s.close()
+    s.open("div", "sc-scroll")
+}
+
+priv fn done(mut s: sultan.dom.Sheet) { sultan.parts.icon_button(mut s, "close-desk", "close", "Close (Esc)", 18.0, "", .Clear) }
+
+/// One line of the ledger: what it is, and the figure. A meter below 0 is left out.
+priv fn entry(mut s: sultan.dom.Sheet, label: str, value: str, tip: str, meter: f64, tone: str) {
+    s.open("div", "sc-entry")
+    s.key(label)
+    // without a text the pointer only closes the explanation next to it
+    if tip.is_empty() { let _ = s.tip("entry:$label", .Top) } else { sultan.parts.about(mut s, "entry:$label", .Top, label, tip) }
+    s.leaf("dt", "", label)
+    s.leaf("dd", "", value)
+    if meter >= 0.0 { sultan.parts.meter(mut s, meter, tone, label) }
+    s.close()
+}
+
+struct Task { kind: sultan.sim.BuildKind, label: str, cost: f64, hours: i64, tip: str }
+
+/// An order with its price; pointing at it shows what will come of it.
+priv fn task(mut s: sultan.dom.Sheet, mut sim: sultan.sim.Sim, pid: i64, t: Task, outcome: Vec<sultan.parts.Row>) {
+    let reason = sim.can_build(sim.player, pid, t.kind)
+    sultan.parts.press_if(mut s, "sc-task", reason, .Buy(pid, t.kind))
+    s.key(t.label)
+    if s.tip("task:${t.label}", .Top) {
+        s.begin()
+        sultan.parts.title(mut s, t.label)
+        s.open("p", "")
+        sultan.parts.prose(mut s, t.tip)
+        s.close()
+        sultan.parts.sums(mut s, outcome, .None)
+        if !reason.is_empty() { sultan.parts.trouble(mut s, reason) }
+        s.end()
+    }
+    sultan.icons.icon(mut s, sultan.hud.build_icon(t.kind), 22.0)
+    s.leaf("strong", "", t.label)
+    if reason.is_empty() {
+        s.leaf("span", "", "${sultan.number.plain(t.cost)} gold")
+        s.leaf("span", "", sultan.sim.fmt_span(t.hours.to_f64(), false))
+    } else {
+        s.open("small", "")
+        s.tone("bad")
+        s.text(reason)
+        s.close()
+    }
+    s.close()
+}
+
+/// What a province would pay in a day with this development, were it in the hands of its owner.
+priv fn pays(land: sultan.world.Land, dev: i64) -> f64 {
+    (0.5 + dev.to_f64() * 0.35 + land.cities.to_f64() * 1.1 + land.ports.to_f64() * 0.8 + land.road.to_f64() * 0.25) * land.kind().tax()
+}
+
+pub fn province_desk(mut s: sultan.dom.Sheet, mut g: sultan.game.Game, f: sultan.face.Face, id: i64) needs { sultan.page.Page } {
+    let me = g.sim.player
+    let p = g.sim.provinces[at(id)].clone()
+    let land = g.sim.world.provinces[at(id)].clone()
+    let terrain = land.kind()
+    let seat = p.owner >= 0 && g.sim.realms[at(p.owner)].capital == id
+    let income = g.sim.income(me)
+    let net = income.net
+    let taxed = 1.0 + (if income.tax != 0.0 { income.trade / income.tax } else { 0.0 }) // trade pacts add their share to every tax
+    let held = p.owner >= 0 && p.controller == p.owner
+    let gain = if held { (pays(land, p.dev + 1) - pays(land, p.dev)) * taxed } else { 0.0 }
+    let settled = pays(land, p.dev) * taxed
+    let work = 10 + p.forts * 25 + land.cities * 6 + (if seat { 10 } else { 0 })
+    let pinned = f.prefs.pinned(me).contains(id)
+
+    s.open("section", "sc-desk")
+    s.key("province")
+    s.attr("style", sultan.parts.realm_style(sultan.parts.color_of(g.sim, p.owner)))
+    s.attr("aria-label", land.name)
+    head(mut s, g.sim, p.owner, land.name, "${g.sim.realm_name(p.owner)}${if seat { ", capital" } else { "" }}", id, pinned)
+    if p.controller != p.owner {
+        s.open("p", "sc-notice")
+        s.tone("bad")
+        sultan.icons.icon(mut s, "flag", 18.0)
+        s.text("Occupied by ${g.sim.realm_name(p.controller)}")
+        s.close()
+    }
+    if p.siege is .Some(siege) {
+        let part = siege.progress / siege.needed
+        s.open("div", "sc-notice")
+        s.tone("bad")
+        sultan.icons.icon(mut s, "castle", 18.0)
+        s.leaf("span", "", "Besieged by ${g.sim.realm_name(siege.realm)}, ${sultan.parts.percent(part)}")
+        sultan.parts.meter(mut s, part, "bad", "Siege")
+        s.close()
+    }
+    for a in g.sim.armies {
+        if a.province != id { continue }
+        sultan.parts.press(mut s, "sc-line", .Army(a.id))
+        s.key("${a.id}")
+        sultan.parts.realm_banner(mut s, g.sim, a.realm, 21.0)
+        s.leaf("span", "", if a.realm == me { "Your army" } else { "Army of ${g.sim.short_name(a.realm)}" })
+        s.leaf("b", "", sultan.page.figure(sultan.number.round(a.men)))
+        s.close()
+    }
+    s.close()
+    s.close()
+
+    let shield = if terrain.defense() > 1.0 { "Defenders take ${sultan.parts.percent(1.0 - 1.0 / terrain.defense())} less damage" } else { "No bonus for defenders" }
+    let slows = if terrain.pace() < 1.0 { "Armies move at ${sultan.parts.percent(terrain.pace())} speed" } else { "Armies move at full speed" }
+    let places = if land.settlements.len() > 0 { "Settlements: ${std.text.join(land.settlements, ", ")}." } else { "No settlements." }
+    s.open("dl", "sc-entries")
+    entry(mut s, "Land", terrain.label(), "$shield. $slows. More about [terrain].", -1.0, "")
+    entry(mut s, "Income", "+${sultan.number.fixed(g.sim.province_income(id), 1)}", "Gold a day, from [development], cities, ports and roads, reduced by rough [terrain]. Occupied provinces pay nothing.", -1.0, "")
+    entry(mut s, "Development", "${p.dev} of 10", "Each level adds taxes and [manpower]. The highest level is 10.", -1.0, "")
+    entry(mut s, "Recruits", "+${sultan.parts.whole(g.sim.province_manpower(id))}", "[manpower|Manpower] a day, from [development] and cities. [exhaustion|War exhaustion] lowers it.", -1.0, "")
+    entry(mut s, "Forts", "${p.forts} of 3", "Each fort lengthens a [siege] by 25 hours of work and strengthens defenders by 15%.", -1.0, "")
+    entry(mut s, if land.ports > 0 { "Ports" } else { "Cities" }, "${if land.ports > 0 { land.ports } else { land.cities }}", places, -1.0, "")
+    s.close()
+
+    s.open("div", "sc-tasks sc-scroll")
+    if p.owner == me {
+        let manpower = g.sim.realms[at(me)].manpower
+        let recruit = Task { kind: .Regiment, label: "Recruit", cost: sultan.sim.REGIMENT_GOLD, hours: sultan.sim.REGIMENT_HOURS, tip: "Trains a [regiment] of 1,000 men from your [manpower]." }
+        task(mut s, mut g.sim, id, recruit, [
+            sultan.parts.row("Soldiers", "+1,000", ""),
+            sultan.parts.row("Manpower left", sultan.sim.fmt_men(sultan.number.max(0.0, manpower - sultan.sim.REGIMENT)), ""),
+            balance(net, 0.9),
+        ])
+        let price = sultan.sim.develop_gold(p.dev)
+        let develop = Task { kind: .Develop, label: "Develop", cost: price, hours: sultan.sim.DEVELOP_HOURS, tip: "Raises [development] by one level." }
+        let grown: Vec<sultan.parts.Row> = []
+        if p.dev < 10 {
+            grown.push(sultan.parts.row("Gold a day", sultan.parts.signed(gain, 1), ""))
+            grown.push(sultan.parts.row("Manpower a day", "+40", ""))
+            grown.push(sultan.parts.row("Pays for itself in", if gain > 0.0 { "${sultan.number.plain(std.f64.ceil(price / gain))} days" } else { "Infinity days" }, ""))
+        }
+        task(mut s, mut g.sim, id, develop, grown)
+        let fortify = Task { kind: .Fort, label: "Fortify", cost: sultan.sim.FORT_GOLD, hours: sultan.sim.FORT_HOURS, tip: "Adds a [fort|fort], up to three." }
+        let walls: Vec<sultan.parts.Row> = []
+        if p.forts < 3 {
+            walls.push(sultan.parts.row("Work to besiege it", "$work → ${work + 25} hours", ""))
+            walls.push(sultan.parts.row("Defenders", "15% stronger", ""))
+            walls.push(balance(net, 0.25))
+        }
+        task(mut s, mut g.sim, id, fortify, walls)
+    } else if p.owner < 0 {
+        let owned = g.sim.owned_count(me)
+        let settle = Task { kind: .Colonize, label: "Settle", cost: sultan.sim.COLONIZE_GOLD, hours: sultan.sim.COLONIZE_HOURS, tip: "Sends colonists. The land becomes yours when they arrive." }
+        task(mut s, mut g.sim, id, settle, [
+            sultan.parts.row("Gold a day", sultan.parts.signed(settled, 1), ""),
+            sultan.parts.row("Manpower a day", "+${100 + p.dev * 40 + land.cities * 80}", ""),
+            sultan.parts.row("Provinces", "$owned → ${owned + 1}", ""),
+        ])
+    } else {
+        sultan.parts.button(mut s, "diplomacy", "Diplomacy with ${g.sim.short_name(p.owner)}", sultan.parts.Look { icon: "treaty", key: "diplomacy" }, .Diplomacy(p.owner))
+    }
+    for i in 0..p.queue.len() {
+        let q = p.queue[i]
+        let from = if q.realm != p.owner { " from ${g.sim.short_name(q.realm)}" } else { "" }
+        s.open("div", "sc-line")
+        s.key("order$i")
+        sultan.icons.icon(mut s, sultan.hud.build_icon(q.kind), 17.0)
+        s.leaf("span", "", "${sultan.hud.build_label(q.kind)}$from")
+        s.leaf("b", "", if i > 0 { "waiting" } else { sultan.sim.fmt_span(q.hours.to_f64(), false) })
+        sultan.parts.meter(mut s, sultan.hud.progress(q), "progress", "Progress")
+        s.close()
+    }
+    s.close()
+    done(mut s)
+    s.close()
+}
+
+priv fn balance(net: f64, less: f64) -> sultan.parts.Row {
+    sultan.parts.row("Balance each day", "${sultan.parts.signed(net, 1)} → ${sultan.parts.signed(net - less, 1)}", if net - less < 0.0 { "bad" } else { "" })
+}
+
+/// A larger army does not get more cards: each then stands for several regiments.
+const MOST_CARDS: f64 = 7.0
+
+/// The army as a row of regiments. The game counts men for the army as a whole, so every card shows the same share of them.
+priv fn regiments(mut s: sultan.dom.Sheet, a: sultan.sim.Army) needs { sultan.page.Page } {
+    let many = sultan.number.max(1.0, sultan.number.round(a.max / sultan.sim.REGIMENT))
+    let cards = sultan.number.min(MOST_CARDS, many)
+    let men = sultan.number.round(a.men / cards)
+    let count = sultan.number.plain(many)
+    s.open("div", "sc-regiments")
+    s.attr("role", "img")
+    s.attr("aria-label", "$count regiments, ${sultan.page.figure(sultan.number.round(a.men))} men")
+    sultan.parts.about(mut s, "regiments", .Top, if many == 1.0 { "1 regiment" } else { "$count regiments" }, "Each picture stands for ${sultan.page.figure(sultan.number.round(a.max / cards))} men at full strength. ${sultan.page.figure(men)} of them are fit to fight.")
+    for i in 0..cards.to_u64() {
+        s.open("span", "")
+        s.open("i", "")
+        s.attr("style", "background-position-x: ${sultan.number.plain(((i * 3 + i / 4) % 4).to_f64() * (100.0 / 3.0))}%")
+        s.close()
+        s.leaf("b", "", sultan.sim.fmt_men(men))
+        sultan.parts.meter(mut s, a.men / a.max, "strength", "Strength")
+        s.close()
+    }
+    s.close()
+}
+
+priv fn first(a: str, b: str) -> str { if a.is_empty() { b.clone() } else { a.clone() } }
+
+pub fn army_desk(mut s: sultan.dom.Sheet, g: sultan.game.Game, a: sultan.sim.Army) needs { sultan.page.Page } {
+    let sim = g.sim
+    let mine = a.realm == sim.player
+    let status = sultan.facts.army_status(sim, a)
+    let place = sim.world.provinces[at(a.province)].name.clone()
+    s.open("section", "sc-desk")
+    s.key("army")
+    s.attr("style", sultan.parts.realm_style(sultan.parts.color_of(sim, a.realm)))
+    s.attr("aria-label", "Army")
+    head(mut s, sim, a.realm, sultan.facts.army_name(sim, a), if mine { place.clone() } else { "${sim.stance(sim.player, a.realm)}, in $place" }, -1, false)
+    s.open("dl", "sc-entries")
+    entry(mut s, "Soldiers", "${sultan.page.figure(sultan.number.round(a.men))} of ${sultan.page.figure(a.max)}", "", a.men / a.max, "strength")
+    entry(mut s, "Morale", sultan.parts.percent(a.morale), "Below 18% the army breaks and flees. More about [morale].", a.morale, "morale")
+    if a.general is .Some(_) { entry(mut s, "General", "+20%", "A general adds 20% to the army's combat strength.", -1.0, "") }
+    if mine { entry(mut s, "Upkeep", "${sultan.parts.signed(-a.men / sultan.sim.REGIMENT * 0.9, 1)} a day", "Gold a day, 0.9 for every 1,000 men. More about [upkeep].", -1.0, "") }
+    s.close()
+    s.close()
+    s.close()
+    s.open("div", "sc-desk-main")
+    s.open("div", "sc-desk-bar")
+    s.open("p", "")
+    sultan.icons.icon(mut s, status.icon, 18.0)
+    s.text(status.text)
+    s.close()
+    if mine {
+        let busy = if a.in_battle { "Locked in battle" } else if a.retreating { "Retreating" } else { "" }
+        let marching = !a.path.is_empty()
+        let others = sim.armies.any({ b => b.id != a.id && b.realm == a.realm && b.province == a.province && b.path.is_empty() })
+        let halt = first(busy, if marching { "" } else { "Not marching" })
+        let split = first(busy, if a.max < 2.0 * sultan.sim.REGIMENT { "Needs two regiments" } else { "" })
+        let merge = first(busy, if marching { "Halt first" } else if others { "" } else { "No other army of yours is here" })
+        sultan.parts.button(mut s, "halt", "Halt", sultan.parts.Look { tone: "plain", reason: halt, tip: "Stop where they are. Right-click a province to march there." }, .Halt(a.id))
+        sultan.parts.button(mut s, "split", "Split", sultan.parts.Look { tone: "plain", reason: split, tip: "Make two armies of equal size" }, .Split(a.id))
+        sultan.parts.button(mut s, "merge", "Merge", sultan.parts.Look { tone: "plain", reason: merge, tip: "Join all your armies in this province" }, .Merge(a.id))
+        sultan.parts.button(mut s, "disband", "Disband", sultan.parts.Look { tone: "plain", reason: busy, tip: "Send the soldiers home for good" }, .Disband(a.id))
+    }
+    s.close()
+    regiments(mut s, a)
+    s.close()
+    done(mut s)
+    s.close()
+}

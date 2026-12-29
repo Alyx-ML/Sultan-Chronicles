@@ -1,0 +1,246 @@
+/// The authored scene: what stands where, as the editor left it. It stays with the processor while the map is built, so
+/// that land and models can still change their shape, and goes to the graphics card once, at the end.
+namespace sultan.layout
+
+@derive(std.Json)
+struct StoredShape {
+    positions: Vec<u64>
+    @std.Json(default)
+    normals: Vec<u64>
+    @std.Json(default)
+    colors: Vec<u64>
+    @std.Json(default)
+    uvs: Vec<u64>
+    indices: Vec<u64>
+}
+
+pub struct Look { pub name: str, pub diffuse: [f64; 3], pub specular: [f64; 3], pub emissive: [f64; 3], pub power: f64, pub unlit: bool, pub alpha: f64, pub culls: bool, pub picture: str }
+
+pub struct Thing {
+    pub name: str
+    pub parent: str
+    pub at: [f64; 3]
+    /// Turns around x, y and z.
+    pub turn: [f64; 3]
+    pub size: [f64; 3]
+    pub enabled: bool
+    pub visible: bool
+    pub casts: bool
+    pub pickable: bool
+    pub shaded: bool
+    pub material: str
+    pub shape: u64
+    /// Babylon still measures some copies by the model they had before; the shade on the ground follows that. See contact.blood.
+    pub measured: Option<u64>
+    pub alpha_index: Option<f64>
+    pub visibility: f64
+    pub vertex_alpha: bool
+    /// The first to be drawn with its shape; the others are copies of it.
+    pub first: bool
+    /// Its place on the stage, once it stands there.
+    pub mesh: u64
+}
+
+pub struct Layout {
+    pub things: Vec<Thing>
+    pub shapes: Vec<sultan.shape.Shape>
+    pub looks: Vec<Look>
+    /// What of the shapes went to the graphics card already, and as what.
+    sent: Map<u64, u64>
+}
+
+priv fn three(c: std.json.Cursor, key: str) -> [f64; 3] fails { std.json.Bad } {
+    let out: [f64; 3] = [0.0; 3]
+    let i = 0u64
+    let items10 = c.field(key)?
+    while items10.next_elem()? is .Some(x) {
+        if i < 3 { out[i] = x.as_f64()? }
+        i += 1
+    }
+    out
+}
+
+priv fn floats(bytes: [u8], spot: Vec<u64>) -> Vec<f32> {
+    if spot.len() < 2 { return [] }
+    let out = Vec.with_capacity<f32>(spot[1])
+    for i in 0..spot[1] { out.push(std.f32.from_bits(std.bytes.load_u32_le(bytes, (spot[0] + i) * 4))) }
+    out
+}
+
+pub fn Layout.read(text: [u8], bytes: [u8]) -> Layout fails { std.json.Bad } {
+    let file = std.json.Cursor.new(text)
+    let shapes = Vec.new<sultan.shape.Shape>()
+    let items11 = file.field("shapes")?
+    while items11.next_elem()? is .Some(c) {
+        let s = c.decode<StoredShape>()?
+        let indices = Vec.with_capacity<u32>(s.indices[1])
+        for i in 0..s.indices[1] { indices.push(std.bytes.load_u32_le(bytes, (s.indices[0] + i) * 4)) }
+        shapes.push(sultan.shape.Shape { positions: floats(bytes, s.positions), normals: floats(bytes, s.normals), colors: floats(bytes, s.colors), uvs: floats(bytes, s.uvs), indices })
+    }
+    let looks = Vec.new<Look>()
+    let items12 = file.field("materials")?
+    while items12.next_elem()? is .Some(c) {
+        if c.str_or("name", "")? == "sky" { continue }
+        looks.push(Look {
+            name: c.field("name")?.as_str()?, diffuse: three(c, "diffuse")?, specular: three(c, "specular")?, emissive: three(c, "emissive")?
+            power: c.field("power")?.as_f64()?, unlit: c.field("unlit")?.as_bool()?, alpha: c.field("alpha")?.as_f64()?, culls: c.field("culls")?.as_bool()?, picture: c.field("picture")?.as_str()?
+        })
+    }
+    let things = Vec.new<Thing>()
+    let items13 = file.field("meshes")?
+    while items13.next_elem()? is .Some(c) {
+        let first = read_thing(c, .None)?
+        let copies = Vec.new<Thing>()
+        let items14 = c.field("instances")?
+        while items14.next_elem()? is .Some(i) { copies.push(read_thing(i, .Some(first.clone()))?) }
+        things.push(move first)
+        for t in move copies { things.push(t) }
+    }
+    Layout { things: move things, shapes: move shapes, looks: move looks, sent: Map.new<u64, u64>() }
+}
+
+/// A copy takes shape and material from the mesh it was made of.
+priv fn read_thing(c: std.json.Cursor, source: Option<Thing>) -> Thing fails { std.json.Bad } {
+    let t = match source {
+        .Some(s) => {
+            let made = s.clone()
+            made.first = false
+            made
+        }
+        .None => Thing {
+            name: "", parent: "", at: sultan.space.ZERO, turn: sultan.space.ZERO, size: sultan.space.ONE, enabled: true, visible: true, casts: false
+            pickable: c.field("pickable")?.as_bool()?, shaded: c.field("shaded")?.as_bool()?, material: c.field("material")?.as_str()?, shape: c.field("shape")?.as_f64()?.to_u64(), measured: .None
+            alpha_index: c.opt_f64("alphaIndex")?
+            visibility: c.field("visibility")?.as_f64()?, vertex_alpha: c.field("vertexAlpha")?.as_bool()?, first: true, mesh: sultan.stage.NONE
+        }
+    }
+    t.name = c.field("name")?.as_str()?
+    t.parent = c.field("parent")?.as_str()?
+    t.at = three(c, "at")?
+    t.turn = three(c, "turn")?
+    t.size = three(c, "size")?
+    t.enabled = c.field("enabled")?.as_bool()?
+    t.visible = c.field("visible")?.as_bool()?
+    t.casts = c.field("casts")?.as_bool()?
+    t
+}
+
+pub fn Layout.find(l: Layout, name: str) -> Option<u64> { l.things.find_index({ t => t.name == name }) }
+
+/// Where it stands in the world; the templates lie far below it.
+pub fn Thing.place(t: Thing) -> [f64; 3] { if t.parent == "Templates" { [t.at[0], t.at[1] - 20000.0, t.at[2]] } else { t.at } }
+pub fn Thing.world(t: Thing) -> sultan.space.Mat { sultan.space.compose(t.size, sultan.space.turn_of(t.turn[1], t.turn[0], t.turn[2]), t.place()) }
+
+/// Gives the authored flat map its relief. To be done once, before anything measures or copies the scenery.
+pub fn Layout.shape_land(mut l: Layout, relief: sultan.relief.Relief) {
+    for i in 0..l.things.len() {
+        let parent = l.things[i].parent.clone()
+        let name = l.things[i].name.clone()
+        let shape = l.things[i].shape
+        let at = l.things[i].at
+        if name == "MapTerrain" { l.shapes[shape] = relief.surface(0.0) }
+        else if parent == "Provinces" { l.shapes[shape] = relief.drape(l.shapes[shape], at[0], at[2]) }
+        else if name == "Roads" { l.things[i].enabled = false } // winding ones take their place, see country.blood
+        else if name == "ProvinceBorders" { relief.lift(mut l.shapes[shape].positions, at[0], at[2], l.things[i].turn[1]) } // recoloured by point number, so it must keep its points
+        else if parent == "Decor" || parent == "Settlements" {
+            // the land itself has hills now
+            if name.starts_with("Hill") { l.things[i].visible = false }
+            let reach = if parent == "Settlements" { 45.0 } else { 8.0 }
+            let here = relief.height(at[0], at[2])
+            let low = here
+            for k in 0..6u64 {
+                let a = k.to_f64() * 1.047
+                low = sultan.number.min(low, relief.height(at[0] + std.f64.cos(a) * reach, at[2] + std.f64.sin(a) * reach))
+            }
+            l.things[i].at[1] = at[1] + (low + here) / 2.0
+        }
+    }
+}
+
+/// Darkens the plain models towards their feet, see contact.blood.
+pub fn Layout.shade(mut l: Layout) {
+    let done = Set.new<u64>()
+    for t in l.things { if t.material == "SC_Props" { let _ = done.insert(t.shape) } }
+    for i in 0..l.shapes.len() { if done.contains(i) { sultan.contact.shade_model(mut l.shapes[i]) } }
+}
+
+/// Makes the materials of the scene.
+pub fn Layout.paint(l: Layout, mut s: sultan.stage.Stage) needs { sultan.gl.Gl } {
+    for k in l.looks {
+        let m = sultan.stage.Material.standard(k.name)
+        m.diffuse = k.diffuse
+        m.specular = k.specular
+        m.emissive = k.emissive
+        m.power = k.power
+        m.unlit = k.unlit
+        m.alpha = k.alpha
+        m.culls = k.culls
+        if k.picture != "" {
+            m.picture = sultan.gl.Gl.texture(1, 1, 0, sultan.gl.FORM_RGBA8)
+            sultan.gl.Gl.sampling(m.picture, sultan.gl.DEEP, 1, 4)
+            sultan.gl.Gl.picture(m.picture, "/${k.picture}", 1)
+        }
+        let _ = s.add_material(move m)
+    }
+    // Babylon's sky with the settings of the scene file: a box around everything, seen past the edge of the map
+    let sky = sultan.stage.Material.own("sky", "sky")
+    sky.defines = ["IMAGEPROCESSINGPOSTPROCESS", "DITHER 0"]
+    // its floor lies just where the air stops telling sky from land, and would flicker between the two; see `empty` in sultanAir
+    sky.writes_depth = false
+    for v in SKY { sky.number(v.name, v.value) }
+    // where its sun stands: 500 away, a fifth of the way up, in the east
+    let rise = std.f64.PI * (0.2 - 0.5)
+    let round = 2.0 * std.f64.PI * (0.25 - 0.5)
+    sky.vector("sunPosition", [500.0 * std.f64.cos(round) * std.f64.cos(rise), 500.0 * std.f64.sin(-rise), 500.0 * std.f64.sin(round) * std.f64.cos(rise)])
+    sky.vector("cameraOffset", sultan.space.ZERO)
+    sky.vector("up", [0.0, 1.0, 0.0])
+    let _ = s.add_material(move sky)
+}
+
+struct Setting { name: str, value: f64 }
+const SKY: [Setting; 6] = [
+    Setting { name: "luminance", value: 1.0 }, Setting { name: "turbidity", value: 10.0 }, Setting { name: "rayleigh", value: 2.0 },
+    Setting { name: "mieCoefficient", value: 0.005 }, Setting { name: "mieDirectionalG", value: 0.8 }, Setting { name: "cloudiness", value: 0.0 },
+]
+
+/// Hands the shape of a thing to the graphics card. Nothing here needs its points after that.
+priv fn Layout.send(mut l: Layout, mut s: sultan.stage.Stage, thing: u64) -> u64 needs { sultan.gl.Gl } {
+    let at = l.things[thing].shape
+    if l.sent.get_cloned(at) is .Some(there) { return there }
+    let keep = l.things[thing].pickable || l.things[thing].parent == "Templates"
+    let made = s.shape(l.shapes[at], keep)
+    let _ = l.sent.insert(at, made)
+    made
+}
+
+/// The land and the provinces are the largest shapes by far and done once they lie on the relief: they need not wait here
+/// until the rest is built.
+pub fn Layout.send_land(mut l: Layout, mut s: sultan.stage.Stage) needs { sultan.gl.Gl } {
+    for i in 0..l.things.len() {
+        if !l.things[i].visible || (l.things[i].name != "MapTerrain" && l.things[i].parent != "Provinces") || s.material_named(l.things[i].material) is .None { continue }
+        let _ = l.send(mut s, i)
+        l.shapes[l.things[i].shape] = sultan.shape.Shape.new()
+    }
+}
+
+/// Sets everything that can be seen on the stage. Shapes that nobody uses stay behind.
+pub fn Layout.raise(mut l: Layout, mut s: sultan.stage.Stage) needs { sultan.gl.Gl } {
+    for i in 0..l.things.len() {
+        let t = l.things[i].clone()
+        if !t.visible || t.mesh != sultan.stage.NONE { continue }
+        let .Some(material) = s.material_named(t.material) else { continue }
+        let mesh = s.mesh(t.name, l.send(mut s, i), material)
+        s.meshes[mesh].world = t.world()
+        s.meshes[mesh].enabled = t.enabled
+        s.meshes[mesh].shaded = t.shaded
+        s.meshes[mesh].visibility = t.visibility
+        s.meshes[mesh].vertex_alpha = t.vertex_alpha
+        if t.alpha_index is .Some(a) { s.meshes[mesh].alpha_index = a }
+        // only what stands on the map casts a shadow: the flat tints and lines would darken all land beneath them
+        s.meshes[mesh].casts = solid(t.material) && t.place()[1] > -50.0
+        l.things[i].mesh = mesh
+    }
+}
+
+/// Materials of solid scenery: they throw shadows and are mirrored in the water.
+pub fn solid(material: str) -> bool { material == "SC_Props" || material == "SC_Kit" || material == "SC_Folk" || material == "SC_Foliage" || material == "SC_Rock" }

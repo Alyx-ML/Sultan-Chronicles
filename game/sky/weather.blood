@@ -1,0 +1,318 @@
+/// Showers, snowfall and storms at sea that wander over the map with the clouds. They have no part in the rules.
+namespace sultan.weather
+
+pub const SHOWERS: u64 = 5
+/// Drops at High detail; Medium has half of them.
+const DROPS: u64 = 6000
+/// Camera heights between which falling rain fades away. The shade under a shower stays.
+const NEAR: f64 = 6500.0
+const FAR: f64 = 8500.0
+/// The clouds drift this way, in centimetres a second.
+const DRIFT_X: f64 = 60.0
+const DRIFT_Z: f64 = 25.0
+/// Seconds that a rainbow stays.
+const RAINBOW: f64 = 34.0
+/// Seconds since something that never happened.
+const LONG_AGO: f64 = 1000000.0
+
+@derive(Copy)
+struct Shower { x: f64, z: f64, reach: f64, age: f64, life: f64, snow: bool, storm: bool, thunder: f64 }
+
+/// 1 in the hollows of the land, 0 on open ground, for the morning mist; then the height of the land and how near the
+/// mountains are. `peaks` hold place and size of every mountain, `top` is VALLEY_TOP of the air.
+pub fn valleys(relief: sultan.relief.Relief, peaks: [[f64; 3]], top: f64) -> u32 needs { sultan.gl.Gl } {
+    let w = 256u64
+    let h = 192u64
+    let bytes = Vec.with_capacity<u8>(w * h * 4)
+    for j in 0..h {
+        for i in 0..w {
+            let x = ((i.to_f64() + 0.5) / w.to_f64() - 0.5) * 2.0 * sultan.relief.HALF_W
+            let z = ((j.to_f64() + 0.5) / h.to_f64() - 0.5) * 2.0 * sultan.relief.HALF_H
+            let here = relief.height(x, z)
+            let around = 0.0
+            for k in 0..10u64 {
+                let far = if k % 2 == 1 { 330.0 } else { 620.0 }
+                let a = k.to_f64() * 0.628
+                around += relief.height(x + std.f64.cos(a) * far, z + std.f64.sin(a) * far)
+            }
+            bytes.push(if here < 0.5 { 0 } else { (255.0 * sultan.number.clamp((around / 10.0 - here) / 22.0, 0.0, 1.0)).to_u8() })
+            bytes.push((255.0 * sultan.number.min(top, here) / top).to_u8())
+            bytes.push(0)
+            bytes.push(255)
+        }
+    }
+    // how near the mountains are, for the banks of mist at their feet
+    for row59 in peaks {
+        let x = row59[0]
+        let z = row59[1]
+        let size = row59[2]
+        let reach = 330.0 * size
+        for j in 0..h {
+            let dz = ((j.to_f64() + 0.5) / h.to_f64() - 0.5) * 2.0 * sultan.relief.HALF_H - z
+            if std.f64.abs(dz) > reach { continue }
+            for i in 0..w {
+                let far = sultan.number.hypot(((i.to_f64() + 0.5) / w.to_f64() - 0.5) * 2.0 * sultan.relief.HALF_W - x, dz) / reach
+                if far >= 1.0 { continue }
+                let at = (j * w + i) * 4 + 2
+                let near = (255.0 * sultan.number.min(1.0, (1.0 - far) * 2.2)).to_u8()
+                if near > bytes[at] { bytes[at] = near }
+            }
+        }
+    }
+    let texture = sultan.gl.Gl.texture(w.to_u32(), h.to_u32(), 0, sultan.gl.FORM_RGBA8)
+    sultan.gl.Gl.fill_texture(texture, 0, w.to_u32(), h.to_u32(), bytes)
+    sultan.gl.Gl.sampling(texture, sultan.gl.SMOOTH, 0, 1)
+    texture
+}
+
+pub struct Weather {
+    /// Place, reach and strength of every shower, negative strength for snow.
+    pub cells: [[f64; 4]; 5]
+    /// Place and brightness of the last lightning.
+    pub flash: [f64; 4]
+    priv showers: Vec<Shower>
+    priv rain: u64
+    priv rain_material: u64
+    priv rain_shape: u64
+    priv bolts: Vec<u64>
+    priv bolt_material: u64
+    priv struck: f64
+    priv bolt: u64
+    priv palms: Vec<[f64; 2]>
+    priv rainbow: u64
+    priv rainbow_material: u64
+    /// Where the rainbow stands and how large it is.
+    priv arch_at: [f64; 3]
+    priv arch_size: f64
+    /// Seconds since the rainbow began to show.
+    priv arched: f64
+    priv share: f64
+    priv still: bool
+    priv dice: sultan.chance.Dice
+}
+
+pub fn Weather.new(mut s: sultan.stage.Stage, move palms: Vec<[f64; 2]>, still: bool, seed: u64) -> Weather needs { sultan.gl.Gl } {
+    let dice = sultan.chance.Dice.new(seed)
+    let m = sultan.stage.Material.own("SultanRain", "sultanRain")
+    m.blended = true
+    m.culls = false
+    m.writes_depth = false
+    let rain_material = s.add_material(move m)
+    let full = sultan.shape.Shape.new()
+    for i in 0..DROPS {
+        let u = dice.roll()
+        let v = dice.roll()
+        let high = dice.roll()
+        for row60 in [[-1.0f64, 0.0], [1.0, 0.0], [1.0, 1.0], [-1.0, 1.0]] {
+            let x = row60[0]
+            let y = row60[1]
+            sultan.shape.push3(mut full.positions, x, y, high)
+            sultan.shape.push2(mut full.uvs, u, v)
+        }
+        full.triangle(i * 4, i * 4 + 1, i * 4 + 2)
+        full.triangle(i * 4, i * 4 + 2, i * 4 + 3)
+    }
+    let all = s.shape(full, false)
+    let rain = s.mesh("Rain", all, rain_material)
+    s.meshes[rain].always = true
+    s.meshes[rain].alpha_index = 1005.0
+    s.meshes[rain].enabled = false
+
+    let rainbow_material = s.add_material(sultan.glow.material("SultanRainbow"))
+    let arch = arch_shape()
+    let rainbow = arch.build(mut s, "Rainbow", rainbow_material, 1014.0)
+    s.meshes[rainbow].enabled = false
+    let bolt_material = s.add_material(sultan.glow.material("SultanLightning"))
+    let bolts = Vec.new<u64>()
+    for i in 0..3u64 {
+        let shape = bolt_shape(mut dice)
+        let bolt = shape.build(mut s, "Lightning$i", bolt_material, 1013.0)
+        s.meshes[bolt].enabled = false
+        bolts.push(bolt)
+    }
+    Weather {
+        cells: [[0.0; 4]; 5], flash: [0.0; 4], showers: [], rain, rain_material, rain_shape: all, bolts: move bolts, bolt_material, struck: LONG_AGO, bolt: 0
+        palms: move palms, rainbow, rainbow_material, arch_at: sultan.space.ZERO, arch_size: 1.0, arched: LONG_AGO, share: 1.0, still, dice
+    }
+}
+
+/// `detail` is 0 for High, 1 for Medium and 2 for Low.
+pub fn Weather.set_detail(mut w: Weather, mut s: sultan.stage.Stage, detail: u64) {
+    w.share = if detail == 0 { 1.0 } else if detail == 1 { 0.5 } else { 0.0 }
+    if w.share > 0.0 { s.geometries[w.rain_shape].count = std.f64.floor(DROPS.to_f64() * w.share).to_u64() * 6 }
+}
+
+/// `ahead` is the way the player looks and `turn` the same as an angle; `pace` is how fast the weather moves on, 0 while
+/// the game is paused.
+pub fn Weather.update(mut w: Weather, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, dt: f64, time: f64, height: f64, ahead: [f64; 2], turn: f64, winter: f64, daylight: f64, pace: f64) {
+    let eye = s.eye.place
+    let seconds = dt / 1000.0 * pace
+    // the camera looks down at the middle of the view
+    let focus: [f64; 2] = [eye[0] + ahead[0] * height * 0.55, eye[2] + ahead[1] * height * 0.55]
+    while w.showers.len() < SHOWERS {
+        let made = w.gather(relief, focus, height, winter, w.showers.len())
+        w.showers.push(made)
+    }
+    for i in 0..SHOWERS {
+        let c = w.showers[i]
+        if !w.still {
+            c.x += DRIFT_X * seconds
+            c.z += DRIFT_Z * seconds
+            c.age += seconds
+            // the sun breaks through while the last of the rain drifts off
+            if !c.snow && daylight > 0.75 && w.arched > RAINBOW && c.age > c.life - 13.0 && c.age < c.life && std.f64.abs(c.x - focus[0]) < height * 0.8 && std.f64.abs(c.z - focus[1]) < height * 0.7 {
+                w.arched = 0.0
+                w.arch_at = [c.x, 18.0 + sultan.number.max(0.0, relief.height(c.x, c.z)), c.z]
+                w.arch_size = sultan.number.clamp(height / 3600.0, 0.7, 2.4)
+            }
+            if c.age > c.life {
+                c = w.gather(relief, focus, height, winter, i)
+                c.age = -w.dice.roll() * 60.0 // clear skies for a while
+            }
+            if c.storm && w.share > 0.0 && c.age > 12.0 && c.life - c.age > 12.0 {
+                c.thunder -= seconds
+                if c.thunder < 0.0 {
+                    c.thunder = 5.0 + w.dice.roll() * 9.0
+                    w.strike(mut s, relief, c, height, turn)
+                }
+            }
+        }
+        w.showers[i] = c
+        let strength = sultan.number.min(1.0, sultan.number.min(c.age / 14.0, (c.life - c.age) / 14.0))
+        w.cells[i] = [c.x, c.z, c.reach, sultan.number.max(0.0, strength) * (if c.snow { -1.0 } else { 1.0 })]
+    }
+
+    let shown = if w.still || w.share == 0.0 { 0.0 } else { sultan.number.clamp((FAR - height) / (FAR - NEAR), 0.0, 1.0) }
+    s.meshes[w.rain].enabled = shown > 0.0
+    if shown > 0.0 {
+        s.materials[w.rain_material].set("cells", w.flat_cells())
+        s.materials[w.rain_material].vector("eye", eye)
+        s.materials[w.rain_material].pair("focus", focus[0], focus[1])
+        s.materials[w.rain_material].number("span", height * 2.3)
+        s.materials[w.rain_material].number("time", time)
+        s.materials[w.rain_material].number("strength", shown)
+    }
+
+    w.arched += seconds
+    let arch = sultan.number.clamp(sultan.number.min(w.arched / 7.0, (RAINBOW - w.arched) / 9.0), 0.0, 1.0) * daylight
+    s.meshes[w.rainbow].enabled = arch > 0.01
+    // leans back to be seen from above
+    let lean = 0.35 + 0.45 * sultan.number.min(1.0, height / 11000.0)
+    s.meshes[w.rainbow].world = sultan.space.compose([w.arch_size, w.arch_size, w.arch_size], sultan.space.turn_of(turn, lean, 0.0), w.arch_at)
+    s.materials[w.rainbow_material].number("strength", arch * 0.34)
+
+    // two quick flickers, then an afterglow; never faster than the pause between strikes
+    w.struck += seconds
+    let t = w.struck
+    let light = if t > 0.7 { 0.0 } else { sultan.number.max(std.f64.exp(-t * 9.0), if t > 0.14 { 0.8 * std.f64.exp(-(t - 0.14) * 7.0) } else { 0.0 }) }
+    w.flash[3] = light
+    for i in 0..w.bolts.len() { s.meshes[w.bolts[i]].enabled = i == w.bolt && light > 0.05 }
+    s.materials[w.bolt_material].number("strength", light)
+}
+
+/// The showers as the shaders take them.
+pub fn Weather.flat_cells(w: Weather) -> [f32; 20] {
+    let out: [f32; 20] = [0.0; 20]
+    for i in 0..SHOWERS { for k in 0..4u64 { out[i * 4 + k] = w.cells[i][k].to_f32() } }
+    out
+}
+
+priv fn Weather.strike(mut w: Weather, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, c: Shower, height: f64, turn: f64) {
+    let a = w.dice.roll() * std.f64.PI * 2.0
+    let r = w.dice.roll() * c.reach * 0.5
+    let x = c.x + std.f64.cos(a) * r
+    let z = c.z + std.f64.sin(a) * r
+    if relief.height(x, z) > 0.5 { return }
+    w.flash = [x, z, 0.0, 0.0]
+    w.struck = 0.0
+    w.bolt = w.dice.pick(w.bolts.len())
+    let size = sultan.number.clamp(height / 3500.0, 0.6, 2.2)
+    let side = if w.dice.roll() < 0.5 { -size } else { size }
+    s.meshes[w.bolts[w.bolt]].world = sultan.space.compose([side, size, size], sultan.space.turn_of(turn, 0.0, 0.0), [x, 18.0, z])
+}
+
+/// A new shower: one in five where the player is looking, the rest anywhere on the map.
+priv fn Weather.gather(mut w: Weather, relief: sultan.relief.Relief, focus: [f64; 2], height: f64, winter: f64, index: u64) -> Shower {
+    let half_w = sultan.relief.HALF_W
+    let half_h = sultan.relief.HALF_H
+    let wide = sultan.number.min(half_w * 0.8, height * 1.1)
+    let near = index == 0
+    // now and then a front crosses the whole country
+    let front = index == 1 && w.dice.roll() < (if winter > 0.25 { 0.8 } else { 0.35 })
+    let life = (if front { 110.0 } else { 70.0 }) + w.dice.roll() * 80.0
+    // it passes over its place halfway through its life
+    let x = if near { sultan.number.clamp(focus[0] + (w.dice.roll() - 0.5) * 2.0 * wide, -half_w * 0.9, half_w * 0.9) } else { (w.dice.roll() - 0.5) * 1.8 * half_w }
+    let z = if near { sultan.number.clamp(focus[1] + (w.dice.roll() - 0.5) * 1.4 * wide, -half_h * 0.9, half_h * 0.9) } else { (w.dice.roll() - 0.5) * 1.8 * half_h }
+    let sea = 0u64
+    for i in 0..12u64 {
+        let far = if i % 2 == 1 { 250.0 } else { 600.0 }
+        let a = i.to_f64() * 0.524
+        if relief.height(x + std.f64.cos(a) * far, z + std.f64.sin(a) * far) < 0.5 { sea += 1 }
+    }
+    // the warm shores see snow only in the depth of winter
+    let warm = false
+    if winter < 0.7 { for p in w.palms { if sultan.number.hypot(p[0] - x, p[1] - z) < 1200.0 { warm = true } } }
+    Shower {
+        x: x - DRIFT_X * life / 2.0, z: z - DRIFT_Z * life / 2.0
+        reach: if front { 4500.0 + w.dice.roll() * 3500.0 } else { 700.0 + w.dice.roll() * 700.0 }
+        age: w.dice.roll() * life * 0.6, life
+        snow: winter > 0.25 && (front || (!warm && (sea < 9 || winter > 0.6)))
+        storm: sea >= 9 && !front && winter <= 0.6
+        thunder: 3.0 + w.dice.roll() * 6.0
+    }
+}
+
+/// An arch 620 high that faces the camera, red outside and violet inside, paler towards the ground.
+priv fn arch_shape() -> sultan.glow.GlowShape {
+    let bands: [[f64; 3]; 7] = [[0.3, 0.0, 0.35], [0.28, 0.12, 0.85], [0.1, 0.4, 0.95], [0.1, 0.75, 0.35], [0.9, 0.85, 0.15], [1.0, 0.5, 0.08], [0.95, 0.12, 0.08]]
+    let g = sultan.glow.GlowShape.new()
+    for i in 0..40u64 {
+        let a = i.to_f64() / 40.0 * std.f64.PI
+        let b = (i + 1).to_f64() / 40.0 * std.f64.PI
+        let fa = sultan.number.min(1.0, std.f64.sin(a) * 2.2)
+        let fb = sultan.number.min(1.0, std.f64.sin(b) * 2.2)
+        // every colour runs softly into its neighbours
+        for k in 0..7u64 {
+            let r0 = 540.0 + (k.to_f64() - 1.0) * 13.0
+            let r1 = 540.0 + k.to_f64() * 13.0
+            let r2 = 540.0 + (k.to_f64() + 1.0) * 13.0
+            g.fan(bands[k], [on_arch(a, r0), on_arch(a, r1), on_arch(b, r1), on_arch(b, r0)], [0.0f64, fa, fb, 0.0])
+            g.fan(bands[k], [on_arch(a, r1), on_arch(a, r2), on_arch(b, r2), on_arch(b, r1)], [fa, 0.0, 0.0, fb])
+        }
+    }
+    g
+}
+
+priv fn on_arch(t: f64, r: f64) -> [f64; 3] { [std.f64.cos(t) * r, std.f64.sin(t) * r, 0.0] }
+
+/// A jagged bolt with a few branches, 1000 high, in a plane that faces the camera.
+priv fn bolt_shape(mut dice: sultan.chance.Dice) -> sultan.glow.GlowShape {
+    let g = sultan.glow.GlowShape.new()
+    branch(mut g, mut dice, 0.0, 1000.0, 0.0, 0.0, 9.0)
+    g.disc([0.6, 0.72, 1.0], [0.0, 3.0, 0.0], 240.0, 0.28)
+    g
+}
+
+priv fn branch(mut g: sultan.glow.GlowShape, mut dice: sultan.chance.Dice, from_x: f64, from_y: f64, end: f64, lean: f64, width: f64) {
+    let x = from_x
+    let y = from_y
+    while y > end {
+        let ny = sultan.number.max(end, y - 45.0 - dice.roll() * 60.0)
+        // the main bolt comes down where its glow lies
+        let nx = (x + (dice.roll() - 0.5) * 90.0 + lean) * (if lean != 0.0 { 1.0 } else { sultan.number.min(1.0, ny / 300.0) })
+        for row61 in [[width * 5.0, 0.22], [width, 1.0]] {
+            let w = row61[0]
+            let k = row61[1]
+            for side in [-1.0f64, 1.0] {
+                let narrow = if ny <= end { 0.1 } else { 1.0 }
+                g.fan([0.78, 0.85, 1.0], [[x, y, 0.0], [x + side * w, y, 0.0], [nx + side * w * narrow, ny, 0.0], [nx, ny, 0.0]], [k, 0.0, 0.0, k])
+            }
+        }
+        if width > 5.0 && dice.roll() < 0.3 {
+            let aside = if dice.roll() < 0.5 { -40.0 } else { 40.0 }
+            branch(mut g, mut dice, nx, ny, sultan.number.max(end, ny - 260.0), aside, width * 0.5)
+        }
+        x = nx
+        y = ny
+    }
+}

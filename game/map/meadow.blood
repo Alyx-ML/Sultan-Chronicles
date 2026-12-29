@@ -1,0 +1,114 @@
+/// Standing grass and corn around the place the player looks at. The same few thousand tufts are laid out anew around the
+/// view in the vertex shader; public/map/meadow.webp says where they grow.
+namespace sultan.meadow
+
+/// Side of the square a layer covers, between which heights of the camera it fades away, and the size of its tufts.
+const LAYERS: [[f64; 5]; 3] = [[3300.0, 1000.0, 1700.0, 7.4, 6.4], [1900.0, 650.0, 1050.0, 5.2, 5.4], [950.0, 340.0, 560.0, 3.7, 4.4]]
+const TUFTS: u64 = 270
+/// Width of one step of the height map, in units of the map.
+const STEP: f64 = 20.0
+
+pub struct Meadow { layers: [[u64; 2]; 3], low: bool }
+
+/// To be made after the atmosphere, whose map of the climate it reads.
+pub fn Meadow.new(mut s: sultan.stage.Stage, paints: sultan.paints.Paints, relief: sultan.relief.Relief, cover: u32, climate: u32) -> Meadow needs { sultan.gl.Gl } {
+    let half_w = sultan.relief.HALF_W
+    let half_h = sultan.relief.HALF_H
+    let columns = sultan.number.round(half_w * 2.0 / STEP).to_u64()
+    let deep = sultan.number.round(half_h * 2.0 / STEP).to_u64()
+    let heights = Vec.with_capacity<f32>(columns * deep)
+    for j in 0..deep {
+        for i in 0..columns { heights.push(relief.height((i.to_f64() + 0.5) / columns.to_f64() * half_w * 2.0 - half_w, (j.to_f64() + 0.5) / deep.to_f64() * half_h * 2.0 - half_h).to_f32()) }
+    }
+    let land = sultan.gl.Gl.texture(columns.to_u32(), deep.to_u32(), 0, sultan.gl.FORM_R16F)
+    sultan.gl.Gl.fill_texture_floats(land, 0, columns.to_u32(), deep.to_u32(), heights)
+    sultan.gl.Gl.sampling(land, sultan.gl.SMOOTH, 0, 1)
+    let growth = sultan.gl.Gl.texture(1, 1, 0, sultan.gl.FORM_RGBA8)
+    sultan.gl.Gl.sampling(growth, sultan.gl.SMOOTH, 0, 1)
+    sultan.gl.Gl.picture(growth, "/map/meadow.webp", 1)
+    let plants = s.materials[paints.foliage].picture
+    let stalks = s.materials[paints.bare].picture
+    let tufts = grow(mut s) // all layers are the same tufts
+    let out: [[u64; 2]; 3] = [[0; 2]; 3]
+    for i in 0..3u64 {
+        let m = sultan.stage.Material.own("SultanMeadow$i", "sultanMeadow")
+        m.culls = false
+        m.sample("plants", plants)
+        m.sample("stalks", stalks)
+        m.sample("heights", land)
+        m.sample("growth", growth)
+        m.sample("scCover", cover)
+        m.sample("scClimate", climate)
+        m.pair("size", LAYERS[i][3], LAYERS[i][4])
+        m.pair("scHalf", half_w, half_h)
+        m.set("burnt", [0.0f32; 32])
+        let material = s.add_material(move m)
+        let mesh = s.mesh("Meadow$i", tufts, material)
+        s.meshes[mesh].always = true
+        s.meshes[mesh].enabled = false
+        out[i] = [mesh, material]
+    }
+    Meadow { layers: out, low: false }
+}
+
+priv fn grow(mut s: sultan.stage.Stage) -> u64 needs { sultan.gl.Gl } {
+    let dice = sultan.chance.Dice.new(733)
+    let all = TUFTS * TUFTS
+    // room for just as many as there will be: memory that was once taken stays with the page
+    let shape = sultan.shape.Shape { positions: Vec.with_capacity<f32>(all * 12), normals: [], colors: [], uvs: Vec.with_capacity<f32>(all * 8), indices: Vec.with_capacity<u32>(all * 6) }
+    let corners: [[f64; 2]; 4] = [[-1.0, 0.0], [1.0, 0.0], [1.0, 1.0], [-1.0, 1.0]]
+    for j in 0..TUFTS {
+        for i in 0..TUFTS {
+            let x = (i.to_f64() + dice.roll()) / TUFTS.to_f64()
+            let z = (j.to_f64() + dice.roll()) / TUFTS.to_f64()
+            let number = dice.roll()
+            let _ = dice.roll()
+            let _ = dice.roll()
+            let base = shape.points()
+            for row31 in corners {
+                let side = row31[0]
+                let up = row31[1]
+                sultan.shape.push3(mut shape.positions, x, side, z)
+                sultan.shape.push2(mut shape.uvs, up, number)
+            }
+            shape.triangle(base, base + 1, base + 2)
+            shape.triangle(base, base + 2, base + 3)
+        }
+    }
+    let geometry = s.shape(shape, false)
+    // the same throws once more, now for the kind and the height
+    let again = sultan.chance.Dice.new(733)
+    let own = move shape.uvs
+    own.clear()
+    for _ in 0..all {
+        for _ in 0..3u64 { let _ = again.roll() }
+        let kind = again.roll()
+        let tall = again.roll()
+        for _ in corners { sultan.shape.push2(mut own, kind, tall) }
+    }
+    let more = sultan.gl.Gl.buffer()
+    sultan.gl.Gl.fill_floats(more, 0, own, 0)
+    s.geometries[geometry].uv2s = more
+    geometry
+}
+
+pub fn Meadow.set_detail(mut m: Meadow, low: bool) { m.low = low }
+
+pub fn Meadow.update(m: Meadow, mut s: sultan.stage.Stage, time: f64, view: sultan.heading.View, look: sultan.country.Look) {
+    for i in 0..3u64 {
+        let row30 = m.layers[i]
+        let mesh = row30[0]
+        let at = row30[1]
+        let side = LAYERS[i][0]
+        let stands = if m.low { 0.0 } else { sultan.heading.near(view.height, LAYERS[i][1], LAYERS[i][2]) }
+        s.meshes[mesh].enabled = stands > 0.0
+        if stands == 0.0 { continue }
+        // the view reaches further ahead than behind
+        s.materials[at].four("around", [view.focus[0] + view.ahead[0] * side * 0.14, view.focus[1] + view.ahead[1] * side * 0.14, side, stands])
+        s.materials[at].pair("ahead", view.ahead[0], view.ahead[1])
+        s.materials[at].four("scSeason", look.season)
+        s.materials[at].four("scSun", look.sun)
+        s.materials[at].number("scTime", time)
+        s.materials[at].set("burnt", look.burnt)
+    }
+}

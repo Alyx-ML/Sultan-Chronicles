@@ -1,0 +1,27 @@
+/// Dice for what has no bearing on the game: forecasts, birds, waves. The game itself only uses `Sim.rand`.
+namespace sultan.chance
+
+pub struct Chance { priv state: u64 }
+
+pub fn Chance.new(seed: u64) -> Chance { Chance { state: seed % 2147483646 + 1 } }
+
+/// A number from 0 up to 1.
+pub fn Chance.next(mut c: Chance) -> f64 {
+    c.state = c.state * 48271 % 2147483647
+    (c.state - 1).to_f64() / 2147483646.0
+}
+
+/// Random numbers that are the same at every start, for everything that is planted and built.
+pub struct Dice { priv seed: u64 }
+
+pub fn Dice.new(seed: u64) -> Dice { Dice { seed } }
+
+pub fn Dice.roll(mut d: Dice) -> f64 {
+    d.seed = d.seed * 16807 % 2147483647
+    d.seed.to_f64() / 2147483647.0
+}
+
+pub fn Dice.between(mut d: Dice, a: f64, b: f64) -> f64 { a + (b - a) * d.roll() }
+
+/// A place in a list of `n`.
+pub fn Dice.pick(mut d: Dice, n: u64) -> u64 { std.f64.floor(d.roll() * n.to_f64()).to_u64() }

@@ -1,0 +1,453 @@
+/// Trees, bushes, hedges and grass made of pictures of real leaves and boughs, cut out along their outlines.
+/// tools/models/plants.py lays out the sheet: 4 by 4 cells, counted from the bottom left. Its pictures are grey and half
+/// as bright as the colour they stand for; the models say how green they are, and by that the seasons know them.
+namespace sultan.model
+
+/// Left, bottom, right and top of a picture on the sheet.
+@derive(Copy)
+struct Cell { l: f64, b: f64, r: f64, t: f64 }
+
+/// A lump of leaves, or one end of a limb: a middle and a thickness.
+@derive(Copy)
+struct Ball { at: [f64; 3], r: f64 }
+
+priv fn cell(x: f64, y: f64, wide: f64, top: f64) -> Cell {
+    Cell { l: x / 4.0 + 0.002, b: y / 4.0 + 0.002, r: (x + wide) / 4.0 - 0.002, t: (y + top) / 4.0 - 0.002 }
+}
+
+priv fn broad() -> Vec<Cell> { [cell(2.0, 1.0, 1.0, 1.0), cell(3.0, 1.0, 1.0, 1.0)] }
+priv fn thick() -> Vec<Cell> { [cell(2.0, 2.0, 1.0, 1.0), cell(3.0, 2.0, 1.0, 1.0)] }
+priv fn boughs() -> Vec<Cell> { [cell(0.0, 3.0, 1.0, 1.0), cell(1.0, 3.0, 1.0, 1.0)] }
+priv fn frond() -> Cell { cell(0.0, 2.0, 2.0, 1.0) }
+priv fn fern() -> Cell { cell(2.0, 3.0, 1.0, 1.0) }
+priv fn twigs() -> Cell { cell(3.0, 3.0, 1.0, 1.0) }
+priv fn tall_grass() -> Cell { cell(0.0, 1.0, 1.0, 1.0) }
+priv fn wisps() -> Cell { cell(1.0, 1.0, 1.0, 1.0) }
+priv fn sward() -> Cell { cell(3.0, 0.0, 1.0, 0.5) }
+/// A bare bough with its root on the left, see tools/models/twigs.py. The seasons know it by its place on the sheet.
+priv fn bare_bough() -> Cell { cell(3.0, 0.5, 1.0, 0.5) }
+
+const BARK: Rgb = Rgb { r: 0.36, g: 0.29, b: 0.22, skin: .Bark }
+const PINE: Rgb = Rgb { r: 0.33, g: 0.24, b: 0.18, skin: .Pine }
+const TRUNK: Rgb = Rgb { r: 0.45, g: 0.38, b: 0.29, skin: .Palm }
+/// The ratio of red to green tells the seasons that these are leaves that turn, see the seasons' shader.
+pub const LEAF: Rgb = Rgb { r: 0.35, g: 0.48, b: 0.19, skin: .None }
+/// Leaves of fruit trees: a shade of green of their own, by which the seasons know what will blossom.
+pub const BLOSSOM: Rgb = Rgb { r: 0.31, g: 0.485, b: 0.19, skin: .None }
+
+const FULL_TURN: f64 = 6.283185307179586
+
+pub fn plant(kit: Kit) -> Sculpt { Sculpt.new(kit, .Foliage) }
+
+priv fn ball(x: f64, y: f64, z: f64, r: f64) -> Ball { Ball { at: [x, y, z], r } }
+
+/// A trunk or limb through several points, each with a thickness.
+priv fn limb(mut s: Sculpt, path: [Ball], sides: u64, bark: Rgb) {
+    let rows: Vec<Vec<[f64; 3]>> = []
+    for i in 0..path.len() {
+        let p = path[i]
+        let row: Vec<[f64; 3]> = []
+        for k in 0..=sides {
+            let a = k.to_f64() / sides.to_f64() * std.f64.PI * 2.0
+            row.push([p.at[0] + std.f64.cos(a) * p.r, p.at[1], p.at[2] + std.f64.sin(a) * p.r + (if i > 0 { 0.0 } else { 0.01 })])
+        }
+        rows.push(row)
+    }
+    s.surface(rows, { _, _ => bark }, { q =>
+        let near = path[0].at
+        for b in path { if std.f64.abs(b.at[1] - q[1]) < std.f64.abs(near[1] - q[1]) { near = b.at } }
+        [q[0] - near[0], 0.0, q[2] - near[2]]
+    }, 0.0)
+}
+
+/// Four corners of a picture as two rows of two.
+priv fn sheet(a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]) -> Vec<Vec<[f64; 3]>> { [[a, b], [c, d]] }
+
+/// A bare bough from one point to another. `tilt` turns it about its length: 0 shows it whole from above.
+priv fn bough(mut s: Sculpt, from: [f64; 3], to: [f64; 3], half: f64, tilt: f64, bark: Rgb) {
+    let axis = unit(minus(to, from))
+    let flat = unit(cross(axis, if std.f64.abs(axis[1]) > 0.95 { [1.0, 0.0, 0.0] } else { UP }))
+    let up = cross(axis, flat)
+    let c = std.f64.cos(tilt) * half
+    let q = std.f64.sin(tilt) * half
+    let e = bare_bough()
+    let light = unit([axis[0] * 0.4, 1.0, axis[2] * 0.4])
+    let rows = sheet(around(from, flat, up, -c, -q), around(from, flat, up, c, q), around(to, flat, up, -c, -q), around(to, flat, up, c, q))
+    s.leaf(rows, [[[e.l, e.b], [e.l, e.t]], [[e.r, e.b], [e.r, e.t]]], { r => shade(bark, if r > 0 { 1.1 } else { 0.8 }) }, { _ => light })
+}
+
+/// Bare boughs that fan out inside a mass of leaves and are all that is left of it in winter.
+priv fn skeleton(mut s: Sculpt, c: [f64; 3], r: f64, many: u64) {
+    for i in 0..many {
+        let odd = i % 2 == 1
+        let a = c[0] + c[2] + i.to_f64() * 2.39996
+        let rise = if odd { 0.85 } else { 0.3 }
+        let out = std.f64.sqrt(1.0 - rise * rise) * r * 0.95
+        let tip: [f64; 3] = [c[0] + std.f64.cos(a) * out, c[1] + rise * r * 0.85, c[2] + std.f64.sin(a) * out]
+        bough(mut s, [c[0], c[1] - r * 0.6, c[2]], tip, r * 0.42, if odd { 0.9 } else { 0.2 }, BARK)
+    }
+}
+
+/// One picture, flat, with its middle at a point. `light` is the way its leaves face for the sun.
+priv fn spray(mut s: Sculpt, at: [f64; 3], face: [f64; 3], light: [f64; 3], half: f64, e: Cell, color: Rgb, spin: f64) {
+    let n = unit(face)
+    let u = unit(cross(n, if std.f64.abs(n[1]) > 0.95 { [1.0, 0.0, 0.0] } else { UP }))
+    let v = cross(n, u)
+    let c = std.f64.cos(spin) * half
+    let q = std.f64.sin(spin) * half
+    let rows = sheet(around(at, u, v, -c + q, -q - c), around(at, u, v, c + q, q - c), around(at, u, v, -c - q, -q + c), around(at, u, v, c - q, q + c))
+    s.leaf(rows, [[[e.l, e.b], [e.r, e.b]], [[e.l, e.t], [e.r, e.t]]], { _ => color }, { _ => light })
+}
+
+/// A bough or frond that grows from a point outwards and bends under its weight. `sideways` pictures have their root on
+/// the left instead of below.
+priv fn branch(mut s: Sculpt, path: Vec<[f64; 3]>, wide: f64 -> f64, side: [f64; 3], droop: f64, e: Cell, sideways: bool, color: f64 -> Rgb, lean: [f64; 3]) {
+    let last = (path.len() - 1).to_f64()
+    let rows: Vec<Vec<[f64; 3]>> = []
+    let uvs: Vec<Vec<[f64; 2]>> = []
+    for i in 0..path.len() {
+        let t = i.to_f64() / last
+        let w = wide(t)
+        let row: Vec<[f64; 3]> = []
+        let places: Vec<[f64; 2]> = []
+        for k in [-1.0f64, 0.0, 1.0] {
+            row.push([path[i][0] + side[0] * k * w, path[i][1] - std.f64.abs(k) * droop * w, path[i][2] + side[2] * k * w])
+            let h = (k + 1.0) / 2.0
+            places.push(if sideways { [lerp(e.l, e.r, t), lerp(e.b, e.t, h)] } else { [lerp(e.l, e.r, h), lerp(e.b, e.t, t)] })
+        }
+        rows.push(row)
+        uvs.push(places)
+    }
+    s.leaf(rows, uvs, { r => color(r.to_f64() / last) }, { c =>
+        let k = c.to_f64() - 1.0
+        unit([lean[0] + side[0] * k * 0.35, 1.0, lean[2] + side[2] * k * 0.35])
+    })
+}
+
+/// Whorls of drooping boughs around a straight trunk.
+pub fn fir(mut s: Sculpt, mut dice: sultan.chance.Dice, far: bool) {
+    let tall = dice.between(80.0, 94.0)
+    limb(mut s, [ball(0.0, -3.0, 0.0, 3.4), ball(0.0, 9.0, 0.0, 2.6), ball(0.0, tall * 0.55, 0.0, 1.6), ball(0.0, tall * 0.96, 0.0, 0.4)], if far { 4 } else { 7 }, PINE)
+    let whorls: u64 = if far { 6 } else { 13 }
+    let dark = rgb(0.105, 0.185, 0.115)
+    let light = rgb(0.205, 0.355, 0.2) // no redder, or the seasons take it for a fruit tree
+    for w in 0..whorls {
+        let t = w.to_f64() / (whorls - 1).to_f64()
+        let reach = lerp(25.0, 6.0, std.f64.pow(t, 0.9))
+        let many: u64 = if far { 5 } else { sultan.number.round(lerp(8.0, 5.0, t)).to_u64() }
+        let turn = dice.roll() * 6.0
+        for k in 0..many {
+            let a = turn + (k.to_f64() + dice.between(-0.2, 0.2)) / many.to_f64() * std.f64.PI * 2.0
+            let long = reach * dice.between(0.8, 1.14)
+            let cos = std.f64.cos(a)
+            let sin = std.f64.sin(a)
+            let y = lerp(11.0, tall * 0.9, t) + dice.between(-2.0, 2.0)
+            let rise = lerp(-1.0, 5.0, t)
+            let fall = lerp(9.0, 3.0, t)
+            let tone = dice.between(0.85, 1.12)
+            let steps: Vec<f64> = if far { [0.0, 1.0] } else { [0.0, 0.55, 1.0] }
+            let path: Vec<[f64; 3]> = [[cos * long * d, y + rise * d - fall * d * d, sin * long * d] for d in steps]
+            let picture = boughs()[dice.pick(2)]
+            let half = long * (if far { 0.66 } else { 0.56 })
+            branch(mut s, path, { _ => half }, [-sin, 0.0, cos], 0.16, picture, false, { d => shade(mix(dark, light, d * 0.75 + t * 0.25), tone) }, [cos * 0.55, 0.0, sin * 0.55])
+        }
+    }
+    // the leading shoot
+    for a in [0.4f64, 1.97] {
+        let path: Vec<[f64; 3]> = [[0.0, tall * 0.86, 0.0], [0.0, tall * 1.06, 0.0]]
+        branch(mut s, path, { _ => 5.0 }, [std.f64.cos(a), 0.0, std.f64.sin(a)], 0.0, boughs()[0], false, { _ => light }, [0.0, 0.0, -0.4])
+    }
+}
+
+/// Masses of leaves: sprays that face outwards from the middle of every lump.
+priv fn crown(mut s: Sculpt, lumps: Vec<Ball>, many: u64, size: f64, pictures: Vec<Cell>, leaf: Rgb, mut dice: sultan.chance.Dice) {
+    let top = -sultan.number.INFINITY
+    let low = sultan.number.INFINITY
+    let middle = NOWHERE
+    for l in lumps {
+        top = sultan.number.max(top, l.at[1] + l.r)
+        low = sultan.number.min(low, l.at[1] - l.r)
+        for k in 0..3u64 { middle[k] += l.at[k] }
+    }
+    for k in 0..3u64 { middle[k] /= lumps.len().to_f64() }
+    for l in lumps {
+        let c = l.at
+        let r = l.r
+        let start = dice.roll() * 6.0
+        let tone = dice.between(0.88, 1.1)
+        for i in 0..many {
+            // evenly over a ball, less of it below
+            let up = 1.0 - (i.to_f64() + 0.5) / many.to_f64() * 1.7
+            let flat = std.f64.sqrt(sultan.number.max(0.0, 1.0 - up * up))
+            let a = start + i.to_f64() * 2.39996
+            let d: [f64; 3] = [std.f64.cos(a) * flat, up, std.f64.sin(a) * flat]
+            let deep = if i % 4 == 3 { 0.4 } else { dice.between(0.72, 0.95) }
+            let at: [f64; 3] = [c[0] + d[0] * r * deep, c[1] + d[1] * r * deep * 0.88, c[2] + d[2] * r * deep]
+            let fx = d[0] + dice.between(-0.6, 0.6)
+            let fy = d[1] + dice.between(-0.3, 0.8)
+            let fz = d[2] + dice.between(-0.6, 0.6)
+            let out = unit([at[0] - middle[0], (at[1] - middle[1]) * 1.2 + r * 0.25, at[2] - middle[2]])
+            let bright = lerp(0.58, 1.34, (at[1] - low) / (top - low)) * lerp(0.62, 1.0, (deep - 0.4) / 0.5) * tone * dice.between(0.88, 1.12)
+            let half = r * size * dice.between(0.85, 1.15)
+            let picture = pictures[dice.pick(pictures.len())]
+            let spin = dice.roll() * 6.28
+            spray(mut s, at, [fx, fy, fz], unit([out[0] + d[0] * 0.7, out[1] + d[1] * 0.7 + 0.25, out[2] + d[2] * 0.7]), half, picture, shade(leaf, bright), spin)
+        }
+    }
+}
+
+/// A spreading crown on forking limbs.
+pub fn oak(mut s: Sculpt, mut dice: sultan.chance.Dice, far: bool) {
+    limb(mut s, [ball(0.0, -3.0, 0.0, 6.4), ball(0.2, 4.0, 0.0, 4.2), ball(0.8, 17.0, 0.4, 3.3), ball(0.4, 32.0, 0.0, 2.4), ball(0.0, 52.0, 0.0, 1.0)], if far { 5 } else { 8 }, BARK)
+    let lumps: Vec<Ball> = [ball(0.0, 58.0, 0.0, 15.0)]
+    let spread: u64 = if far { 5 } else { 7 }
+    let turn = dice.roll() * 6.0
+    for i in 0..spread {
+        let a = turn + (i.to_f64() + dice.roll() * 0.5) / spread.to_f64() * std.f64.PI * 2.0
+        let out = dice.between(15.0, 23.0)
+        let at: [f64; 3] = [std.f64.cos(a) * out, dice.between(36.0, 50.0), std.f64.sin(a) * out]
+        lumps.push(Ball { at, r: dice.between(10.0, 14.5) })
+        if far { continue }
+        let low = 17.0 + (i % 3).to_f64() * 4.0
+        let fork = (i % 2).to_f64() * 3.0
+        limb(mut s, [ball(0.5, low, 0.0, 2.0), ball(at[0] * 0.45, 29.0 + fork, at[2] * 0.45, 1.4), ball(at[0] * 0.95, at[1] + 2.0, at[2] * 0.95, 0.5)], 5, BARK)
+        // forks that show when the leaves are gone
+        for side in [-0.45f64, 0.4] {
+            let b = a + side
+            let reach = out * dice.between(0.95, 1.25)
+            let rise = at[1] + dice.between(4.0, 13.0)
+            limb(mut s, [ball(at[0] * 0.5, 30.0 + fork, at[2] * 0.5, 0.9), ball(std.f64.cos(b) * reach, rise, std.f64.sin(b) * reach, 0.25)], 3, BARK)
+        }
+    }
+    for i in 0..(if far { 1u64 } else { 3u64 }) {
+        let a = turn + 0.5 + i.to_f64() * 2.1
+        let y = dice.between(57.0, 65.0)
+        lumps.push(ball(std.f64.cos(a) * 11.0, y, std.f64.sin(a) * 11.0, dice.between(9.0, 13.0)))
+    }
+    crown(mut s, lumps, if far { 5 } else { 13 }, if far { 1.0 } else { 0.78 }, broad(), LEAF, mut dice)
+    for l in lumps { skeleton(mut s, l.at, l.r * 1.1, if far { 3 } else { 5 }) }
+}
+
+/// A leaning trunk under a crown of arching feathered fronds.
+pub fn palm(mut s: Sculpt, mut dice: sultan.chance.Dice, far: bool) {
+    let lean = dice.between(8.0, 17.0)
+    let tall = dice.between(58.0, 68.0)
+    let rings: u64 = if far { 3 } else { 9 }
+    let trunk: Vec<Ball> = []
+    for i in 0..=rings {
+        let t = i.to_f64() / rings.to_f64()
+        trunk.push(ball(lean * t * t, lerp(-3.0, tall, t), std.f64.sin(t * 3.0) * 1.5, lerp(3.4, 1.7, std.f64.pow(t, 0.5))))
+    }
+    limb(mut s, trunk, if far { 4 } else { 7 }, TRUNK)
+    let top: [f64; 3] = [lean, tall, std.f64.sin(3.0) * 1.5]
+    let fronds: u64 = if far { 13 } else { 30 }
+    for f in 0..fronds {
+        // the young ones stand up, the oldest hang down along the trunk and are dry
+        let age = f.to_f64() / (fronds - 1).to_f64()
+        let a = f.to_f64() * 2.39996 + dice.between(-0.2, 0.2)
+        let long = lerp(24.0, 33.0, sultan.number.min(1.0, age * 2.0)) * dice.between(0.9, 1.1)
+        let cos = std.f64.cos(a)
+        let sin = std.f64.sin(a)
+        let rise = lerp(30.0, -2.0, std.f64.pow(age, 0.8))
+        let fall = lerp(16.0, 27.0, age)
+        let green = if age > 0.94 { rgb(0.33, 0.27, 0.16) } else { mix(rgb(0.27, 0.45, 0.17), rgb(0.135, 0.29, 0.115), age * 0.8 + dice.roll() * 0.2) }
+        let steps: Vec<f64> = if far { [0.0, 0.5, 1.0] } else { [0.0, 0.2, 0.42, 0.65, 0.85, 1.0] }
+        let path: Vec<[f64; 3]> = []
+        for t in steps {
+            let out = long * t * (1.0 - 0.18 * t * (0.4 + age))
+            path.push([top[0] + cos * out, top[1] + rise * t - fall * t * t, top[2] + sin * out])
+        }
+        branch(mut s, path, { t => 7.2 - 2.0 * t }, [-sin, 0.0, cos], 0.5, frond(), true, { t => shade(green, 0.72 + 0.42 * t) }, [cos * 0.5, 0.0, sin * 0.5])
+    }
+}
+
+/// A bush, or the crown of a small tree, that sits on a point.
+priv fn bush(mut s: Sculpt, at: [f64; 3], r: f64, leaf: Rgb, mut dice: sultan.chance.Dice, many: u64, pictures: Vec<Cell>) {
+    let lumps: Vec<Ball> = [ball(at[0], at[1] + r * 0.95, at[2], r * 0.75)]
+    for i in 0..3u64 {
+        let a = i.to_f64() * 2.1 + dice.roll()
+        let y = at[1] + r * dice.between(0.5, 0.8)
+        lumps.push(ball(at[0] + std.f64.cos(a) * r * 0.55, y, at[2] + std.f64.sin(a) * r * 0.55, r * dice.between(0.48, 0.64)))
+    }
+    crown(mut s, lumps, many, 0.95, pictures, leaf, mut dice)
+}
+
+/// An apple tree or another small tree by a house.
+pub fn sapling(mut s: Sculpt, at: [f64; 3], r: f64, leaf: Rgb, mut dice: sultan.chance.Dice) {
+    let row37 = at
+    let x = row37[0]
+    let y = row37[1]
+    let z = row37[2]
+    limb(mut s, [ball(x, y - 1.0, z, r * 0.17), ball(x + r * 0.05, y + r * 0.7, z, r * 0.12), ball(x, y + r * 1.7, z, r * 0.05)], 5, BARK)
+    for i in 0..3u64 {
+        let a = i.to_f64() * 2.1 + dice.roll()
+        let rise = y + r * dice.between(1.2, 1.6)
+        limb(mut s, [ball(x, y + r * 0.65, z, r * 0.07), ball(x + std.f64.cos(a) * r * 0.75, rise, z + std.f64.sin(a) * r * 0.75, r * 0.025)], 3, BARK)
+    }
+    bush(mut s, [x, y + r * 0.62, z], r, leaf, mut dice, 9, broad())
+    skeleton(mut s, [x, y + r * 1.4, z], r * 1.1, 7)
+}
+
+/// Bushes of the open land: a thicket, one with ferns at its foot, one with bare twigs.
+pub fn shrub(mut s: Sculpt, mut dice: sultan.chance.Dice, shape: u64) {
+    let leaf = shade(LEAF, 0.82 + shape.to_f64() * 0.08)
+    bush(mut s, [0.0, -0.6, 0.0], 7.6, leaf, mut dice, 7, thick())
+    let by = dice.roll() * 6.0
+    if shape > 0 {
+        bush(mut s, [std.f64.cos(by) * 8.0, -0.6, std.f64.sin(by) * 8.0], 4.8, shade(leaf, 1.08), mut dice, 5, if shape == 1 { broad() } else { thick() })
+    }
+    for i in 0..4u64 {
+        let a = by + 1.2 + i.to_f64() * 1.4
+        let r = dice.between(6.5, 9.0)
+        let foot: [f64; 3] = [std.f64.cos(a) * r, -0.3, std.f64.sin(a) * r]
+        if shape == 1 {
+            upright(mut s, foot, a, 4.6, 7.0, fern(), rgb(0.22, 0.37, 0.13), 0.3)
+        } else {
+            upright(mut s, foot, a, 4.0, 9.0, twigs(), shade(leaf, 0.95), 0.3)
+        }
+    }
+}
+
+/// A picture that stands on the ground, seen from both sides and leaning a little away from its foot.
+priv fn upright(mut s: Sculpt, foot: [f64; 3], yaw: f64, half: f64, tall: f64, e: Cell, color: Rgb, lean: f64) {
+    let row38 = foot
+    let x = row38[0]
+    let y = row38[1]
+    let z = row38[2]
+    let cos = std.f64.cos(yaw)
+    let sin = std.f64.sin(yaw)
+    let bx = sin * tall * lean
+    let bz = cos * tall * lean
+    let rows = sheet([x - cos * half, y, z - sin * half], [x + cos * half, y, z + sin * half], [x - cos * half - bx, y + tall, z - sin * half + bz], [x + cos * half - bx, y + tall, z + sin * half + bz])
+    s.leaf(rows, [[[e.l, e.b], [e.r, e.b]], [[e.l, e.t], [e.r, e.t]]], { r => shade(color, if r > 0 { 1.12 } else { 0.66 }) }, { _ => UP })
+}
+
+/// A drift of long grass.
+pub fn drift(mut s: Sculpt, mut dice: sultan.chance.Dice) {
+    for c in 0..22u64 {
+        let a = c.to_f64() * 2.4
+        let r = std.f64.sqrt(c.to_f64() / 22.0) * 19.0
+        let straw = dice.roll()
+        let tall = straw > 0.72
+        let wispy = !tall && straw > 0.55
+        let x = std.f64.cos(a) * r + dice.between(-2.5, 2.5)
+        let z = std.f64.sin(a) * r + dice.between(-2.5, 2.5)
+        let yaw = dice.roll() * 6.28
+        let half = dice.between(4.4, 6.4)
+        let color = mix(rgb(0.31, 0.35, 0.13), rgb(0.55, 0.48, 0.24), straw * 0.75 + dice.roll() * 0.25)
+        let picture = if tall { tall_grass() } else if wispy { wisps() } else { sward() }
+        upright(mut s, [x, -0.3, z], yaw, half, if tall { 8.5 } else if wispy { 8.0 } else { 5.4 }, picture, color, 0.2)
+    }
+}
+
+/// A clump of reeds at the water's edge, taller than a man.
+pub fn reeds(mut s: Sculpt, mut dice: sultan.chance.Dice) {
+    for c in 0..15u64 {
+        let a = c.to_f64() * 2.4
+        let r = std.f64.sqrt(c.to_f64() / 15.0) * 8.5
+        let old = dice.roll()
+        let yaw = dice.roll() * 6.28
+        let half = dice.between(2.6, 3.8)
+        let tall = dice.between(11.0, 15.5)
+        let color = mix(rgb(0.30, 0.38, 0.15), rgb(0.60, 0.50, 0.29), old * old)
+        upright(mut s, [std.f64.cos(a) * r, -0.4, std.f64.sin(a) * r], yaw, half, tall, if c % 3 > 0 { tall_grass() } else { wisps() }, color, 0.12)
+    }
+}
+
+/// The sheet of winter: 4 by 2 cells.
+priv fn dead(x: f64, y: f64) -> Cell { Cell { l: x / 4.0 + 0.002, b: y / 2.0 + 0.004, r: (x + 1.0) / 4.0 - 0.002, t: (y + 1.0) / 2.0 - 0.004 } }
+
+priv fn dead_bush(i: u64) -> Cell {
+    match i {
+        0 => dead(0.0, 1.0),
+        1 => dead(1.0, 1.0),
+        _ => dead(3.0, 1.0),
+    }
+}
+
+const WITHERED: [Rgb; 3] = [Rgb { r: 0.50, g: 0.39, b: 0.27 }, Rgb { r: 0.57, g: 0.46, b: 0.32 }, Rgb { r: 0.47, g: 0.30, b: 0.19 }]
+const BLEACHED: Rgb = Rgb { r: 0.72, g: 0.61, b: 0.42 }
+
+/// Bare twigs that spread from one foot to all sides, so that they fill the bush from above too.
+priv fn thicket(mut s: Sculpt, x: f64, z: f64, r: f64, bark: Rgb, mut dice: sultan.chance.Dice, planes: u64) {
+    let turn = dice.roll() * 6.0
+    for i in 0..planes {
+        let tall = r * dice.between(1.9, 2.3)
+        let color = shade(bark, dice.between(0.85, 1.15))
+        let picture = dead_bush((i + std.f64.floor(turn).to_u64()) % 3)
+        upright(mut s, [x, -0.4, z], turn + i.to_f64() / planes.to_f64() * std.f64.PI * 2.0, r * 1.35, tall, picture, color, if i > 0 { 0.42 } else { 0.05 })
+    }
+}
+
+/// What is left of a shrub in winter: bare twigs, brambles and dead stalks at its foot.
+pub fn bare_shrub(mut s: Sculpt, mut dice: sultan.chance.Dice, shape: u64) {
+    let bark = match shape {
+        0 => rgb(0.37, 0.29, 0.22),
+        1 => rgb(0.40, 0.27, 0.20),
+        _ => rgb(0.35, 0.30, 0.24),
+    }
+    thicket(mut s, 0.0, 0.0, 7.2, bark, mut dice, 6)
+    let by = dice.roll() * 6.0
+    if shape > 0 { thicket(mut s, std.f64.cos(by) * 8.0, std.f64.sin(by) * 8.0, 4.6, shade(bark, 1.1), mut dice, 5) }
+    for i in 0..4u64 {
+        let a = by + 1.2 + i.to_f64() * 1.4
+        let r = dice.between(6.5, 9.5)
+        let k = dice.pick(3)
+        let x = std.f64.cos(a) * r
+        let z = std.f64.sin(a) * r
+        if i == shape {
+            upright(mut s, [x, -0.4, z], a, 6.0, 8.0, dead(2.0, 1.0), rgb(0.36, 0.20, 0.16), 0.35)
+        } else {
+            let yaw = dice.roll() * 6.28
+            let tall = dice.between(8.0, 10.0)
+            let odd = i % 2 == 1
+            upright(mut s, [x, -0.3, z], yaw, 4.2, tall, if odd { dead(k.to_f64(), 0.0) } else { dead(3.0, 0.0) }, if odd { WITHERED[k] } else { BLEACHED }, 0.15)
+        }
+    }
+}
+
+/// What is left of a drift of long grass: dead stalks standing apart, and grass that the frost has broken.
+pub fn dead_drift(mut s: Sculpt, mut dice: sultan.chance.Dice) {
+    for c in 0..10u64 {
+        let a = c.to_f64() * 2.4
+        let r = std.f64.sqrt(c.to_f64() / 10.0) * 21.0
+        let k = dice.pick(3)
+        let stalks = dice.roll() < 0.6
+        let tall = dice.between(6.5, 10.5)
+        let x = std.f64.cos(a) * r + dice.between(-3.5, 3.5)
+        let z = std.f64.sin(a) * r + dice.between(-3.5, 3.5)
+        let yaw = dice.roll() * 6.28
+        let color = shade(if stalks { WITHERED[k] } else { BLEACHED }, dice.between(0.85, 1.15))
+        upright(mut s, [x, -0.3, z], yaw, tall * 0.48, if stalks { tall } else { tall * 0.75 }, if stalks { dead(k.to_f64(), 0.0) } else { dead(3.0, 0.0) }, color, 0.18)
+    }
+}
+
+/// A row of leaves between two places on the ground: a hedge, or vines. `foot` is the ground from 0 to 1 along it.
+pub fn hedge(mut s: Sculpt, foot: f64 -> [f64; 3], long: f64, half: f64, high: f64, leaf: Rgb, mut dice: sultan.chance.Dice, vines: bool) {
+    let n = std.num.max(2, sultan.number.round(long / (if vines { 2.6 } else { 2.1 })).to_u64())
+    let a = foot(0.0)
+    let b = foot(1.0)
+    let far = sultan.number.hypot(b[0] - a[0], b[2] - a[2])
+    let l = if far == 0.0 { 1.0 } else { far }
+    let side: [f64; 3] = [(b[2] - a[2]) / l, 0.0, -(b[0] - a[0]) / l]
+    for i in 0..=n {
+        let p = foot(sultan.number.clamp((i.to_f64() + dice.between(-0.4, 0.4)) / n.to_f64(), 0.0, 1.0))
+        let up = i % 3 == 1
+        let toward = if i % 2 == 1 { 1.0 } else { -1.0 }
+        let size = high * dice.between(0.48, 0.72)
+        let out = if up { 0.0 } else { toward * half * 0.45 }
+        let fx = dice.between(-0.4, 0.4)
+        let fz = dice.between(-0.4, 0.4)
+        let face: [f64; 3] = if up { [fx, 1.0, fz] } else { [side[0] * toward + fx, 0.45, side[2] * toward + fz] }
+        let picture = (if vines { broad() } else { thick() })[dice.pick(2)]
+        let color = shade(leaf, (if up { 1.12 } else { 0.82 }) * dice.between(0.85, 1.15))
+        let spin = dice.roll() * 6.28
+        spray(mut s, [p[0] + side[0] * out, p[1] + (if up { high * 0.82 } else { high * 0.5 }), p[2] + side[2] * out], face, unit([side[0] * toward * 0.5, 1.0, side[2] * toward * 0.5]), size, picture, color, spin)
+        // the twigs that show when the leaves are gone
+        if vines && i % 2 == 1 { continue }
+        let lean = (if i % 4 < 2 { 1.0 } else { -1.0 }) * high * 0.5
+        let off = ((i % 3).to_f64() - 1.0) * half * 0.4
+        let tip: [f64; 3] = [p[0] + side[0] * off * 2.4 - side[2] * lean, p[1] + high * (if up { 1.12 } else { 0.95 }), p[2] + side[2] * off * 2.4 + side[0] * lean]
+        bough(mut s, [p[0] + side[0] * off, p[1] - 0.2, p[2] + side[2] * off], tip, high * 0.42, if i % 2 == 1 { 0.5 } else { -0.4 }, BARK)
+    }
+}

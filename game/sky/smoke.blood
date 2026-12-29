@@ -1,0 +1,69 @@
+/// Plumes of smoke or spray that rise and drift by themselves on the graphics card.
+namespace sultan.smoke
+
+pub struct Look {
+    pub rise: f64
+    pub size: f64
+    /// Plumes a second.
+    pub rate: f64
+    pub young: [f64; 3]
+    pub old: [f64; 3]
+    pub density: f64
+    pub wind: [f64; 2] = [16.0, 7.0]
+    pub puffs: u64 = 7
+}
+
+/// Where a plume rises, how large it is, and a number from 0 to 1, so that no two look the same.
+@derive(Copy)
+pub struct Spot { pub x: f64, pub y: f64, pub z: f64, pub power: f64, pub seed: f64 }
+
+pub struct Smoke { priv mesh: u64, priv material: u64, priv count: u64, priv most: u64, priv look: Look }
+
+pub fn Smoke.new(mut s: sultan.stage.Stage, name: str, most: u64, move look: Look) -> Smoke needs { sultan.gl.Gl } {
+    let m = sultan.stage.Material.own(name, "sultanSmoke")
+    m.blended = true
+    m.culls = false
+    m.writes_depth = false
+    m.four("shape", [look.rise, look.size, look.rate, look.puffs.to_f64()])
+    m.pair("wind", look.wind[0], look.wind[1])
+    m.vector("old", look.old)
+    let material = s.add_material(move m)
+    let shape = sultan.shape.Shape.new()
+    for i in 0..look.puffs {
+        for row58 in [[-1.0f64, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]] {
+            let x = row58[0]
+            let y = row58[1]
+            sultan.shape.push3(mut shape.positions, x, y, i.to_f64()) }
+        shape.triangle(i * 4, i * 4 + 1, i * 4 + 2)
+        shape.triangle(i * 4, i * 4 + 2, i * 4 + 3)
+    }
+    let geometry = s.shape(shape, false)
+    let mesh = s.mesh(name, geometry, material)
+    s.meshes[mesh].always = true
+    s.meshes[mesh].alpha_index = 1003.0 // over the sheet and the mountains, under the rain
+    s.meshes[mesh].enabled = false
+    Smoke { mesh, material, count: 0, most, look: move look }
+}
+
+pub fn Smoke.set(mut k: Smoke, mut s: sultan.stage.Stage, spots: [Spot]) needs { sultan.gl.Gl } {
+    k.count = if spots.len() < k.most { spots.len() } else { k.most }
+    if k.count == 0 { return }
+    let places = Vec.with_capacity<f32>(k.count * 16)
+    for i in 0..k.count {
+        let p = spots[i]
+        for x in [p.power, 0.0, 0.0, 0.0, 0.0, p.seed + 0.001, 0.0, 0.0, 0.0, 0.0, p.power, 0.0, p.x, p.y, p.z, 1.0] { places.push(x.to_f32()) }
+    }
+    s.crowd(k.mesh, move places, [], true)
+}
+
+/// `strength` thins the smoke out, down to nothing at 0.
+pub fn Smoke.update(k: Smoke, mut s: sultan.stage.Stage, time: f64, eye_height: f64, strength: f64) {
+    let shown = k.count > 0 && strength > 0.01
+    s.meshes[k.mesh].enabled = shown
+    if !shown { return }
+    // puffs lie back towards the camera as far as it looks down
+    let lean = sultan.number.clamp(eye_height / 9000.0 + 0.55, 0.35, 0.97)
+    s.materials[k.material].vector("up", [0.0, std.f64.sqrt(1.0 - lean * lean), lean])
+    s.materials[k.material].number("time", time)
+    s.materials[k.material].four("young", [k.look.young[0], k.look.young[1], k.look.young[2], k.look.density * sultan.number.min(1.0, strength)])
+}

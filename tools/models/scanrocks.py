@@ -1,5 +1,5 @@
 """Blender -b --factory-startup --disable-autoexec -P tools/models/scanrocks.py -- MODELS OUT
-Light versions of the scanned rocks of Poly Haven (CC0). Writes public/models/rock.webp, rock-normal.webp and src/data/rock-models.json; a picture of them goes to OUT."""
+Light versions of the scanned rocks of Poly Haven (CC0). Writes public/models/rock.webp, rock-normal.webp and public/data/rock-models.json; a picture of them goes to OUT."""
 import os, sys, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from studio import *
@@ -48,7 +48,7 @@ want = np.array([.36, .325, .28])
 for asset, _, _, _, _, (cx, cy, k) in ROCKS.values():
     area = sheets[0][cy * 512:(cy + k) * 512, cx * 512:(cx + k) * 512]; mean = area.reshape(-1, 3).mean(0); print(asset, mean.round(3)); area *= want / mean * .8 + .2; grey = area.mean(2, keepdims=True); area[:] = grey * want / want.mean() * .45 + area * .55
 raw = [np.clip(a[::-1], 0, 1) for a in sheets]
-json.dump(dict(parts=parts, patches={}), open(f"{root}/src/data/rock-models.json", "w"), separators=(",", ":"))
+json.dump(dict(parts=parts, patches={}), open(f"{root}/public/data/rock-models.json", "w"), separators=(",", ":"))
 for a, f in zip(raw, ("rock", "rock-normal")):
     im = bpy.data.images.new(f, N, N, alpha=False); im.colorspace_settings.name = "Non-Color" if "n" in f else "sRGB"
     im.pixels.foreach_set(np.dstack([a[::-1], np.ones((N, N))]).astype(np.float32).ravel()); im.filepath_raw = f"{out}/{f}.png"; im.file_format = "PNG"; im.save()

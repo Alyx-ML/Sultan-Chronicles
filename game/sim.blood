@@ -1,0 +1,1400 @@
+/// The strategy simulation: realms, provinces, armies, wars, economy and diplomacy.
+/// It knows nothing about pictures; the scene and the interface read its state and draw it.
+/// One tick = one hour; income, upkeep and recruits arrive once a day, at midnight.
+/// Everything random comes from `Sim.rand`, so the same orders always lead to the same game.
+namespace sultan.sim
+
+pub const REGIMENT: f64 = 1000.0
+/// Units of the scene to one pixel of the atlas.
+pub const MAP_SCALE: f64 = 10.0
+pub const SAVE_VERSION: i64 = 2
+
+pub const REGIMENT_GOLD: f64 = 25.0
+pub const REGIMENT_HOURS: i64 = 24
+pub const FORT_GOLD: f64 = 70.0
+pub const FORT_HOURS: i64 = 96
+pub const COLONIZE_GOLD: f64 = 50.0
+pub const COLONIZE_HOURS: i64 = 72
+pub const IMPROVE_GOLD: f64 = 20.0
+pub const DEVELOP_HOURS: i64 = 48
+
+pub fn develop_gold(dev: i64) -> f64 { (40 + dev * 15).to_f64() }
+
+@derive(Copy, Eq)
+pub enum BuildKind { Regiment, Fort, Develop, Colonize }
+
+@derive(Copy, Eq)
+pub enum Pact { Alliance, NonAggression, Trade }
+
+@derive(Copy, Eq)
+pub enum Tone { Info, War, Good, Bad }
+
+@derive(Copy, Eq)
+pub enum Terms { White, Demands, Surrender }
+
+@derive(Copy, Eq)
+pub enum Side { Attackers, Defenders }
+
+@derive(Copy, Eq)
+pub enum Link { None, Land, Sea }
+
+@derive(Copy)
+pub struct BuildOrder { pub kind: BuildKind, pub realm: i64, pub hours: i64, pub total: i64 }
+
+@derive(Copy)
+pub struct Siege { pub realm: i64, pub progress: f64, pub needed: f64 }
+
+/// What changes about a province; the rest is in `World.provinces` under the same number.
+pub struct Province {
+    pub id: i64
+    pub owner: i64
+    pub controller: i64
+    pub dev: i64
+    pub forts: i64
+    pub siege: Option<Siege>
+    pub queue: Vec<BuildOrder>
+}
+
+pub struct Realm {
+    pub id: i64
+    /// With the title, as in "Sultan of Gonk".
+    pub name: str
+    /// Without it, as in "Gonk".
+    pub land: str
+    /// Name and banner the player gave their realm; missing for the Sultans of the atlas.
+    pub ruler: Option<str>
+    pub arms: Option<sultan.heraldry.Arms>
+    pub color: str
+    pub capital: i64
+    pub gold: f64
+    pub manpower: f64
+    pub exhaustion: f64
+    pub alive: bool
+    pub last_income: f64
+    pub last_manpower: f64
+    /// Hour until which each other realm wants to hear no more compliments.
+    pub improve_cooldown: Map<i64, i64>
+    /// Hour of the game in which its last war began.
+    pub last_war: i64
+}
+
+pub struct Army {
+    pub id: i64
+    pub realm: i64
+    pub province: i64
+    pub men: f64
+    pub max: f64
+    pub morale: f64
+    pub path: Vec<i64>
+    /// Hours travelled on the current edge.
+    pub progress: f64
+    pub edge_hours: f64
+    pub retreating: bool
+    pub in_battle: bool
+    pub general: Option<str>
+}
+
+pub struct War {
+    pub id: i64
+    pub name: str
+    /// In the order in which they joined.
+    pub attackers: Vec<i64>
+    pub defenders: Vec<i64>
+    pub leader_a: i64
+    pub leader_d: i64
+    /// Hour of the game in which it began.
+    pub start: i64
+    /// From the attackers' point of view, -100..100.
+    pub score: f64
+    pub battle_score: f64
+}
+
+pub struct LogEntry {
+    pub day: i64
+    pub text: str
+    pub tone: Tone
+    /// Where it happened, so the interface can take the player there; -1 for nowhere.
+    pub province: i64
+}
+
+@derive(Copy)
+pub struct Offer { pub war: i64, pub from: i64, pub to: i64, pub kind: Terms }
+
+@derive(Copy)
+pub struct Income {
+    pub tax: f64
+    pub trade: f64
+    pub army_upkeep: f64
+    pub fort_upkeep: f64
+    pub upkeep: f64
+    pub net: f64
+    pub manpower: f64
+}
+
+pub struct Sim {
+    pub world: sultan.world.World
+    /// Hours since the start of the first day. The game opens in the morning.
+    pub hour: i64
+    pub player: i64
+    pub provinces: Vec<Province>
+    pub realms: Vec<Realm>
+    pub armies: Vec<Army>
+    pub wars: Vec<War>
+    /// By `pair_key`.
+    pub relations: Map<i64, f64>
+    pub pacts: Map<i64, Pact>
+    pub truces: Map<i64, i64>
+    pub log: Vec<LogEntry>
+    /// Entries ever written; the log itself only keeps the latest.
+    pub log_count: u64
+    pub offers: Vec<Offer>
+    /// Ids of wars the player was just dragged into.
+    pub alerts: Vec<i64>
+    pub map_dirty: bool
+    pub winner: i64
+    /// Provinces with a battle this hour.
+    pub battles: Vec<i64>
+    pub next_army: i64
+    pub next_war: i64
+    pub rng: u64
+    pub road_links: Set<i64>
+}
+
+priv fn at(id: i64) -> u64 { id.to_u64() }
+
+/// One number for two realms or two provinces, whichever comes first.
+pub fn pair_key(a: i64, b: i64) -> i64 { if a < b { a * 4096 + b } else { b * 4096 + a } }
+pub fn pair_low(key: i64) -> i64 { key / 4096 }
+pub fn pair_high(key: i64) -> i64 { key % 4096 }
+priv fn pair_has(key: i64, id: i64) -> bool { pair_low(key) == id || pair_high(key) == id }
+
+pub fn land_of(name: str) -> str {
+    let from = try { name.find("Sultan of ")? } catch { NotFound {} => return name.clone() }
+    "${name[0..from]}${name[(from + 10)..name.len()]}"
+}
+
+/// Fighting strength: tired men count for less, a general for more.
+pub fn Army.power(a: Army) -> f64 {
+    a.men * (0.35 + 0.65 * a.morale) * (if a.general is .Some(_) { 1.2 } else { 1.0 })
+}
+
+/// Where its orders take it in the end.
+pub fn Army.goal(a: Army) -> i64 { if a.path.is_empty() { a.province } else { a.path[a.path.len() - 1] } }
+
+pub fn War.side(w: War, side: Side) -> [i64] {
+    match side {
+        .Attackers => w.attackers.view_of(),
+        .Defenders => w.defenders.view_of(),
+    }
+}
+
+pub fn War.has(w: War, realm: i64) -> bool { w.attackers.contains(realm) || w.defenders.contains(realm) }
+
+pub fn War.opposed(w: War, a: i64, b: i64) -> bool {
+    (w.attackers.contains(a) && w.defenders.contains(b)) || (w.defenders.contains(a) && w.attackers.contains(b))
+}
+
+pub fn fmt_men(n: f64) -> str {
+    if n >= 1000.0 {
+        let k = sultan.number.fixed(n / 1000.0, if n >= 10000.0 { 0 } else { 1 })
+        return "${k}k"
+    }
+    sultan.number.plain(sultan.number.round(n))
+}
+
+/// "5 hours", "2 days 4 hours", or "2d 4h" where space is short.
+pub fn fmt_span(hours: f64, short: bool) -> str {
+    let h = sultan.number.max(1.0, std.f64.ceil(hours)).to_i64()
+    let days = h / 24
+    let rest = h % 24
+    let out = ""
+    if days > 0 { out.push(if short { "${days}d" } else if days == 1 { "1 day" } else { "$days days" }) }
+    if rest > 0 {
+        if days > 0 { out.push(" ") }
+        out.push(if short { "${rest}h" } else if rest == 1 { "1 hour" } else { "$rest hours" })
+    }
+    out
+}
+
+pub fn Sim.new(move world: sultan.world.World) -> Sim {
+    let roads: Set<i64> = Set.new()
+    for l in world.roads { roads.insert(pair_key(l[0], l[1])) }
+
+    let provinces: Vec<Province> = []
+    for p in world.provinces {
+        let dev = std.num.min(6, 1 + p.cities * 2 + p.ports + p.road)
+        provinces.push(Province { id: p.id, owner: p.owner, controller: p.owner, dev, forts: p.forts, siege: .None, queue: [] })
+    }
+
+    let realms: Vec<Realm> = []
+    for r in world.realms {
+        let owned = provinces.count({ p => p.owner == r.id }).to_f64()
+        realms.push(Realm {
+            id: r.id,
+            name: r.name.clone(),
+            land: land_of(r.name),
+            ruler: .None,
+            arms: .None,
+            color: r.color.clone(),
+            capital: r.capital,
+            gold: 80.0 + owned * 3.0,
+            manpower: 3000.0 + owned * 700.0,
+            exhaustion: 0.0,
+            alive: owned > 0.0,
+            last_income: 0.0,
+            last_manpower: 0.0,
+            improve_cooldown: Map.new(),
+            last_war: -9999,
+        })
+    }
+
+    let relations: Map<i64, f64> = Map.new()
+    for r in world.relations { relations.insert(pair_key(r[0], r[1]), r[2].to_f64()) }
+    let pacts: Map<i64, Pact> = Map.new()
+    for p in world.pacts {
+        let kind: Pact = match p[2] {
+            0 => .Alliance,
+            1 => .NonAggression,
+            _ => .Trade,
+        }
+        pacts.insert(pair_key(p[0], p[1]), kind)
+    }
+
+    let log: Vec<LogEntry> = []
+    let told = world.history.len()
+    for i in (if told > 8 { told - 8 } else { 0 })..told {
+        let tale = world.history[i]
+        log.push(LogEntry { day: 0, text: "[${tale.when}] ${tale.text}", tone: .Info, province: -1 })
+    }
+
+    let s = Sim {
+        world,
+        hour: 8,
+        player: -1,
+        provinces,
+        realms,
+        armies: [],
+        wars: [],
+        relations,
+        pacts,
+        truces: Map.new(),
+        log,
+        log_count: 0,
+        offers: [],
+        alerts: [],
+        map_dirty: true,
+        winner: -1,
+        battles: [],
+        next_army: 1,
+        next_war: 1,
+        rng: 1622,
+        road_links: roads,
+    }
+
+    // starting armies: a main host at the capital plus garrisons in strongholds
+    for id in 0..s.realms.len().to_i64() {
+        if !s.realms[at(id)].alive { continue }
+        let owned = s.owned_count(id)
+        let total = 2000.0 + owned.to_f64() * 450.0
+        let most = owned / 14
+        let forts: Vec<i64> = []
+        for p in s.provinces {
+            if p.owner == id && p.forts > 0 && p.id != s.realms[at(id)].capital && forts.len().to_i64() < most { forts.push(p.id) }
+        }
+        let n = forts.len().to_f64()
+        let garrison = if forts.is_empty() { 0.0 } else { sultan.number.round(total * 0.35 / n / REGIMENT) * REGIMENT }
+        let main = sultan.number.max(REGIMENT, sultan.number.round((total - garrison * n) / REGIMENT) * REGIMENT)
+        let home = s.capital_of(id)
+        let host = s.spawn_army(id, home, main)
+        if !s.world.heroes.is_empty() && s.world.heroes[0].realm == id {
+            let name = s.world.heroes[0].name.clone()
+            s.armies[host].general = .Some(name)
+        }
+        for f in forts {
+            if garrison > 0.0 { let _ = s.spawn_army(id, f, garrison) }
+        }
+    }
+    s.add_log("The atlas chronicle ends in Winter 1621. A new age of Sultans begins.", .Good, -1)
+    s
+}
+
+// ---------- helpers ----------
+
+/// Whole days since the start, for dates.
+pub fn Sim.day(s: Sim) -> i64 { s.hour / 24 }
+
+pub fn Sim.rand(mut s: Sim) -> f64 {
+    s.rng = s.rng * 16807 % 2147483647
+    s.rng.to_f64() / 2147483647.0
+}
+
+/// `province` is where it happened, or -1.
+pub fn Sim.add_log(mut s: Sim, text: str, tone: Tone, province: i64) {
+    let day = s.day()
+    s.log.push(LogEntry { day, text: text.clone(), tone, province })
+    s.log_count += 1
+    if s.log.len() > 200 { let _ = s.log.try_remove(0) }
+}
+
+/// Gives a realm the ruler, name and banner the player made, or without one those of the atlas.
+pub fn Sim.set_identity(mut s: Sim, realm: i64, identity: Option<sultan.heraldry.Identity>) {
+    let i = at(realm)
+    match identity {
+        .Some(own) => {
+            s.realms[i].land = own.land.clone()
+            s.realms[i].name = "${own.title} of ${own.land}"
+            s.realms[i].color = own.arms.field.clone()
+            s.realms[i].ruler = .Some(own.ruler.clone())
+            s.realms[i].arms = .Some(own.arms.clone())
+        }
+        .None => {
+            let name = s.world.realms[i].name.clone()
+            let color = s.world.realms[i].color.clone()
+            s.realms[i].land = land_of(name)
+            s.realms[i].name = name
+            s.realms[i].color = color
+            s.realms[i].ruler = .None
+            s.realms[i].arms = .None
+        }
+    }
+}
+
+pub fn Sim.arms_of(s: Sim, realm: i64) -> sultan.heraldry.Arms {
+    let r = s.realms[at(realm)]
+    match r.arms {
+        .Some(own) => own.clone(),
+        .None => sultan.heraldry.atlas_arms(realm, r.color),
+    }
+}
+
+pub fn Sim.realm_name(s: Sim, id: i64) -> str { if id >= 0 { s.realms[at(id)].name.clone() } else { "Free tribes" } }
+pub fn Sim.short_name(s: Sim, id: i64) -> str { if id >= 0 { s.realms[at(id)].land.clone() } else { "Free tribes" } }
+
+/// The seat of a realm. One that has lost it moves to its best province.
+pub fn Sim.capital_of(mut s: Sim, realm: i64) -> i64 {
+    let seat = s.realms[at(realm)].capital
+    if seat >= 0 && at(seat) < s.provinces.len() && s.provinces[at(seat)].owner == realm { return seat }
+    let best: i64 = -1
+    let most: i64 = 0
+    for p in s.provinces {
+        if p.owner != realm { continue }
+        let worth = p.dev + s.world.provinces[at(p.id)].cities * 3
+        if best < 0 || worth > most {
+            best = p.id
+            most = worth
+        }
+    }
+    if best < 0 { return seat }
+    s.realms[at(realm)].capital = best
+    best
+}
+
+pub fn Sim.relation(s: Sim, a: i64, b: i64) -> f64 { s.relations.get_cloned(pair_key(a, b)) ?? 0.0 }
+
+pub fn Sim.add_relation(mut s: Sim, a: i64, b: i64, v: f64) {
+    if a == b || a < 0 || b < 0 { return }
+    let now = s.relation(a, b)
+    s.relations.insert(pair_key(a, b), sultan.number.clamp(now + v, -100.0, 100.0))
+}
+
+pub fn Sim.pact(s: Sim, a: i64, b: i64) -> Option<Pact> { s.pacts.get_cloned(pair_key(a, b)) }
+
+pub fn Sim.allied(s: Sim, a: i64, b: i64) -> bool { a != b && s.pact(a, b) is .Some(.Alliance) }
+
+pub fn Sim.hostile(s: Sim, a: i64, b: i64) -> bool {
+    if a == b || a < 0 || b < 0 { return false }
+    for w in s.wars {
+        if w.opposed(a, b) { return true }
+    }
+    false
+}
+
+pub fn Sim.friendly(s: Sim, a: i64, b: i64) -> bool {
+    if a == b { return true }
+    if a < 0 || b < 0 { return false }
+    if s.allied(a, b) { return true }
+    for w in s.wars {
+        if (w.attackers.contains(a) && w.attackers.contains(b)) || (w.defenders.contains(a) && w.defenders.contains(b)) { return true }
+    }
+    false
+}
+
+pub fn Sim.at_war(s: Sim, a: i64) -> bool { s.wars.any({ w => w.has(a) }) }
+
+/// The place in `wars` of the one two realms fight in.
+pub fn Sim.war_between(s: Sim, a: i64, b: i64) -> Option<u64> { s.wars.find_index({ w => w.opposed(a, b) }) }
+
+pub fn Sim.war_at(s: Sim, id: i64) -> Option<u64> { s.wars.find_index({ w => w.id == id }) }
+pub fn Sim.army_at(s: Sim, id: i64) -> Option<u64> { s.armies.find_index({ a => a.id == id }) }
+
+pub fn Sim.truce_until(s: Sim, a: i64, b: i64) -> i64 { s.truces.get_cloned(pair_key(a, b)) ?? -1 }
+
+pub fn Sim.can_enter(s: Sim, realm: i64, pid: i64) -> bool {
+    let owner = s.provinces[at(pid)].owner
+    let holder = s.provinces[at(pid)].controller
+    if holder < 0 && owner < 0 { return true }
+    s.friendly(realm, holder) || s.hostile(realm, holder) || s.friendly(realm, owner)
+}
+
+pub fn Sim.link(s: Sim, a: i64, b: i64) -> Link {
+    let p = s.world.provinces[at(a)]
+    if p.n.contains(b) { .Land } else if p.sea.contains(b) { .Sea } else { .None }
+}
+
+pub fn Sim.edge_hours(s: Sim, a: i64, b: i64) -> f64 {
+    let p = s.world.provinces[at(a)]
+    let q = s.world.provinces[at(b)]
+    let far = sultan.number.hypot(p.x - q.x, p.y - q.y)
+    if s.link(a, b) is .Sea { return sultan.number.max(4.0, far / 18.0) }
+    let speed = 9.0 * q.kind().pace()
+    if s.road_links.contains(pair_key(a, b)) { speed *= 1.6 }
+    sultan.number.max(2.0, far / speed)
+}
+
+/// Neighbours over land, then over sea.
+pub fn Sim.around(s: Sim, pid: i64) -> Vec<i64> {
+    let p = s.world.provinces[at(pid)]
+    let out = p.n.clone()
+    for v in p.sea { out.push(v) }
+    out
+}
+
+/// Dijkstra over land neighbours and sea lanes, honouring military access. `detour` is how many hours each province
+/// is worth avoiding; it may be empty.
+pub fn Sim.find_path(s: Sim, realm: i64, from: i64, to: i64, detour: [f64]) -> Option<Vec<i64>> {
+    if from == to { return .Some([]) }
+    let n = s.provinces.len()
+    let dist = Vec.filled<f64>(n, sultan.number.INFINITY)
+    let prev = Vec.filled<i64>(n, -1)
+    let done = Vec.filled<bool>(n, false)
+    dist[at(from)] = 0.0
+    loop {
+        let u: i64 = -1
+        let best = sultan.number.INFINITY
+        for i in 0..n {
+            if !done[i] && dist[i] < best {
+                best = dist[i]
+                u = i.to_i64()
+            }
+        }
+        if u < 0 { return .None }
+        if u == to { break }
+        done[at(u)] = true
+        for v in s.around(u) {
+            if done[at(v)] { continue }
+            if !s.can_enter(realm, v) {
+                if v == to { return .None }
+                continue
+            }
+            let extra = if v != to && !detour.is_empty() { detour[at(v)] } else { 0.0 }
+            let next = dist[at(u)] + s.edge_hours(u, v) + extra
+            if next < dist[at(v)] {
+                dist[at(v)] = next
+                prev[at(v)] = u
+            }
+        }
+    }
+    .Some(trace(prev, from, to))
+}
+
+/// The way from one province to another, by where each was reached from.
+priv fn trace(prev: Vec<i64>, from: i64, to: i64) -> Vec<i64> {
+    let path: Vec<i64> = []
+    let v = to
+    while v != from {
+        path.push(v)
+        v = prev[at(v)]
+    }
+    path.reverse()
+    path
+}
+
+pub fn Sim.path_hours(s: Sim, from: i64, path: Vec<i64>) -> f64 {
+    let t: f64 = 0.0
+    let a = from
+    for b in path {
+        t += s.edge_hours(a, b)
+        a = b
+    }
+    t
+}
+
+// ---------- armies ----------
+
+/// Returns its place in `armies`.
+pub fn Sim.spawn_army(mut s: Sim, realm: i64, province: i64, men: f64) -> u64 {
+    let id = s.next_army
+    s.next_army += 1
+    s.armies.push(Army {
+        id,
+        realm,
+        province,
+        men,
+        max: men,
+        morale: 1.0,
+        path: [],
+        progress: 0.0,
+        edge_hours: 0.0,
+        retreating: false,
+        in_battle: false,
+        general: .None,
+    })
+    s.armies.len() - 1
+}
+
+/// Ids of the armies in a province.
+pub fn Sim.armies_in(s: Sim, pid: i64) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for a in s.armies {
+        if a.province == pid { out.push(a.id) }
+    }
+    out
+}
+
+pub fn Sim.realm_men(s: Sim, realm: i64) -> f64 {
+    let m: f64 = 0.0
+    for a in s.armies {
+        if a.realm == realm { m += a.men }
+    }
+    m
+}
+
+pub fn Sim.side_men(s: Sim, realms: [i64]) -> f64 {
+    let m: f64 = 0.0
+    for r in realms { m += s.realm_men(r) }
+    m
+}
+
+pub fn Sim.order(mut s: Sim, army: i64, target: i64, detour: [f64]) -> bool {
+    let .Some(i) = s.army_at(army) else { return false }
+    if s.armies[i].in_battle || s.armies[i].retreating { return false }
+    let from = s.armies[i].province
+    let .Some(path) = s.find_path(s.armies[i].realm, from, target, detour) else { return false }
+    let keep = !s.armies[i].path.is_empty() && !path.is_empty() && path[0] == s.armies[i].path[0]
+    let hours = if path.is_empty() { 0.0 } else { s.edge_hours(from, path[0]) }
+    s.armies[i].path = path.clone()
+    if !keep { s.armies[i].progress = 0.0 }
+    s.armies[i].edge_hours = hours
+    true
+}
+
+/// Takes the other idle armies of the realm in the province into this one. Returns how many there were.
+pub fn Sim.merge(mut s: Sim, into: i64) -> u64 {
+    let merged: u64 = 0
+    let i: u64 = 0
+    while i < s.armies.len() {
+        let .Some(k) = s.army_at(into) else { return merged }
+        let joins = i != k && s.armies[i].realm == s.armies[k].realm && s.armies[i].province == s.armies[k].province
+        if !joins || s.armies[i].in_battle || s.armies[i].retreating || !s.armies[i].path.is_empty() {
+            i += 1
+            continue
+        }
+        let men = s.armies[i].men
+        let max = s.armies[i].max
+        let morale = s.armies[i].morale
+        let general = s.armies[i].general.clone()
+        let own = s.armies[k].men
+        s.armies[k].morale = (s.armies[k].morale * own + morale * men) / sultan.number.max(1.0, own + men)
+        s.armies[k].men = own + men
+        s.armies[k].max += max
+        if s.armies[k].general is .None { s.armies[k].general = general }
+        let _ = s.armies.try_remove(i)
+        merged += 1
+    }
+    merged
+}
+
+/// Halves an army. Returns the id of the new one.
+pub fn Sim.split(mut s: Sim, army: i64) -> Option<i64> {
+    let .Some(i) = s.army_at(army) else { return .None }
+    let max = s.armies[i].max
+    if max < REGIMENT * 2.0 || s.armies[i].in_battle || s.armies[i].retreating { return .None }
+    let half = std.f64.floor(std.f64.floor(max / REGIMENT) / 2.0) * REGIMENT
+    let men = sultan.number.round(s.armies[i].men * (half / max))
+    let morale = s.armies[i].morale
+    let k = s.spawn_army(s.armies[i].realm, s.armies[i].province, men)
+    s.armies[k].max = half
+    s.armies[k].morale = morale
+    s.armies[i].men -= men
+    s.armies[i].max -= half
+    .Some(s.armies[k].id)
+}
+
+pub fn Sim.disband(mut s: Sim, army: i64) {
+    let .Some(i) = s.army_at(army) else { return }
+    let home = at(s.armies[i].realm)
+    s.realms[home].manpower += sultan.number.round(s.armies[i].men * 0.5)
+    let _ = s.armies.try_remove(i)
+}
+
+// ---------- economy ----------
+
+pub fn Sim.province_income(s: Sim, pid: i64) -> f64 {
+    let p = s.provinces[at(pid)]
+    if p.owner < 0 || p.controller != p.owner { return 0.0 }
+    let d = s.world.provinces[at(pid)]
+    (0.5 + p.dev.to_f64() * 0.35 + d.cities.to_f64() * 1.1 + d.ports.to_f64() * 0.8 + d.road.to_f64() * 0.25) * d.kind().tax()
+}
+
+pub fn Sim.province_manpower(s: Sim, pid: i64) -> f64 {
+    let p = s.provinces[at(pid)]
+    if p.owner < 0 || p.controller != p.owner { return 0.0 }
+    (100 + p.dev * 40 + s.world.provinces[at(pid)].cities * 80).to_f64()
+}
+
+pub fn Sim.income(s: Sim, realm: i64) -> Income {
+    let tax: f64 = 0.0
+    let men: f64 = 0.0
+    let forts: i64 = 0
+    for p in s.provinces {
+        if p.owner != realm { continue }
+        tax += s.province_income(p.id)
+        men += s.province_manpower(p.id)
+        forts += p.forts
+    }
+    let trades: f64 = 0.0
+    s.pacts.for_each { k, v => if v == .Trade && pair_has(k, realm) { trades += 1.0 } }
+    let trade = tax * 0.06 * trades
+    let army_upkeep = s.realm_men(realm) / REGIMENT * 0.9
+    let fort_upkeep = forts.to_f64() * 0.25
+    let upkeep = army_upkeep + fort_upkeep
+    men *= 1.0 - s.realms[at(realm)].exhaustion / 200.0
+    Income { tax, trade, army_upkeep, fort_upkeep, upkeep, net: tax + trade - upkeep, manpower: men }
+}
+
+priv fn Sim.queued(s: Sim, pid: i64, kind: BuildKind) -> i64 { s.provinces[at(pid)].queue.count({ q => q.kind == kind }).to_i64() }
+
+priv fn needs_gold(gold: f64) -> str { "Needs ${sultan.number.plain(gold)} gold" }
+
+/// Why something cannot be built, or nothing if it can.
+pub fn Sim.can_build(mut s: Sim, realm: i64, pid: i64, kind: BuildKind) -> str {
+    let i = at(pid)
+    let gold = s.realms[at(realm)].gold
+    if kind == .Colonize {
+        if s.provinces[i].owner >= 0 { return "Already claimed" }
+        let near = false
+        for n in s.around(pid) {
+            if s.provinces[at(n)].owner == realm { near = true }
+        }
+        if !near { return "Must border your land" }
+        if s.queued(pid, .Colonize) > 0 { return "Colonists already on the way" }
+        return if gold < COLONIZE_GOLD { needs_gold(COLONIZE_GOLD) } else { "" }
+    }
+    if s.provinces[i].owner != realm || s.provinces[i].controller != realm { return "Not under your control" }
+    match kind {
+        .Regiment => {
+            let place = s.world.provinces[i].cities > 0 || s.world.provinces[i].forts > 0 || s.provinces[i].forts > 0
+            if !place && s.capital_of(realm) != pid { return "Needs a city, stronghold or the capital" }
+            if gold < REGIMENT_GOLD { return needs_gold(REGIMENT_GOLD) }
+            if s.realms[at(realm)].manpower < REGIMENT { return "Needs 1000 manpower" }
+            ""
+        }
+        .Fort => {
+            if s.provinces[i].forts + s.queued(pid, .Fort) >= 3 { return "Fortifications maxed" }
+            if gold < FORT_GOLD { needs_gold(FORT_GOLD) } else { "" }
+        }
+        .Develop => {
+            let dev = s.provinces[i].dev
+            if dev + s.queued(pid, .Develop) >= 10 { return "Fully developed" }
+            if gold < develop_gold(dev) { needs_gold(develop_gold(dev)) } else { "" }
+        }
+        .Colonize => "",
+    }
+}
+
+pub fn Sim.build(mut s: Sim, realm: i64, pid: i64, kind: BuildKind) -> bool {
+    if !s.can_build(realm, pid, kind).is_empty() { return false }
+    let r = at(realm)
+    let hours: i64 = 0
+    match kind {
+        .Regiment => {
+            s.realms[r].gold -= REGIMENT_GOLD
+            s.realms[r].manpower -= REGIMENT
+            hours = REGIMENT_HOURS
+        }
+        .Fort => {
+            s.realms[r].gold -= FORT_GOLD
+            hours = FORT_HOURS
+        }
+        .Develop => {
+            let cost = develop_gold(s.provinces[at(pid)].dev)
+            s.realms[r].gold -= cost
+            hours = DEVELOP_HOURS
+        }
+        .Colonize => {
+            s.realms[r].gold -= COLONIZE_GOLD
+            hours = COLONIZE_HOURS
+        }
+    }
+    s.provinces[at(pid)].queue.push(BuildOrder { kind, realm, hours, total: hours })
+    true
+}
+
+// ---------- diplomacy ----------
+
+/// Why a war cannot be declared, or nothing if it can.
+pub fn Sim.can_declare_war(s: Sim, a: i64, b: i64) -> str {
+    if a == b { return "" }
+    if !s.realms[at(b)].alive { return "That realm has fallen" }
+    if s.hostile(a, b) { return "Already at war" }
+    if s.allied(a, b) { return "Break the alliance first" }
+    let until = s.truce_until(a, b)
+    if until > s.hour { return "Truce until ${sultan.calendar.short_date(until / 24)}" }
+    ""
+}
+
+/// Returns the id of the war. An empty name gives it that of the two lands.
+pub fn Sim.declare_war(mut s: Sim, a: i64, b: i64, name: str) -> Option<i64> {
+    if !s.can_declare_war(a, b).is_empty() { return .None }
+    let broke = s.pact(a, b) is .Some(.NonAggression)
+    if broke { let _ = s.pacts.shift_remove(pair_key(a, b)) }
+    let called = if name.is_empty() { "${s.realms[at(a)].land}–${s.realms[at(b)].land} War" } else { name.clone() }
+    let id = s.next_war
+    s.next_war += 1
+    let attackers: Vec<i64> = [a]
+    let defenders: Vec<i64> = [b]
+    s.add_relation(a, b, -60.0)
+    for r in 0..s.realms.len().to_i64() {
+        if s.realms[at(r)].alive && r != a && r != b { s.add_relation(a, r, if broke { -15.0 } else { -5.0 }) }
+    }
+    let hour = s.hour
+    s.realms[at(a)].last_war = hour
+    s.realms[at(b)].last_war = hour
+    let first = s.realm_name(a)
+    let second = s.realm_name(b)
+    s.add_log("$first declared war on $second${if broke { ", breaking their non-aggression pact" } else { "" }}!", .War, -1)
+    // calls to arms: the defender's allies honour their alliance; the attacker's allies join if friendly enough
+    for r in 0..s.realms.len().to_i64() {
+        if !s.realms[at(r)].alive || r == a || r == b { continue }
+        let name = s.realm_name(r)
+        if s.allied(r, b) && !s.allied(r, a) {
+            defenders.push(r)
+            s.add_log("$name honours the alliance and joins $second.", .War, -1)
+        } else if s.allied(r, a) && !s.allied(r, b) && r != s.player && s.relation(r, a) > 30.0 {
+            // the player chooses their own wars
+            attackers.push(r)
+            s.add_log("$name answers the call to arms of $first.", .War, -1)
+        }
+    }
+    // the player is never dragged in offensively, but is called to defend allies
+    if defenders.contains(s.player) { s.alerts.push(id) }
+    s.wars.push(War { id, name: called, attackers, defenders, leader_a: a, leader_d: b, start: hour, score: 0.0, battle_score: 0.0 })
+    .Some(id)
+}
+
+pub fn Sim.join_war(mut s: Sim, realm: i64, war: i64, side: Side) {
+    let .Some(i) = s.war_at(war) else { return }
+    match side {
+        .Attackers => if !s.wars[i].attackers.contains(realm) { s.wars[i].attackers.push(realm) },
+        .Defenders => if !s.wars[i].defenders.contains(realm) { s.wars[i].defenders.push(realm) },
+    }
+    let text = "${s.realms[at(realm)].name} joined the ${s.wars[i].name}."
+    s.add_log(text, .War, -1)
+}
+
+/// Whether the other side takes an offer of peace.
+pub fn Sim.peace_acceptance(s: Sim, war: War, from: i64, kind: Terms) -> bool {
+    // the score from the offering side's view
+    let score = if war.attackers.contains(from) { war.score } else { -war.score }
+    let length = s.hour - war.start
+    match kind {
+        .White => std.f64.abs(score) < 12.0 || score > 0.0 || length > 24 * 24,
+        .Demands => score >= 25.0 || (score >= 10.0 && length > 18 * 24),
+        .Surrender => true,
+    }
+}
+
+pub fn Sim.make_peace(mut s: Sim, war_id: i64, kind: Terms, winner: Option<Side>) {
+    let .Some(i) = s.war_at(war_id) else { return }
+    let war = s.wars[i].clone()
+    let moved: u64 = 0
+    for k in 0..s.provinces.len() {
+        let owner = s.provinces[k].owner
+        let holder = s.provinces[k].controller
+        if holder == owner { continue }
+        let held_a = war.attackers.contains(holder)
+        let held_d = war.defenders.contains(holder)
+        let relevant = (held_a && war.defenders.contains(owner)) || (held_d && war.attackers.contains(owner))
+        if !relevant && !(owner < 0 && (held_a || held_d)) { continue }
+        let wins = match winner {
+            .Some(.Attackers) => held_a,
+            .Some(.Defenders) => held_d,
+            .None => false,
+        }
+        if kind != .White && wins {
+            s.provinces[k].owner = holder
+            moved += 1
+        } else {
+            s.provinces[k].controller = owner
+        }
+        s.provinces[k].siege = .None
+    }
+    let _ = s.wars.try_remove(i)
+    let until = s.hour + 36 * 24
+    for a in war.attackers {
+        for d in war.defenders { s.truces.insert(pair_key(a, d), until) }
+    }
+    let how = if kind == .White { "a white peace" } else { "peace — $moved province${if moved == 1 { "" } else { "s" }} changed hands" }
+    s.add_log("The ${war.name} ended in $how.", .Good, -1)
+    for r in war.attackers { s.cleanup_realm(r) }
+    for r in war.defenders { s.cleanup_realm(r) }
+    s.expel_armies()
+    s.map_dirty = true
+}
+
+/// Armies left in territory they may no longer enter walk home instantly (as in grand strategy games).
+pub fn Sim.expel_armies(mut s: Sim) {
+    for i in 0..s.armies.len() {
+        let realm = s.armies[i].realm
+        if s.can_enter(realm, s.armies[i].province) { continue }
+        let home = s.capital_of(realm)
+        s.armies[i].province = home
+        s.armies[i].path = []
+        s.armies[i].progress = 0.0
+        s.armies[i].retreating = false
+    }
+}
+
+priv fn drop_id(mut list: Vec<i64>, id: i64) { list.retain { x => x != id } }
+
+pub fn Sim.cleanup_realm(mut s: Sim, r: i64) {
+    if !s.realms[at(r)].alive { return }
+    if s.provinces.any({ p => p.owner == r }) {
+        let _ = s.capital_of(r)
+        return
+    }
+    s.realms[at(r)].alive = false
+    s.armies.retain { a => a.realm != r }
+    s.pacts.retain { k, _ => !pair_has(k, r) }
+    let i: u64 = 0
+    while i < s.wars.len() {
+        drop_id(mut s.wars[i].attackers, r)
+        drop_id(mut s.wars[i].defenders, r)
+        if s.wars[i].attackers.is_empty() || s.wars[i].defenders.is_empty() {
+            let _ = s.wars.try_remove(i)
+            for k in 0..s.provinces.len() {
+                let owner = s.provinces[k].owner
+                if s.provinces[k].controller != owner && !s.hostile(s.provinces[k].controller, owner) { s.provinces[k].controller = owner }
+            }
+        } else {
+            s.replace_dead_leaders(i)
+            i += 1
+        }
+    }
+    let text = "${s.realms[at(r)].name} has fallen from the map."
+    s.add_log(text, .Bad, -1)
+    s.map_dirty = true
+}
+
+priv fn Sim.strongest(s: Sim, side: [i64]) -> i64 {
+    let best = side[0]
+    for r in side {
+        if s.realm_men(r) > s.realm_men(best) { best = r }
+    }
+    best
+}
+
+/// Only leaders can negotiate, so a war whose leader is gone passes to the strongest realm left on that side.
+priv fn Sim.replace_dead_leaders(mut s: Sim, war: u64) {
+    if !s.wars[war].attackers.contains(s.wars[war].leader_a) {
+        let next = s.strongest(s.wars[war].attackers)
+        s.wars[war].leader_a = next
+    }
+    if !s.wars[war].defenders.contains(s.wars[war].leader_d) {
+        let next = s.strongest(s.wars[war].defenders)
+        s.wars[war].leader_d = next
+    }
+}
+
+// ---------- the hour ----------
+
+pub fn Sim.tick(mut s: Sim) {
+    s.hour += 1
+    s.battles = []
+    s.move_armies()
+    s.resolve_battles()
+    s.sieges()
+    s.build_queues()
+    s.recover_armies()
+    if s.hour % 4 == 0 { s.update_war_scores() }
+    if s.hour % 24 == 0 { s.daily() }
+    // an occupation cannot outlive the war that caused it
+    for i in 0..s.provinces.len() {
+        let owner = s.provinces[i].owner
+        let holder = s.provinces[i].controller
+        if holder == owner || s.hostile(holder, owner) { continue }
+        s.provinces[i].controller = owner
+        s.provinces[i].siege = .None
+        s.map_dirty = true
+    }
+    s.check_victory()
+}
+
+priv fn Sim.move_armies(mut s: Sim) {
+    for i in 0..s.armies.len() {
+        if s.armies[i].in_battle || s.armies[i].path.is_empty() { continue }
+        s.armies[i].progress += 1.0
+        if s.armies[i].progress < s.armies[i].edge_hours { continue }
+        let next = s.armies[i].path[0]
+        let realm = s.armies[i].realm
+        // the path may have become illegal (peace, alliance change)
+        if !s.can_enter(realm, next) && !s.armies[i].retreating {
+            s.armies[i].path = []
+            s.armies[i].progress = 0.0
+            continue
+        }
+        s.armies[i].province = next
+        let _ = s.armies[i].path.try_remove(0)
+        s.armies[i].progress = 0.0
+        let hours = if s.armies[i].path.is_empty() { 0.0 } else { s.edge_hours(next, s.armies[i].path[0]) }
+        s.armies[i].edge_hours = hours
+        if s.armies[i].path.is_empty() { s.armies[i].retreating = false }
+        // stop when walking into enemies
+        if !s.armies[i].retreating && s.armies.any({ b => b.province == next && !b.retreating && s.hostile(realm, b.realm) }) {
+            s.armies[i].path = []
+        }
+    }
+}
+
+priv fn Sim.resolve_battles(mut s: Sim) {
+    // provinces in the order in which an army is found there, each with the ids of its armies
+    let groups: Map<i64, Vec<i64>> = Map.new()
+    for a in mut s.armies {
+        a.in_battle = false
+        if !a.retreating { groups.push_entry(a.province, a.id) }
+    }
+    for g in groups.into_entries() {
+        let (pid, list) = g
+        if list.len() < 2 { continue }
+        let realms: Vec<i64> = []
+        for id in list { realms.push(s.realm_of(id)) }
+        let found: Option<i64> = .None
+        for a in realms {
+            if found is .None { for b in realms { if s.hostile(a, b) { found = .Some(a) } } }
+        }
+        let .Some(lead) = found else { continue }
+        let side_a: Vec<i64> = []
+        let side_b: Vec<i64> = []
+        for i in 0..list.len() {
+            if s.hostile(realms[i], lead) {
+                side_b.push(list[i])
+            } else if s.friendly(realms[i], lead) {
+                side_a.push(list[i])
+            }
+        }
+        if side_b.is_empty() { continue }
+        s.battles.push(pid)
+        for a in mut s.armies {
+            if side_a.contains(a.id) || side_b.contains(a.id) {
+                a.in_battle = true
+                a.path = []
+                a.progress = 0.0
+            }
+        }
+        s.fight(pid, side_a, side_b)
+    }
+}
+
+priv fn Sim.realm_of(s: Sim, army: i64) -> i64 {
+    match s.army_at(army) {
+        .Some(i) => s.armies[i].realm,
+        .None => -1,
+    }
+}
+
+/// How many times less a side suffers that defends its own land here.
+pub fn Sim.ground(s: Sim, pid: i64) -> f64 {
+    s.world.provinces[at(pid)].kind().defense() * (1.0 + 0.15 * s.provinces[at(pid)].forts.to_f64())
+}
+
+/// Places in `armies`, in the order of the ids.
+priv fn Sim.places(s: Sim, ids: [i64]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for id in ids {
+        if s.army_at(id) is .Some(i) { out.push(i) }
+    }
+    out
+}
+
+priv fn Sim.power_of(s: Sim, side: [u64]) -> f64 {
+    let sum: f64 = 0.0
+    for i in side { sum += s.armies[i].power() }
+    sum
+}
+
+priv fn Sim.men_of(s: Sim, side: [u64]) -> f64 {
+    let sum: f64 = 0.0
+    for i in side { sum += s.armies[i].men }
+    sum
+}
+
+priv fn Sim.suffer(mut s: Sim, side: [u64], total: f64, harm: f64) {
+    for i in side {
+        let men = s.armies[i].men
+        let loss = sultan.number.min(men, harm * men / sultan.number.max(1.0, total))
+        let left = men - loss
+        s.armies[i].men = left
+        s.armies[i].morale = sultan.number.max(0.0, s.armies[i].morale - loss / sultan.number.max(1.0, left + loss) * 3.2 - 0.02)
+    }
+}
+
+priv fn Sim.broken(s: Sim, side: [u64]) -> bool {
+    let men = s.men_of(side)
+    if men < 80.0 { return true }
+    let heart: f64 = 0.0
+    for i in side { heart += s.armies[i].morale * s.armies[i].men }
+    heart / sultan.number.max(1.0, men) < 0.18
+}
+
+priv fn Sim.fight(mut s: Sim, pid: i64, ids_a: [i64], ids_b: [i64]) {
+    let a = s.places(ids_a)
+    let b = s.places(ids_b)
+    let ground = s.ground(pid)
+    let holder = s.provinces[at(pid)].controller
+    let a_home = a.any({ i => s.friendly(s.armies[i].realm, holder) })
+    let b_home = b.any({ i => s.friendly(s.armies[i].realm, holder) })
+    let men_a = s.men_of(a)
+    let men_b = s.men_of(b)
+    let luck_a = 0.8 + s.rand() * 0.4
+    let to_b = s.power_of(a) * 0.012 * luck_a / (if b_home { ground } else { 1.0 })
+    let luck_b = 0.8 + s.rand() * 0.4
+    let to_a = s.power_of(b) * 0.012 * luck_b / (if a_home { ground } else { 1.0 })
+    s.suffer(a, men_a, to_a)
+    s.suffer(b, men_b, to_b)
+    s.score_battle(a, b, to_b, to_a)
+
+    let a_broken = s.broken(a)
+    let b_broken = s.broken(b)
+    if !a_broken && !b_broken { return }
+    let a_loses = a_broken && (!b_broken || men_a < men_b)
+    let winners = if a_loses { b.clone() } else { a.clone() }
+    let losers = if a_loses { a.clone() } else { b.clone() }
+    for i in winners { s.armies[i].morale = sultan.number.min(1.0, s.armies[i].morale + 0.1) }
+    let won = winners.any({ i => s.armies[i].realm == s.player })
+    let lost = losers.any({ i => s.armies[i].realm == s.player })
+    let tone: Tone = if won { .Good } else if lost { .Bad } else { .War }
+    let victor = s.realm_name(s.armies[winners[0]].realm)
+    let beaten = s.realm_name(s.armies[losers[0]].realm)
+    let place = s.world.provinces[at(pid)].name.clone()
+    s.add_log("Battle of $place: $victor defeated $beaten.", tone, pid)
+    for id in (if a_loses { ids_a } else { ids_b }) { s.retreat(id) }
+}
+
+priv fn Sim.score_battle(mut s: Sim, a: [u64], b: [u64], to_b: f64, to_a: f64) {
+    let lead = s.armies[a[0]].realm
+    let .Some(w) = s.war_between(lead, s.armies[b[0]].realm) else { return }
+    let delta = (to_b - to_a) / REGIMENT * 1.5
+    let gain = if s.wars[w].attackers.contains(lead) { delta } else { -delta }
+    s.wars[w].battle_score = sultan.number.clamp(s.wars[w].battle_score + gain, -35.0, 35.0)
+    let tired_a = to_a / 2500.0 / a.len().to_f64()
+    let tired_b = to_b / 2500.0 / b.len().to_f64()
+    for i in a { s.tire(s.armies[i].realm, tired_a) }
+    for i in b { s.tire(s.armies[i].realm, tired_b) }
+}
+
+priv fn Sim.tire(mut s: Sim, realm: i64, by: f64) {
+    s.realms[at(realm)].exhaustion = sultan.number.min(100.0, s.realms[at(realm)].exhaustion + by)
+}
+
+priv fn Sim.retreat(mut s: Sim, id: i64) {
+    let .Some(i) = s.army_at(id) else { return }
+    if s.armies[i].men < 50.0 {
+        let _ = s.armies.try_remove(i)
+        return
+    }
+    let realm = s.armies[i].realm
+    let from = s.armies[i].province
+    // the nearest province in friendly hands without hostile armies
+    let n = s.provinces.len()
+    let seen = Vec.filled<bool>(n, false)
+    let prev = Vec.filled<i64>(n, -1)
+    let queue: Vec<i64> = [from]
+    seen[at(from)] = true
+    let target: i64 = -1
+    let head: u64 = 0
+    while head < queue.len() {
+        let u = queue[head]
+        head += 1
+        if u != from && s.friendly(realm, s.provinces[at(u)].controller) && !s.armies.any({ b => b.province == u && s.hostile(realm, b.realm) }) {
+            target = u
+            break
+        }
+        for v in s.around(u) {
+            if !seen[at(v)] && s.can_enter(realm, v) {
+                seen[at(v)] = true
+                prev[at(v)] = u
+                queue.push(v)
+            }
+        }
+    }
+    if target < 0 {
+        let text = "An army of ${s.realms[at(realm)].name} was destroyed with nowhere to retreat."
+        s.add_log(text, if realm == s.player { .Bad } else { .War }, from)
+        let _ = s.armies.try_remove(i)
+        return
+    }
+    let path = trace(prev, from, target)
+    s.armies[i].edge_hours = s.edge_hours(from, path[0])
+    s.armies[i].path = path
+    s.armies[i].progress = 0.0
+    s.armies[i].retreating = true
+    s.armies[i].in_battle = false
+}
+
+priv fn Sim.sieges(mut s: Sim) {
+    for k in 0..s.provinces.len() {
+        let pid = k.to_i64()
+        let holder = s.provinces[k].controller
+        let owner = s.provinces[k].owner
+        let lead: i64 = -1
+        let strongest: f64 = 0.0
+        let men: f64 = 0.0
+        let defended = false
+        for a in s.armies {
+            if a.province != pid || a.retreating || a.in_battle || !a.path.is_empty() { continue }
+            if s.hostile(a.realm, holder) {
+                if lead < 0 || a.men > strongest {
+                    lead = a.realm
+                    strongest = a.men
+                }
+                men += a.men
+            }
+            if s.friendly(a.realm, holder) { defended = true }
+        }
+        if lead < 0 {
+            s.provinces[k].siege = .None
+            continue
+        }
+        if defended { continue }
+        let going = match s.provinces[k].siege {
+            .Some(old) => if old.realm == lead { old.progress } else { -1.0 },
+            .None => -1.0,
+        }
+        let needed = match s.provinces[k].siege {
+            .Some(old) => old.needed,
+            .None => 0.0,
+        }
+        if going < 0.0 {
+            going = 0.0
+            let seat = holder >= 0 && s.realms[at(holder)].capital == pid
+            needed = (10 + s.provinces[k].forts * 25 + s.world.provinces[k].cities * 6 + (if seat { 10 } else { 0 })).to_f64()
+        }
+        going += sultan.number.min(3.0, std.f64.sqrt(men / REGIMENT))
+        if going < needed {
+            s.provinces[k].siege = .Some(Siege { realm: lead, progress: going, needed })
+            continue
+        }
+        let next = if s.friendly(lead, owner) { owner } else { lead }
+        s.provinces[k].controller = next
+        s.provinces[k].siege = .None
+        s.map_dirty = true
+        let tone: Tone = if lead == s.player { .Good } else if holder == s.player { .Bad } else { .War }
+        let how = if next == owner { "was liberated by" } else { "fell to" }
+        let text = "${s.world.provinces[k].name} $how ${s.realms[at(lead)].name}."
+        s.add_log(text, tone, pid)
+        s.check_capitulation(holder)
+    }
+}
+
+priv fn Sim.check_capitulation(mut s: Sim, realm: i64) {
+    if realm < 0 { return }
+    let owned: u64 = 0
+    let held: u64 = 0
+    for p in s.provinces {
+        if p.owner != realm { continue }
+        owned += 1
+        if p.controller == realm { held += 1 }
+    }
+    let seat_lost = s.provinces[at(s.realms[at(realm)].capital)].controller != realm
+    if owned == 0 || held.to_f64() / owned.to_f64() > (if seat_lost { 0.5 } else { 0.2 }) { return }
+    let ids: Vec<i64> = [w.id for w in s.wars]
+    let name = s.realm_name(realm)
+    for id in ids {
+        // already ended when an earlier war wiped the realm out
+        let .Some(i) = s.war_at(id) else { continue }
+        let leads_d = s.wars[i].leader_d == realm
+        if leads_d || s.wars[i].leader_a == realm {
+            s.add_log("$name capitulated!", if realm == s.player { .Bad } else { .War }, -1)
+            let winner: Side = if leads_d { .Attackers } else { .Defenders }
+            s.make_peace(id, .Surrender, .Some(winner))
+        } else if s.wars[i].has(realm) {
+            // a minor participant leaves the war and cedes what it lost
+            if s.wars[i].attackers.contains(realm) { drop_id(mut s.wars[i].attackers, realm) } else { drop_id(mut s.wars[i].defenders, realm) }
+            for p in mut s.provinces {
+                if p.owner == realm && p.controller != realm { p.owner = p.controller }
+            }
+            for p in mut s.provinces {
+                if p.controller == realm && p.owner != realm { p.controller = p.owner }
+            }
+            let text = "$name surrendered and left the ${s.wars[i].name}."
+            s.add_log(text, .War, -1)
+            s.cleanup_realm(realm)
+            s.expel_armies()
+            s.map_dirty = true
+        }
+    }
+}
+
+priv fn Sim.build_queues(mut s: Sim) {
+    for k in 0..s.provinces.len() {
+        if s.provinces[k].queue.is_empty() { continue }
+        let pid = k.to_i64()
+        let q = s.provinces[k].queue[0]
+        if q.kind != .Colonize && (s.provinces[k].owner != q.realm || s.provinces[k].controller != q.realm) {
+            let _ = s.provinces[k].queue.try_remove(0)
+            continue
+        }
+        s.provinces[k].queue[0].hours = q.hours - 1
+        if q.hours - 1 > 0 { continue }
+        let _ = s.provinces[k].queue.try_remove(0)
+        let mine = q.realm == s.player
+        let place = s.world.provinces[k].name.clone()
+        match q.kind {
+            .Regiment => {
+                let idle = s.armies.find_index({ a => a.realm == q.realm && a.province == pid && a.path.is_empty() && !a.in_battle && !a.retreating })
+                if idle is .Some(i) {
+                    s.armies[i].men += REGIMENT
+                    s.armies[i].max += REGIMENT
+                } else {
+                    let _ = s.spawn_army(q.realm, pid, REGIMENT)
+                }
+                if mine { s.add_log("A regiment finished training in $place.", .Good, pid) }
+            }
+            .Fort => {
+                s.provinces[k].forts += 1
+                s.map_dirty = true // its name on the map gets a badge
+                if mine { s.add_log("Fortifications completed in $place.", .Good, pid) }
+            }
+            .Develop => {
+                s.provinces[k].dev += 1
+                let dev = s.provinces[k].dev
+                if mine { s.add_log("$place grew to development $dev.", .Good, pid) }
+            }
+            .Colonize => {
+                if s.provinces[k].owner < 0 {
+                    s.provinces[k].owner = q.realm
+                    s.provinces[k].controller = q.realm
+                    s.map_dirty = true
+                    let settler = s.realm_name(q.realm)
+                    s.add_log("$settler settled $place.", if mine { .Good } else { .Info }, pid)
+                }
+            }
+        }
+    }
+}
+
+priv fn Sim.recover_armies(mut s: Sim) {
+    for i in 0..s.armies.len() {
+        if s.armies[i].in_battle { continue }
+        let r = at(s.armies[i].realm)
+        let home = s.friendly(s.armies[i].realm, s.provinces[at(s.armies[i].province)].controller)
+        s.armies[i].morale = sultan.number.min(1.0, s.armies[i].morale + (if home { 0.03 } else { 0.012 }))
+        let men = s.armies[i].men
+        let max = s.armies[i].max
+        if home && men < max && s.armies[i].path.is_empty() {
+            let add = sultan.number.min(sultan.number.min(max - men, max * 0.01), s.realms[r].manpower)
+            s.armies[i].men = men + add
+            s.realms[r].manpower -= add
+        }
+    }
+}
+
+priv fn Sim.update_war_scores(mut s: Sim) {
+    let worth: Vec<f64> = []
+    for p in s.provinces {
+        let seat = s.realms.any({ r => r.capital == p.id })
+        worth.push((1 + s.world.provinces[at(p.id)].cities * 2 + p.forts + (if seat { 3 } else { 0 })).to_f64())
+    }
+    for i in 0..s.wars.len() {
+        let taken_a: f64 = 0.0
+        let total_a: f64 = 0.0
+        let taken_d: f64 = 0.0
+        let total_d: f64 = 0.0
+        for p in s.provinces {
+            let v = worth[at(p.id)]
+            if s.wars[i].defenders.contains(p.owner) {
+                total_d += v
+                if s.wars[i].attackers.contains(p.controller) { taken_a += v }
+            }
+            if s.wars[i].attackers.contains(p.owner) {
+                total_a += v
+                if s.wars[i].defenders.contains(p.controller) { taken_d += v }
+            }
+        }
+        let held = (taken_a / sultan.number.max(1.0, total_d) - taken_d / sultan.number.max(1.0, total_a)) * 100.0
+        s.wars[i].score = sultan.number.clamp(held + s.wars[i].battle_score, -100.0, 100.0)
+    }
+}
+
+priv fn Sim.daily(mut s: Sim) {
+    for k in 0..s.realms.len() {
+        if !s.realms[k].alive { continue }
+        let id = k.to_i64()
+        let inc = s.income(id)
+        s.realms[k].gold += inc.net
+        s.realms[k].manpower += inc.manpower
+        s.realms[k].last_income = inc.net
+        s.realms[k].last_manpower = inc.manpower
+        if s.realms[k].gold < 0.0 {
+            for a in mut s.armies {
+                if a.realm != id { continue }
+                // unpaid soldiers desert until the treasury can carry the army again
+                a.morale = sultan.number.max(0.0, a.morale - 0.08)
+                a.men *= 0.92
+                a.max = sultan.number.max(REGIMENT, sultan.number.round(a.max * 0.92 / 100.0) * 100.0)
+            }
+            s.realms[k].gold = sultan.number.max(-100.0, s.realms[k].gold)
+            s.realms[k].exhaustion = sultan.number.min(100.0, s.realms[k].exhaustion + 1.0)
+            if id == s.player { s.add_log("The treasury is empty — unpaid soldiers are deserting!", .Bad, -1) }
+        }
+        let tired = s.realms[k].exhaustion
+        s.realms[k].exhaustion = if s.at_war(id) { sultan.number.min(100.0, tired + 0.4) } else { sultan.number.max(0.0, tired - 1.5) }
+    }
+    // relations slowly drift back to neutral
+    s.relations.for_each_mut { _, mut v => v = if v > 0.0 { sultan.number.max(0.0, v - 0.5) } else { sultan.number.min(0.0, v + 0.5) } }
+}
+
+priv fn Sim.check_victory(mut s: Sim) {
+    if s.winner >= 0 { return }
+    let landed = s.provinces.count({ p => p.owner >= 0 })
+    let living = s.realms.count({ r => r.alive })
+    for k in 0..s.realms.len() {
+        if !s.realms[k].alive { continue }
+        let id = k.to_i64()
+        let owned = s.owned_count(id)
+        if owned >= s.provinces_to_win() || living == 1 {
+            s.winner = id
+            let text = "${s.realms[k].name} dominates the known world ($owned of $landed provinces)!"
+            s.add_log(text, if id == s.player { .Good } else { .Bad }, -1)
+        }
+    }
+}
+
+// ---------- summaries for the interface ----------
+
+/// Enemy provinces a side occupies, which it keeps when the other side gives in.
+pub fn Sim.spoils(s: Sim, war: War, side: Side) -> Vec<i64> {
+    let ours = war.side(side)
+    let theirs = war.side(match side { .Attackers => .Defenders, .Defenders => .Attackers })
+    let out: Vec<i64> = []
+    for p in s.provinces {
+        if ours.any({ r => r == p.controller }) && theirs.any({ r => r == p.owner }) { out.push(p.id) }
+    }
+    out
+}
+
+pub fn Sim.provinces_to_win(s: Sim) -> i64 { std.f64.ceil(s.provinces.len().to_f64() * 0.6).to_i64() }
+
+pub fn Sim.owned_count(s: Sim, realm: i64) -> i64 { s.provinces.count({ p => p.owner == realm }).to_i64() }
+
+pub fn Sim.stance(s: Sim, realm: i64, other: i64) -> str {
+    if realm == other { return "You" }
+    if !s.realms[at(other)].alive { return "Fallen" }
+    if s.hostile(realm, other) { return "At war" }
+    match s.pact(realm, other) {
+        .Some(.Alliance) => "Allied",
+        .Some(.NonAggression) => "Non-aggression",
+        .Some(.Trade) => "Trade pact",
+        .None => if s.truce_until(realm, other) > s.hour { "Truce" } else { "Neutral" },
+    }
+}

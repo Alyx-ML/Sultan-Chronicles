@@ -1,0 +1,376 @@
+/// The whole interface over the map: what it shows, and what happens when the player uses it.
+namespace sultan.interface
+
+/// What the browser should not do any more with an event.
+const PREVENT: u32 = 1
+const STOP: u32 = 2
+
+// ---------- drawing ----------
+
+/// Something that may be on its way out.
+priv fn moving(mut s: sultan.dom.Sheet, leaves: bool) {
+    s.open("div", "sc-moving")
+    s.flag("data-leaving", leaves)
+}
+
+priv fn hud(mut s: sultan.dom.Sheet, mut g: sultan.game.Game, mut f: sultan.face.Face) needs { sultan.page.Page } {
+    let (panel_leaves, desk_leaves) = f.linger(g)
+    s.open("div", "sc-hud")
+    s.key("hud")
+    s.attr("style", sultan.parts.realm_style(sultan.parts.color_of(g.sim, g.sim.player)))
+    if g.ui.panel is .Some(p) { s.attr("data-panel", std.text.lower(sultan.panels.title_of(p))) }
+    if g.ui.blocked() { s.attr("inert", "") }
+    sultan.hud.top_bar(mut s, g, mut f)
+    sultan.hud.rail(mut s, g)
+    s.open("div", "sc-left")
+    s.open("div", "sc-left-top")
+    if f.panel is .Some(panel) {
+        moving(mut s, panel_leaves)
+        sultan.panels.side_panel(mut s, mut g, f, panel)
+        s.close()
+    } else { s.hole() }
+    sultan.hud.alerts(mut s, g, mut f)
+    s.close()
+    match f.desk.clone() {
+        .Nothing => { s.hole() }
+        .Army(a) => {
+            moving(mut s, desk_leaves)
+            sultan.selection.army_desk(mut s, g, a)
+            s.close()
+        }
+        .Province(id) => {
+            moving(mut s, desk_leaves)
+            sultan.selection.province_desk(mut s, mut g, f, id)
+            s.close()
+        }
+    }
+    s.close()
+    sultan.hud.outliner(mut s, g, f)
+    sultan.hud.lenses(mut s, g)
+    sultan.hud.feed(mut s, g, f)
+    sultan.hud.toast(mut s, g)
+    sultan.finder.finder(mut s, g, mut f)
+    s.close()
+}
+
+priv fn explanations(mut s: sultan.dom.Sheet, f: sultan.face.Face) {
+    for d in 0..f.tips.len() {
+        if !s.is_written(d) { continue }
+        s.open("div", "sc-tip")
+        s.key("tip${f.tips[d].id}")
+        s.attr("role", "tooltip")
+        s.flag("data-words", f.tips[d].words)
+        s.flag("data-held", f.tips[d].held)
+        s.on(sultan.dom.ENTER, .Inside(d))
+        s.on(sultan.dom.LEAVE, .Inside(d))
+        s.put_tip(d)
+        s.close()
+    }
+}
+
+/// Lets time pass for the interface and brings the page up to date.
+pub fn frame(mut g: sultan.game.Game, mut f: sultan.face.Face, now: f64)
+    needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen, sultan.dom.Dom, sultan.sound.Sound } {
+    if !g.open { return }
+    f.pass(mut g, now)
+    if f.is_behind(g.ui.version) {
+        let version = g.ui.version
+        f.follow(g)
+        let s = sultan.dom.Sheet.new(f.told())
+        s.open("div", "sc-root")
+        s.attr("style", "zoom: ${sultan.number.plain(f.factor())}")
+        if g.started { hud(mut s, mut g, mut f) } else {
+            f.panel = .None
+            s.hole()
+        }
+        if g.started { s.hole() } else { sultan.screens.title(mut s, mut g, mut f) }
+        sultan.hud.map_tip(mut s, g, mut f)
+        sultan.screens.dialog(mut s, g, f)
+        f.check_tips(s)
+        explanations(mut s, f)
+        s.close()
+        let title = match g.ui.dialog {
+            .Some(d) => d.title.clone(),
+            .None => "",
+        }
+        f.turn(move s, version, title)
+        f.place_map_tip()
+        f.place_tips()
+    }
+    f.measure(mut g)
+}
+
+// ---------- the player ----------
+
+/// An event on an element. Returns what the browser should leave alone.
+pub fn event(mut g: sultan.game.Game, mut f: sultan.face.Face, element: u32, kind: u32, number: f64, text: str) -> u32
+    needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen, sultan.dom.Dom, sultan.sound.Sound } {
+    let act = f.sheet.act_of(element, kind)
+    if kind == sultan.dom.ENTER || kind == sultan.dom.LEAVE || kind == sultan.dom.FOCUS || kind == sultan.dom.BLUR {
+        if act is .Some(.Inside(depth)) {
+            if kind == sultan.dom.ENTER { f.enter_tip(depth) } else if f.leave_tip() { g.ui.notify() }
+            return 0
+        }
+        if f.sheet.hint_of(element) is .Some(hint) {
+            let shows = kind == sultan.dom.ENTER || (kind == sultan.dom.FOCUS && number != 0.0)
+            let hides = kind == sultan.dom.LEAVE || kind == sultan.dom.BLUR
+            if shows { if f.show_tip(element, hint) { g.ui.notify() } }
+            if hides { if f.leave_hint() { g.ui.notify() } }
+        }
+    }
+    match act {
+        .Some(a) => act_on(mut g, mut f, a, number, text),
+        .None => 0,
+    }
+}
+
+/// The pointer moved, wherever it is.
+pub fn pointer(mut f: sultan.face.Face, x: f64, y: f64) needs { sultan.dom.Dom } {
+    f.pointer = [x, y]
+    f.place_map_tip()
+}
+
+/// A click outside the explanations puts them all away.
+pub fn away(mut g: sultan.game.Game, mut f: sultan.face.Face) { if f.close_tips() { g.ui.notify() } }
+
+priv fn keep_prefs(mut g: sultan.game.Game, f: sultan.face.Face) needs { sultan.page.Page } {
+    sultan.page.Page.store("sultan-chronicles-prefs", f.prefs.write())
+    g.ui.notify()
+}
+
+priv fn new_arms(mut g: sultan.game.Game, mut f: sultan.face.Face, move arms: sultan.heraldry.Arms, was: Option<str>) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    let .Some(d) = f.draft.clone() else { return }
+    f.draft = .Some(sultan.heraldry.Identity { arms: sultan.heraldry.settle(move arms, was), ..d })
+    sultan.creator.wear(mut g, f)
+    g.ui.notify()
+}
+
+priv fn go_step(mut g: sultan.game.Game, mut f: sultan.face.Face, next: sultan.act.Step) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    let realm = g.preview
+    if next == .Realm {
+        g.dress(realm, .None) // the draft waits for the player to come back
+    } else if f.step == .Realm {
+        let before = std.mem.replace(mut f.draft, .None)
+        f.draft = .Some(sultan.creator.draft_for(g.sim, realm, move before, f.old_ruler))
+    }
+    if next == .Ruler && f.step != .Ruler { f.left = false }
+    f.step = next
+    if next != .Realm { sultan.creator.wear(mut g, f) }
+    g.ui.notify()
+}
+
+priv fn problem(g: sultan.game.Game, f: sultan.face.Face) -> bool {
+    match f.draft {
+        .Some(d) => !sultan.creator.problem_of(g, d).is_empty(),
+        .None => true,
+    }
+}
+
+priv fn find_go(mut g: sultan.game.Game, mut f: sultan.face.Face, i: u64)
+    needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen, sultan.dom.Dom, sultan.sound.Sound } {
+    let .Some(goal) = f.found.get_cloned(i) else { return }
+    g.ui.find(false)
+    let _ = act_on(mut g, mut f, goal, 0.0, "")
+}
+
+priv fn act_on(mut g: sultan.game.Game, mut f: sultan.face.Face, a: sultan.act.Act, number: f64, text: str) -> u32
+    needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen, sultan.dom.Dom, sultan.sound.Sound } {
+    match a {
+        .Panel(p) => { g.ui.toggle_panel(p) }
+        .Show(p) => { if !(g.ui.panel is .Some(now) && now == p) { g.ui.toggle_panel(p) } }
+        .ClosePanel => { g.ui.close_panel() }
+        .Diplomacy(realm) => { g.ui.open_diplomacy(realm) }
+        .Court(realm) => {
+            let seat = g.sim.capital_of(realm)
+            g.visit(seat, -1)
+            if realm != g.sim.player { g.ui.open_diplomacy(realm) }
+        }
+        .Unfold(realm) => {
+            g.ui.diplomacy_with = if g.ui.diplomacy_with == realm { -1 } else { realm }
+            g.ui.notify()
+        }
+        .Find => { g.ui.find(true) }
+        .Menu => { g.open_menu() }
+        .Pause => { g.toggle_pause() }
+        .Speed(speed) => { g.set_speed(speed) }
+        .GoTo(province) => { g.go_to(province) }
+        .Capital(realm) => {
+            let seat = g.sim.capital_of(realm)
+            g.go_to(seat)
+        }
+        .Visit(province, army) => { g.visit(province, army) }
+        .Army(army) => { g.select_army(army, false) }
+        .ArmyHere(army) => { g.select_army(army, true) }
+        .Province(province) => { g.select(province, -1) }
+        .Clear => { g.select(-1, -1) }
+        .MapMode(mode) => { g.set_map_mode(mode) }
+        .Outliner => { g.ui.toggle_outliner() }
+        .Feed => {
+            f.feed = !f.feed
+            g.ui.notify()
+        }
+        .Group(title) => {
+            if f.shut.contains(title) { f.shut.retain({ t => t != title }) } else { f.shut.push(title.clone()) }
+            g.ui.notify()
+        }
+        .Dismiss(id, about) => {
+            f.dismissed.retain({ d => d.0 != id })
+            f.dismissed.push((id.clone(), about.clone()))
+            g.ui.notify()
+        }
+        .Mute(id) => {
+            f.prefs.mute(id)
+            keep_prefs(mut g, f)
+        }
+        .Unmute => {
+            f.prefs.muted.clear()
+            keep_prefs(mut g, f)
+        }
+        .Pin(province) => {
+            f.prefs.toggle_pin(g.sim.player, province)
+            keep_prefs(mut g, f)
+        }
+        .Build(province, kind) => { g.build(province, kind) }
+        .Buy(province, kind) => {
+            g.build(province, kind)
+            sultan.sound.coin(f.prefs.volume)
+        }
+        .Halt(army) => { g.halt(army) }
+        .Split(army) => { g.split(army) }
+        .Merge(army) => { g.merge(army) }
+        .Disband(army) => { g.confirm_disband(army) }
+        .Gift(realm) => {
+            g.gift(realm)
+            sultan.sound.coin(f.prefs.volume)
+        }
+        .Break(realm) => { g.confirm_break(realm) }
+        .War(realm) => { g.confirm_war(realm) }
+        .Propose(realm, pact) => {
+            g.propose(realm, pact)
+            sultan.sound.seal(f.prefs.volume)
+        }
+        .Peace(war, terms) => { g.confirm_peace(war, terms) }
+        .Barracks => {
+            f.barracks = !f.barracks
+            g.ui.notify()
+        }
+        .Sort(which, column, down) => {
+            let was = f.sorts[which]
+            f.sorts[which] = sultan.face.Sort { column, down: if was.column == column { !was.down } else { down } }
+            g.ui.notify()
+        }
+        .LedgerTab(tab) => {
+            if tab != f.ledger_tab { f.reset_sorts() }
+            f.ledger_tab = tab
+            g.ui.notify()
+        }
+        .ChronicleTab(tab) => {
+            f.chronicle_tab = tab
+            g.ui.notify()
+        }
+
+        .Resume => { g.resume() }
+        .Preview(realm) => { g.preview_realm(realm) }
+        .Begin(realm) => { g.new_game(realm) }
+        .Step(step) => { go_step(mut g, mut f, step) }
+        .Ruler => {
+            if f.draft.clone() is .Some(d) { f.draft = .Some(sultan.heraldry.Identity { ruler: text.clone(), ..d }) }
+            sultan.creator.wear(mut g, f)
+            g.ui.notify()
+        }
+        .Land => {
+            if f.draft.clone() is .Some(d) { f.draft = .Some(sultan.heraldry.Identity { land: text.clone(), ..d }) }
+            sultan.creator.wear(mut g, f)
+            g.ui.notify()
+        }
+        .Title(title) => {
+            if f.draft.clone() is .Some(d) { f.draft = .Some(sultan.heraldry.Identity { title: title.clone(), ..d }) }
+            sultan.creator.wear(mut g, f)
+            g.ui.notify()
+        }
+        .Pattern(i) => { if f.draft.clone() is .Some(d) { new_arms(mut g, mut f, sultan.heraldry.Arms { pattern: i, ..d.arms }, .None) } }
+        .Emblem(i) => { if f.draft.clone() is .Some(d) { new_arms(mut g, mut f, sultan.heraldry.Arms { emblem: i, ..d.arms }, .None) } }
+        .Field(color) => {
+            if f.draft.clone() is .Some(d) {
+                let was = d.arms.field.clone()
+                new_arms(mut g, mut f, sultan.heraldry.Arms { field: color.clone(), ..d.arms }, .Some(was))
+            }
+        }
+        .Second(color) => { if f.draft.clone() is .Some(d) { new_arms(mut g, mut f, sultan.heraldry.Arms { second: color.clone(), ..d.arms }, .None) } }
+        .Charge(color) => { if f.draft.clone() is .Some(d) { new_arms(mut g, mut f, sultan.heraldry.Arms { charge: color.clone(), ..d.arms }, .None) } }
+        .Surprise => {
+            let .Some(d) = f.draft.clone() else { return 0 }
+            let rolls: [f64; 5] = [sultan.page.Page.random(), sultan.page.Page.random(), sultan.page.Page.random(), sultan.page.Page.random(), sultan.page.Page.random()]
+            if f.step == .Ruler {
+                let made = sultan.heraldry.random_ruler(rolls)
+                f.draft = .Some(sultan.heraldry.Identity { title: made.0.clone(), ruler: made.1.clone(), ..d })
+            } else {
+                let own = g.sim.world.realms[g.preview.to_u64()].color.clone()
+                f.draft = .Some(sultan.heraldry.Identity { arms: sultan.heraldry.random_arms(own, sultan.creator.rival_colors(g.sim, g.preview), rolls), ..d })
+            }
+            sultan.creator.wear(mut g, f)
+            g.ui.notify()
+        }
+        .Start => {
+            let .Some(d) = f.draft.clone() else { return 0 }
+            let realm = g.preview
+            g.dress(realm, .Some(sultan.creator.finished(d)))
+            g.new_game(realm)
+        }
+        .Left => {
+            f.left = true
+            g.ui.notify()
+        }
+        .FormKey => { if text == "enter" && !problem(g, f) { go_step(mut g, mut f, .Banner) } }
+
+        .FindText => {
+            f.find_text = text.clone()
+            f.find_at = 0
+            g.ui.notify()
+        }
+        .FindKey => {
+            match text {
+                "escape" => { g.ui.find(false) }
+                "enter" => { find_go(mut g, mut f, f.find_at) }
+                "arrowdown" => {
+                    f.find_at += 1 // kept inside the list when it is drawn
+                    g.ui.notify()
+                }
+                "arrowup" => {
+                    if f.find_at > 0 { f.find_at -= 1 }
+                    g.ui.notify()
+                }
+                _ => { return 0 }
+            }
+            return PREVENT | STOP
+        }
+        .FindBlur => { if number == 0.0 { g.ui.find(false) } }
+        .FindAt(i) => {
+            f.find_at = i
+            g.ui.notify()
+        }
+        .FindGo(i) => { find_go(mut g, mut f, i) }
+
+        .Answer(i) => {
+            let deed: Option<sultan.state.Deed> = .None
+            if g.ui.dialog is .Some(d) && i < d.buttons.len() {
+                if !d.menu && d.buttons[i].look != .Plain { sultan.sound.seal(f.prefs.volume) }
+                deed = .Some(d.buttons[i].deed)
+            }
+            if deed is .Some(it) { g.answer(it) }
+        }
+        .Graphics(choice) => { g.set_graphics(choice) }
+        .Volume(volume) => {
+            f.prefs.volume = volume
+            keep_prefs(mut g, f)
+            sultan.sound.coin(volume)
+        }
+        .Scale(scale) => {
+            f.scale = scale
+            sultan.page.Page.store("sultan-chronicles-scale", scale.label())
+            g.ui.notify()
+        }
+        .Inside(_) => {}
+    }
+    0
+}

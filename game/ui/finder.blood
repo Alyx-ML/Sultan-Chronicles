@@ -1,0 +1,108 @@
+/// One line to type a city, a Sultan or an army into; Enter goes there.
+namespace sultan.finder
+
+priv fn at(id: i64) -> u64 { id.to_u64() }
+
+struct Hit { key: str, realm: i64, name: str, about: str, words: str, act: sultan.act.Act, score: f64 }
+
+const MOST: u64 = 8
+
+/// Lower comes first; none if a word is missing.
+priv fn score(name: str, words: str, mine: bool, wanted: Vec<str>) -> Option<f64> {
+    for w in wanted { if !words.contains(w) { return .None } }
+    let near = if sultan.letters.plain(name).starts_with(wanted[0]) { 0.0 } else if words.split(" ").any({ w => w.starts_with(wanted[0]) }) { 1.0 } else { 2.0 }
+    .Some(near + (if mine { 0.0 } else { 0.5 }))
+}
+
+priv fn add(mut out: Vec<Hit>, wanted: Vec<str>, me: i64, move h: Hit) {
+    if score(h.name, h.words, h.realm == me, wanted) is .Some(points) { out.push(Hit { score: points, ..h }) }
+}
+
+priv fn search(sim: sultan.sim.Sim, text: str) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    let wanted = [w.clone() for w in sultan.letters.plain(text).split(" ") if !w.is_empty()]
+    if wanted.len() == 0 { return out }
+    let me = sim.player
+    for r in sim.realms {
+        if !r.alive { continue }
+        let ruler = r.ruler ?? ""
+        add(mut out, wanted, me, Hit {
+            key: "r${r.id}", realm: r.id, name: if ruler.is_empty() { r.name.clone() } else { "$ruler, ${r.name}" }, about: if r.id == me { "Your realm" } else { "Sultan" },
+            words: sultan.letters.plain("${r.name} $ruler"), act: .Court(r.id), score: 0.0,
+        })
+    }
+    for p in sim.provinces {
+        let land = sim.world.provinces[at(p.id)]
+        add(mut out, wanted, me, Hit {
+            key: "p${p.id}", realm: p.owner, name: land.name.clone(), about: sim.realm_name(p.owner),
+            words: sultan.letters.plain("${land.name} ${std.text.join(land.settlements, " ")}"), act: .Visit(p.id, -1), score: 0.0,
+        })
+    }
+    for a in sim.armies {
+        let place = sim.world.provinces[at(a.province)].name.clone()
+        add(mut out, wanted, me, Hit {
+            key: "a${a.id}", realm: a.realm, name: sultan.facts.army_name(sim, a), about: "${sultan.sim.fmt_men(a.men)} in $place",
+            words: sultan.letters.plain("${a.general ?? ""} army ${sim.short_name(a.realm)} $place"), act: .Visit(a.province, a.id), score: 0.0,
+        })
+    }
+    out.sort_by({ a, b => if a.score == b.score { a.name.len().cmp(b.name.len()) } else { sultan.number.order(a.score, b.score) } })
+    out.truncate(std.num.min(out.len(), MOST))
+    out
+}
+
+pub fn finder(mut s: sultan.dom.Sheet, g: sultan.game.Game, mut f: sultan.face.Face) {
+    if !g.ui.finding {
+        f.find_text = ""
+        f.find_at = 0
+        f.found.clear()
+        s.hole()
+        return
+    }
+    let sim = g.sim
+    let hits = search(sim, f.find_text)
+    let now = if hits.len() == 0 { 0u64 } else { std.num.min(f.find_at, hits.len() - 1) }
+    f.find_at = now
+    f.found = [h.act.clone() for h in hits]
+    s.open("div", "sc-finder")
+    s.attr("role", "search")
+    s.on(sultan.dom.BLUR, .FindBlur)
+    s.open("label", "")
+    sultan.icons.icon(mut s, "search", 18.0)
+    s.open("input", "")
+    s.attr("type", "text")
+    s.attr("value", f.find_text)
+    s.attr("placeholder", "City, Sultan or army")
+    s.attr("aria-label", "Find a city, Sultan or army")
+    s.attr("role", "combobox")
+    s.says("aria-expanded", hits.len() > 0)
+    s.attr("aria-controls", "sc-finder-list")
+    if hits.len() > 0 { s.attr("aria-activedescendant", "sc-hit-${hits[now].key}") }
+    s.attr("autocomplete", "off")
+    s.attr("spellcheck", "false")
+    s.on(sultan.dom.INPUT, .FindText)
+    s.on(sultan.dom.KEY, .FindKey)
+    s.focus()
+    s.close()
+    s.close()
+    s.open("ul", "")
+    s.attr("id", "sc-finder-list")
+    s.attr("role", "listbox")
+    for i in 0..hits.len() {
+        let h = hits[i]
+        s.open("li", "")
+        s.key(h.key)
+        s.attr("id", "sc-hit-${h.key}")
+        s.attr("role", "option")
+        s.says("aria-selected", i == now)
+        s.attr("style", sultan.parts.realm_style(sultan.parts.color_of(sim, h.realm)))
+        if i != now { s.on(sultan.dom.MOVE, .FindAt(i)) }
+        s.on(sultan.dom.CLICK, .FindGo(i))
+        sultan.parts.realm_banner(mut s, sim, h.realm, 24.0)
+        s.leaf("strong", "", h.name)
+        s.leaf("small", "", h.about)
+        s.close()
+    }
+    s.close()
+    if !sultan.creator.tidy(f.find_text).is_empty() && hits.len() == 0 { s.leaf("p", "", "Nothing by that name.") }
+    s.close()
+}

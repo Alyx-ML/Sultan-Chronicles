@@ -1,0 +1,104 @@
+/// The small lanterns of iron and horn that carts and riders carry on the roads in the evening, by night and through snow.
+namespace sultan.lanterns
+
+@derive(Copy, Eq)
+pub enum Bearer { Cart, Rider }
+
+/// The middle of the flame in the models of the wagon and the rider.
+priv fn Bearer.hangs(b: Bearer) -> [f64; 3] { if b == .Cart { [-10.5, 18.0, 5.0] } else { [-6.0, 14.5, 8.0] } }
+
+/// Radius of the light on the ground.
+const REACH: f64 = 34.0
+
+pub struct Lanterns { carts: sultan.throng.Throng, riders: sultan.throng.Throng, flames: sultan.throng.Throng, pools: sultan.throng.Throng }
+
+priv fn body(kit: sultan.model.Kit, who: Bearer) -> sultan.model.Sculpt {
+    let iron = sultan.model.rgb(0.13, 0.11, 0.1)
+    let wood = sultan.model.skinned(0.36, 0.24, 0.14, .Timber)
+    let s = sultan.model.Sculpt.new(kit, .Buildings)
+    let row23 = who.hangs()
+    let x = row23[0]
+    let y = row23[1]
+    let z = row23[2]
+    if who == .Cart {
+        // a post by the driver's seat with an arm
+        s.pole(wood, [-6.5, 12.0, z - 2.0], [-6.5, y + 5.0, z - 2.0], 0.5, 0.4, 5)
+        s.pole(wood, [-6.2, y + 4.4, z - 2.0], [x, y + 4.4, z], 0.4, 0.3, 5)
+    } else { s.pole(wood, [-1.6, 13.0, 1.0], [x, y + 4.2, z], 0.35, 0.28, 5) } // a short staff in the hand
+    s.pole(iron, [x, y + 2.4, z], [x, y + 4.4, z], 0.16, 0.16, 4)
+    s.pole(iron, [x, y + 1.5, z], [x, y + 2.8, z], 1.5, 0.2, 6)
+    s.pole(iron, [x, y - 2.0, z], [x, y - 1.4, z], 1.3, 1.3, 6)
+    for i in 0..4u64 {
+        let turn = i.to_f64() * std.f64.PI / 2.0
+        let a = std.f64.cos(turn) * 1.15
+        let b = std.f64.sin(turn) * 1.15
+        s.pole(iron, [x + a, y - 1.5, z + b], [x + a, y + 1.6, z + b], 0.14, 0.14, 4)
+    }
+    s
+}
+
+pub fn Lanterns.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints) -> Lanterns needs { sultan.gl.Gl } {
+    let carts = sultan.throng.Throng.new(body(kit, .Cart), mut s, "Lanterns_cart", paints.kit)
+    let riders = sultan.throng.Throng.new(body(kit, .Rider), mut s, "Lanterns_rider", paints.kit)
+    let fire = sultan.glow.material("SultanLanterns")
+    fire.number("strength", 1.0)
+    let burning = s.add_material(move fire)
+    let flame = sultan.glow.GlowShape.new()
+    flame.disc([1.0, 0.5, 0.14], [0.0, 0.4, 0.0], 6.5, 0.6)
+    for k in 0..3u64 {
+        let cos = std.f64.cos(k.to_f64() * 1.047)
+        let sin = std.f64.sin(k.to_f64() * 1.047)
+        let pane = Vec.new<[f64; 3]>()
+        for row25 in [[-1.1f64, -1.4], [1.1, -1.4], [1.1, 1.5], [-1.1, 1.5]] {
+            let a = row25[0]
+            let y = row25[1]
+            pane.push([a * cos, y, a * sin]) }
+        flame.fan([1.0, 0.6, 0.2], pane, [0.8, 0.8, 0.6, 0.6])
+    }
+    let flames = flame.build(mut s, "LanternFlames", burning, 1012.0) // after the veil of the night
+    let light = sultan.glow.material("SultanLanternlight")
+    light.depth = sultan.gl.DEPTH_ALWAYS // it lies over every slope, like the light of the torches
+    light.blend = sultan.gl.BLEND_PREMULTIPLIED
+    light.number("cover", 0.6)
+    light.number("strength", 1.0)
+    let shining = s.add_material(move light)
+    let pool = sultan.glow.GlowShape.new()
+    pool.disc([1.0, 0.5, 0.16], sultan.space.ZERO, REACH, 0.42)
+    let pools = pool.build(mut s, "LanternPools", shining, 1011.0)
+    Lanterns { carts, riders, flames: sultan.throng.Throng.of(mut s, flames), pools: sultan.throng.Throng.of(mut s, pools) }
+}
+
+pub fn Lanterns.begin(mut l: Lanterns) {
+    l.carts.begin()
+    l.riders.begin()
+    l.flames.begin()
+    l.pools.begin()
+}
+
+/// Where a traveller with a lantern stands on the ground.
+@derive(Copy)
+pub struct Walker { pub x: f64, pub y: f64, pub z: f64, pub yaw: f64, pub size: f64 }
+
+/// `lit` 0..1: how brightly it burns; by day it lights up little of the ground.
+pub fn Lanterns.add(mut l: Lanterns, relief: sultan.relief.Relief, who: Bearer, at: Walker, lit: f64, dark: f64, time: f64, own: f64) {
+    if lit < 0.05 { return }
+    let row24 = who.hangs()
+    let hx = row24[0]
+    let hy = row24[1]
+    let hz = row24[2]
+    let sin = std.f64.sin(at.yaw)
+    let cos = std.f64.cos(at.yaw)
+    let px = at.x + (hx * cos + hz * sin) * at.size
+    let pz = at.z + (hz * cos - hx * sin) * at.size
+    let flicker = std.f64.sin(time * 6.1 + own * 7.0) * 0.6 + std.f64.sin(time * 10.7 + own * 3.0) * 0.4
+    if who == .Cart { l.carts.add(at.x, at.y, at.z, at.yaw, at.size) } else { l.riders.add(at.x, at.y, at.z, at.yaw, at.size) }
+    l.flames.add(px, at.y + hy * at.size, pz, at.yaw, at.size * lit * (1.0 + 0.06 * flicker))
+    l.pools.add(px, sultan.number.max(at.y + 2.0, 18.0 + relief.height(px, pz)) + 1.0, pz, 0.0, at.size * lit * (0.5 + 0.5 * dark) * (1.0 + 0.03 * flicker))
+}
+
+pub fn Lanterns.end(mut l: Lanterns, mut s: sultan.stage.Stage) {
+    l.carts.end(mut s)
+    l.riders.end(mut s)
+    l.flames.end(mut s)
+    l.pools.end(mut s)
+}

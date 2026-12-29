@@ -1,0 +1,302 @@
+/// Smoke over the roofs, herds, deer, people in the fields, fishing boats, dolphins and whales, falling leaves and petals.
+namespace sultan.life
+
+const FOOT: f64 = 15.0
+const SEA: f64 = 18.0
+const LEAVES: u64 = 170
+const ROWS: [f64; 4] = [-6.0, 9.0, -17.0, 20.0]
+
+@derive(Copy)
+struct Leaf { x: f64, z: f64, top: f64, ground: f64, age: f64, life: f64, spin: f64, petal: bool }
+
+@derive(Copy)
+struct Home { x: f64, z: f64, seed: f64, yaw: f64, big: bool }
+
+pub struct Life {
+    smoke: sultan.smoke.Smoke
+    spouts: sultan.smoke.Smoke
+    sheep: sultan.throng.Throng
+    cattle: sultan.throng.Throng
+    deer: sultan.throng.Throng
+    /// With scythes for the harvest, with hoes for the rest of the year, and carrying the sheaves home.
+    workers: sultan.throng.Throng
+    hoers: sultan.throng.Throng
+    bearers: sultan.throng.Throng
+    boats: sultan.throng.Throng
+    dolphins: sultan.throng.Throng
+    whales: sultan.throng.Throng
+    leaf_crowd: sultan.throng.Throng
+    petal_crowd: sultan.throng.Throng
+    leaves: Vec<Leaf>
+    oaks: Vec<[f64; 3]>
+    orchards: Vec<[f64; 3]>
+    herds: Vec<Home>
+    wild: Vec<Home>
+    fishers: Vec<Home>
+    deeps: Vec<Home>
+    fields: Vec<Home>
+    low: bool
+    time: f64
+    dice: sultan.chance.Dice
+}
+
+priv fn homes(from: Vec<Vec<f64>>, apart: f64) -> Vec<Home> {
+    let out = Vec.new<Home>()
+    for i in 0..from.len() {
+        out.push(Home { x: sultan.countryside.world_x(from[i][0]), z: sultan.countryside.world_z(from[i][1]), seed: i.to_f64() * apart, yaw: 0.0, big: false })
+    }
+    out
+}
+
+priv fn leaf(kit: sultan.model.Kit, color: sultan.model.Rgb, long: f64) -> sultan.model.Sculpt {
+    let s = sultan.model.Sculpt.new(kit, .Folk)
+    s.flat(color, [[-long * 0.55, 0.0, 0.0], [0.0, 0.25, long], [long * 0.55, 0.0, 0.0], [0.0, 0.25, -long]], [0.0, 1.0, 0.0])
+    s
+}
+
+/// `oaks` and `orchards` are the trees that shed leaves in autumn and petals in spring.
+pub fn Life.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints, land: sultan.countryside.Countryside, hearths: Vec<sultan.settlements.Quarter>, move oaks: Vec<[f64; 3]>, move orchards: Vec<[f64; 3]>, seed: u64) -> Life needs { sultan.gl.Gl } {
+    let own = s.materials[paints.folk].like("SC_Life")
+    let m = s.add_material(move own)
+    let herds = homes(land.herds, 3.7)
+    for i in 0..herds.len() { herds[i].big = land.herds[i][2] == 1.0 }
+    let deeps = homes(land.deeps, 4.1)
+    for i in 0..deeps.len() { deeps[i].big = i % 4 == 0 }
+    let fields = Vec.new<Home>()
+    for i in 0..land.fields.len() {
+        let f = land.fields[i]
+        if f[8] >= 3.0 || i % 3 != 0 { continue }
+        let row26 = sultan.countryside.middle_of(f)
+        let x = row26[0]
+        let z = row26[1]
+        fields.push(Home { x, z, seed: fields.len().to_f64() * 1.9, yaw: std.f64.atan2(f[2] - f[0], -(f[3] - f[1])), big: false })
+    }
+    let smoke = sultan.smoke.Smoke.new(mut s, "ChimneySmoke", 900, sultan.smoke.Look { rise: 62.0, size: 15.0, rate: 0.075, young: [0.62, 0.61, 0.6], old: [0.83, 0.84, 0.86], density: 0.42, wind: [30.0, 13.0] })
+    let spouts = sultan.smoke.Smoke.new(mut s, "Spouts", 8, sultan.smoke.Look { rise: 34.0, size: 13.0, rate: 0.7, young: [0.94, 0.97, 1.0], old: [0.86, 0.93, 0.97], density: 0.7, wind: [7.0, 3.0] })
+    let made = Life {
+        smoke, spouts
+        sheep: sultan.throng.Throng.new(sultan.model.alone(kit, "sheep"), mut s, "Sheep", m)
+        cattle: sultan.throng.Throng.new(sultan.model.alone(kit, "cow"), mut s, "Cattle", m)
+        deer: sultan.throng.Throng.new(sultan.model.alone(kit, "deer"), mut s, "Deer", m)
+        workers: sultan.throng.Throng.new(sultan.model.alone(kit, "peasant"), mut s, "Labourers", m)
+        hoers: sultan.throng.Throng.new(sultan.model.townsman(kit, .Hoe), mut s, "Hoers", m)
+        bearers: sultan.throng.Throng.new(sultan.model.townsman(kit, .Sheaf), mut s, "SheafBearers", m)
+        boats: sultan.throng.Throng.new(sultan.model.smack(kit), mut s, "FishingBoats", m)
+        dolphins: sultan.throng.Throng.new(sultan.model.swimmer(kit, false), mut s, "Dolphins", m)
+        whales: sultan.throng.Throng.new(sultan.model.swimmer(kit, true), mut s, "Whales", m)
+        leaf_crowd: sultan.throng.Throng.new(leaf(kit, sultan.model.rgb(0.86, 0.45, 0.13), 2.1), mut s, "FallingLeaves", m)
+        petal_crowd: sultan.throng.Throng.new(leaf(kit, sultan.model.rgb(1.0, 0.84, 0.88), 1.3), mut s, "Petals", m)
+        leaves: [], oaks: move oaks, orchards: move orchards, herds, wild: homes(land.deer, 5.3), fishers: homes(land.fishing, 2.9), deeps, fields
+        low: false, time: 0.0, dice: sultan.chance.Dice.new(seed)
+    }
+    made.kindle(mut s, hearths)
+    made
+}
+
+/// Lights the hearths of all towns and villages; again whenever a town has grown.
+pub fn Life.kindle(mut l: Life, mut s: sultan.stage.Stage, hearths: Vec<sultan.settlements.Quarter>) needs { sultan.gl.Gl } {
+    let spots = Vec.new<sultan.smoke.Spot>()
+    for i in 0..hearths.len() {
+        let h = hearths[i]
+        let reach = h.reach
+        let n = if reach < 10.0 { 1.0 } else if reach < 30.0 { 2.0 } else { sultan.number.min(8.0, sultan.number.round(reach / 8.0)) }
+        for k in 0..n.to_u64() {
+            let a = sultan.heading.rest(k.to_f64() * 2.4 + i.to_f64(), 6.28)
+            let r = reach * (0.35 + 0.65 * sultan.heading.fract(k.to_f64() * 0.618 + i.to_f64() * 0.31))
+            spots.push(sultan.smoke.Spot {
+                x: h.at[0] + std.f64.sin(a) * r, y: h.at[1] + (if reach < 30.0 { 11.0 } else { 20.0 }), z: h.at[2] + std.f64.cos(a) * r
+                power: if reach < 30.0 { 0.75 } else { 1.0 }, seed: sultan.heading.fract(i.to_f64() * 0.377 + k.to_f64() * 0.713)
+            })
+        }
+    }
+    l.smoke.set(mut s, spots)
+}
+
+pub fn Life.set_detail(mut l: Life, low: bool) { l.low = low }
+
+priv fn graze(mut crowd: sultan.throng.Throng, relief: sultan.relief.Relief, home: Home, n: u64, apart: f64, pace: f64, time: f64, small: f64) {
+    for i in 0..n {
+        let own = home.seed + i.to_f64() * 2.4
+        let r = apart * (0.5 + std.f64.sqrt(i.to_f64() + 0.3))
+        // strolls a little and stops a while
+        let t = time * pace + own
+        let dx = std.f64.sin(t) * apart * 0.6 + std.f64.sin(t * 0.37) * apart * 0.5
+        let dz = std.f64.cos(t * 0.8) * apart * 0.5
+        let x = home.x + std.f64.sin(own) * r + dx
+        let z = home.z + std.f64.cos(own) * r * 0.7 + dz
+        crowd.add(x, FOOT + relief.height(x, z), z, own * 1.7 + std.f64.sin(t * 0.6) * 0.9, small)
+    }
+}
+
+/// `step` is the time gone by in seconds, 0 where the player wants no motion.
+pub fn Life.update(mut l: Life, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, swell: sultan.waves.Swell, step: f64, view: sultan.heading.View, season: [f64; 4], dark: f64) needs { sultan.gl.Gl } {
+    l.time += step
+    let time = l.time
+    let height = view.height
+    let winter = season[3]
+    let grown = sultan.number.clamp(height / 2600.0, 1.0, 1.9)
+    l.smoke.update(mut s, time, height, sultan.heading.near(height, 5000.0, 8000.0) * (0.75 + 0.35 * winter) * (1.0 - 0.35 * dark))
+    l.sheep.begin()
+    l.cattle.begin()
+    l.deer.begin()
+    l.workers.begin()
+    l.hoers.begin()
+    l.bearers.begin()
+    l.boats.begin()
+    l.dolphins.begin()
+    l.whales.begin()
+    l.leaf_crowd.begin()
+    l.petal_crowd.begin()
+
+    let small = sultan.heading.near(height, 3800.0, 5000.0) * grown * sultan.heading.true_size(height)
+    if small > 0.02 && !l.low {
+        // in winter the cattle stand in the byre, and only some of the sheep are out
+        for i in 0..l.herds.len() {
+            let herd = l.herds[i]
+            let out = (if herd.big { 0.5 } else { 1.0 }) * (1.0 - sultan.heading.fract(i.to_f64() * 0.618)) > winter * (if herd.big { 1.0 } else { 0.7 })
+            if !out || !view.covers(herd.x, herd.z, 2.6, 2.4, 1.2) { continue }
+            if herd.big { graze(mut l.cattle, relief, herd, 5, 11.0, 0.05, time, small) } else { graze(mut l.sheep, relief, herd, 9, 7.0, 0.06, time, small) }
+        }
+        for i in 0..l.wild.len() {
+            let herd = l.wild[i]
+            if view.covers(herd.x, herd.z, 2.6, 2.4, 1.2) { graze(mut l.deer, relief, herd, 4, 10.0, 0.09, time, small) }
+        }
+        // work ends at dusk, and there is little to do in the snow; the harvest needs every hand
+        let hands = sultan.number.round(2.0 + 2.0 * season[1] + season[2]).to_u64()
+        if dark < 0.4 && winter < 0.5 {
+            let reaping = season[1] + season[2] > 0.5
+            for k in 0..l.fields.len() {
+                let field = l.fields[k]
+                if !view.covers(field.x, field.z, 2.6, 2.4, 1.2) { continue }
+                let sin = std.f64.sin(field.yaw)
+                let cos = std.f64.cos(field.yaw)
+                for i in 0..hands {
+                    let own = field.seed + i.to_f64() * 3.1
+                    let walk = std.f64.sin(time * 0.04 + own) * 16.0
+                    let row = ROWS[i % 4]
+                    let x = field.x + sin * walk + row * cos
+                    let z = field.z + cos * walk - row * sin
+                    let swing = std.f64.sin(time * 1.6 + own)
+                    let y = FOOT + relief.height(x, z)
+                    let yaw = field.yaw + swing * 0.35
+                    let pitch = 0.12 + swing * 0.12
+                    if !reaping { l.hoers.lean(x, y, z, yaw, small * 0.95, 0.0, pitch) }
+                    else if i % 3 == 2 { l.bearers.lean(x, y, z, yaw, small * 0.95, 0.0, pitch) }
+                    else { l.workers.lean(x, y, z, yaw, small * 0.95, 0.0, pitch) }
+                }
+            }
+        }
+    }
+
+    let afloat = sultan.heading.near(height, 5200.0, 7000.0) * grown
+    // boats are drawn ashore while the sea is frozen
+    if afloat > 0.02 && winter < 0.5 {
+        for i in 0..l.fishers.len() {
+            let boat = l.fishers[i]
+            if i.to_f64() / l.fishers.len().to_f64() > 1.0 - winter * 1.8 || !view.covers(boat.x, boat.z, 2.6, 2.4, 1.2) { continue }
+            let t = time * 0.07 + boat.seed
+            let rock = time * 1.5 + boat.seed
+            let bx = boat.x + std.f64.sin(t) * 38.0
+            let bz = boat.z + std.f64.cos(t) * 26.0
+            l.boats.lean(bx, SEA + swell.lift(bx, bz) + std.f64.sin(rock) * 0.7, bz, t + std.f64.PI / 2.0, afloat, std.f64.sin(rock * 0.8) * 0.07, std.f64.sin(rock + 1.0) * 0.03)
+        }
+    }
+    let spouts = Vec.new<sultan.smoke.Spot>()
+    // no dolphins or whales under the ice
+    if afloat > 0.02 && !l.low && winter < 0.5 {
+        for k in 0..l.deeps.len() {
+            let deep = l.deeps[k]
+            if !view.covers(deep.x, deep.z, 2.6, 2.4, 1.2) { continue }
+            let drift = time * 0.03 + deep.seed
+            let x = deep.x + std.f64.sin(drift) * 190.0
+            let z = deep.z + std.f64.cos(drift) * 130.0
+            let yaw = drift + std.f64.PI / 2.0
+            let sin = std.f64.sin(yaw)
+            let cos = std.f64.cos(yaw)
+            let level = SEA + swell.lift(x, z)
+            if deep.big {
+                // up for air, then down for a while
+                let t = sultan.heading.rest(time + deep.seed * 9.0, 32.0)
+                if t > 14.0 { continue }
+                let up = std.f64.sin(t / 14.0 * std.f64.PI)
+                l.whales.lean(x, level - 14.0 * afloat * (1.0 - up) - 1.0, z, yaw, afloat, 0.0, -0.18 * std.f64.cos(t / 14.0 * std.f64.PI))
+                if t > 4.0 && t < 9.0 { spouts.push(sultan.smoke.Spot { x: x + sin * 22.0 * afloat, y: level + 8.0 * afloat, z: z + cos * 22.0 * afloat, power: afloat, seed: sultan.heading.fract(deep.seed) }) }
+                continue
+            }
+            for i in 0..4u64 {
+                let t = sultan.heading.rest(time + deep.seed + i.to_f64() * 0.55, 5.5) / 1.5
+                if t > 1.0 { continue }
+                // a leap forward, nose first into the water again
+                let ahead = (t - 0.5) * 62.0 * afloat - (i % 2).to_f64() * 22.0
+                let aside = (i.to_f64() - 1.5) * 15.0 * afloat
+                l.dolphins.lean(x + sin * ahead + cos * aside, level - 4.0 + std.f64.sin(t * std.f64.PI) * 19.0 * afloat, z + cos * ahead - sin * aside, yaw, afloat * 1.15, 0.0, -std.f64.cos(t * std.f64.PI) * 0.95)
+            }
+        }
+    }
+    l.spouts.set(mut s, spouts)
+    l.spouts.update(mut s, time, height, 1.0)
+
+    l.shed(relief, step, sultan.heading.near(height, 2600.0, 3900.0) * (if l.low { 0.0 } else { 1.0 }), view, season)
+    l.sheep.end(mut s)
+    l.cattle.end(mut s)
+    l.deer.end(mut s)
+    l.workers.end(mut s)
+    l.hoers.end(mut s)
+    l.bearers.end(mut s)
+    l.boats.end(mut s)
+    l.dolphins.end(mut s)
+    l.whales.end(mut s)
+    l.leaf_crowd.end(mut s)
+    l.petal_crowd.end(mut s)
+}
+
+/// Leaves from the oaks in autumn, petals from the orchards in spring.
+priv fn Life.shed(mut l: Life, relief: sultan.relief.Relief, step: f64, shown: f64, view: sultan.heading.View, season: [f64; 4]) {
+    let spring = season[0] > 0.45
+    if shown == 0.0 || step == 0.0 || (season[2] <= 0.25 && !spring) {
+        l.leaves.clear()
+        return
+    }
+    let count = if spring { l.orchards.len() } else { l.oaks.len() }
+    let reach = view.height * 0.9
+    while l.leaves.len() < LEAVES { l.leaves.push(Leaf { x: 0.0, z: 0.0, top: 0.0, ground: 0.0, age: 1.0, life: 0.0, spin: 0.0, petal: spring }) }
+    for i in 0..l.leaves.len() {
+        let leaf = l.leaves[i]
+        leaf.age += step
+        if leaf.age > leaf.life {
+            leaf.life = 0.0
+            // a few tries to find a tree the player can see
+            for _ in 0..6u64 {
+                if count == 0 { break }
+                let at = l.dice.pick(count)
+                let tree = if spring { l.orchards[at] } else { l.oaks[at] }
+                if std.f64.abs(tree[0] - view.focus[0]) > reach || std.f64.abs(tree[2] - view.focus[1]) > reach { continue }
+                let spread = if spring { 6.0 } else { 24.0 }
+                leaf.x = tree[0] + (l.dice.roll() - 0.5) * 2.0 * spread
+                leaf.z = tree[2] + (l.dice.roll() - 0.5) * 2.0 * spread
+                leaf.ground = FOOT + 4.0 + relief.height(leaf.x, leaf.z)
+                leaf.top = tree[1] + (if spring { 13.0 } else { 32.0 + l.dice.roll() * 25.0 })
+                leaf.life = if spring { 3.0 + l.dice.roll() * 3.0 } else { 5.0 + l.dice.roll() * 5.0 }
+                leaf.age = l.dice.roll() * (if step > 0.5 { leaf.life } else { 0.5 })
+                leaf.spin = l.dice.roll() * 6.0
+                leaf.petal = spring
+                break
+            }
+        }
+        l.leaves[i] = leaf
+        if leaf.life == 0.0 { continue }
+        let t = leaf.age / leaf.life
+        // flutters down with the wind, and lies a moment before it goes
+        let fall = sultan.number.min(1.0, t * 1.25)
+        let sway = l.time * 2.2 + leaf.spin
+        let x = leaf.x + fall * 34.0 + std.f64.sin(sway) * 5.0 * (1.0 - fall)
+        let z = leaf.z + fall * 14.0 + std.f64.cos(sway * 0.8) * 4.0 * (1.0 - fall)
+        let loose = if fall < 1.0 { 1.0 } else { 0.0 }
+        let y = sultan.number.max(leaf.ground, leaf.top + (leaf.ground - leaf.top) * fall)
+        let yaw = leaf.spin + sway * 0.3 * loose
+        let size = shown * sultan.number.min(1.0, (1.0 - t) * 8.0)
+        let roll = std.f64.sin(sway) * 0.8 * loose
+        let pitch = std.f64.cos(sway * 1.3) * 0.7 * loose
+        if leaf.petal { l.petal_crowd.lean(x, y, z, yaw, size, roll, pitch) } else { l.leaf_crowd.lean(x, y, z, yaw, size, roll, pitch) }
+    }
+}

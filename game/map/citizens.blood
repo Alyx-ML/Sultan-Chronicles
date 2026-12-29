@@ -1,0 +1,423 @@
+/// People at their daily work in towns, forts, ports and villages. Where somebody is follows from the time alone, so
+/// nothing is kept or moved for the places nobody looks at, and everyone of a kind is drawn in one go.
+namespace sultan.citizens
+
+const FOOT: f64 = 15.0
+/// Most of one kind that are drawn at a time.
+const MOST: u64 = 260
+const FORT: u64 = 3
+const PORT: u64 = 4
+
+struct Person {
+    /// Which of `sultan.model.looks()`.
+    look: u64
+    /// The way there; back again the same way, unless it goes round and round. A single point is a place to stand.
+    points: Vec<[f64; 3]>
+    at: Vec<f64>
+    round: bool
+    pace: f64
+    /// Seconds at either end, and which way to look there.
+    stay: f64
+    facing: Option<[f64; 2]>
+    seed: f64
+    /// The last to go home are those with a low rank; the watch stays all night.
+    rank: f64
+    watch: bool
+}
+
+struct Place { x: f64, z: f64, people: Vec<Person> }
+
+pub struct Citizens {
+    crowds: Vec<sultan.throng.Throng>
+    counts: [u64; 11]
+    shadows: sultan.throng.Throng
+    places: Vec<Place>
+    share: f64
+    /// The middles of the fields where people work.
+    farms: Vec<[f64; 2]>
+}
+
+pub fn Citizens.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints, relief: sultan.relief.Relief, land: sultan.countryside.Countryside, quarters: Vec<sultan.settlements.Quarter>) -> Citizens needs { sultan.gl.Gl } {
+    let own = s.materials[paints.folk].like("SC_Citizens")
+    let material = s.add_material(move own)
+    let crowds = Vec.new<sultan.throng.Throng>()
+    for look in sultan.model.looks() {
+        let crowd = sultan.throng.Throng.new(sultan.model.townsman(kit, look), mut s, "Citizens ${crowds.len()}", material)
+        s.meshes[crowd.mesh].shaded = true
+        crowds.push(crowd)
+    }
+    let shade = sultan.stage.Material.fresh("SC_CitizenShade")
+    shade.unlit = true
+    shade.emissive = sultan.space.ZERO
+    shade.writes_depth = false
+    shade.culls = false
+    shade.alpha = 0.3
+    let dark = s.add_material(move shade)
+    let blot = sultan.model.Sculpt.new(kit, .Bare)
+    blot.flat(sultan.model.rgb(0.0, 0.0, 0.0), [[std.f64.cos(i.to_f64() * 0.785) * 2.8 + 0.8, 0.0, std.f64.sin(i.to_f64() * 0.785) * 2.3] for i in 0..8u64], [0.0, 1.0, 0.0])
+    let shadows = sultan.throng.Throng.new(move blot, mut s, "CitizenShadows", dark)
+    s.meshes[shadows.mesh].alpha_index = 1001.0 // over the sheet of the seasons
+    let farms = Vec.new<[f64; 2]>()
+    for f in land.fields { if f[8] < 3.0 { farms.push(sultan.countryside.middle_of(f)) } }
+    let made = Citizens { crowds, counts: [0; 11], shadows, places: [], share: 1.0, farms }
+    made.settle(relief, quarters)
+    made
+}
+
+/// Gives every place its people; again whenever a town has grown.
+pub fn Citizens.settle(mut c: Citizens, relief: sultan.relief.Relief, quarters: Vec<sultan.settlements.Quarter>) {
+    c.places.clear()
+    for i in 0..quarters.len() {
+        let town = Town { q: quarters[i], sin: std.f64.sin(quarters[i].yaw), cos: std.f64.cos(quarters[i].yaw), dice: sultan.chance.Dice.new(911 + i * 37), people: [] }
+        town.fill(relief, c.farms)
+        c.places.push(Place { x: quarters[i].at[0], z: quarters[i].at[2], people: std.mem.take(mut town.people) })
+    }
+}
+
+/// 0 high, 1 medium, 2 low.
+pub fn Citizens.set_detail(mut c: Citizens, detail: u64) { c.share = [1.0f64, 0.65, 0.3][detail] }
+
+pub fn Citizens.update(mut c: Citizens, mut s: sultan.stage.Stage, sky: sultan.daylight.Daylight, time: f64, view: sultan.heading.View, winter: f64) {
+    for i in 0..c.crowds.len() { c.crowds[i].begin() }
+    c.shadows.begin()
+    c.counts = [0; 11]
+    // they would be smaller than a pixel from further up
+    let size = sultan.number.min(0.52, sultan.heading.true_size(view.height)) * sultan.number.clamp((2800.0 - view.height) / 700.0, 0.0, 1.0)
+    if size > 0.02 {
+        for p in 0..c.places.len() {
+            if !view.covers(c.places[p].x, c.places[p].z, 1.5, 1.8, 0.9) { continue }
+            let out = (1.0 - 0.94 * sultan.number.clamp((sky.dark_at(c.places[p].x) - 0.15) / 0.5, 0.0, 1.0)) * (1.0 - 0.45 * winter)
+            for k in 0..c.places[p].people.len() {
+                let one = c.places[p].people[k]
+                let here = if one.watch { 1.0 } else { sultan.number.clamp((out * c.share - one.rank) * 12.0, 0.0, 1.0) }
+                if here <= 0.0 { continue }
+                let look = one.look
+                if c.counts[look] >= MOST { continue }
+                let seen = one.now(time, size * here)
+                c.counts[look] = c.counts[look] + 1
+                c.crowds[look].lean(seen.x, seen.y + seen.hop, seen.z, seen.yaw, size * here, seen.roll, seen.pitch)
+                c.shadows.add(seen.x, seen.y + 0.25, seen.z, 0.0, size * here)
+            }
+        }
+    }
+    for i in 0..c.crowds.len() { c.crowds[i].end(mut s) }
+    c.shadows.end(mut s)
+}
+
+@derive(Copy)
+struct Stance { x: f64, y: f64, z: f64, hop: f64, yaw: f64, roll: f64, pitch: f64 }
+
+priv fn Person.now(one: Person, time: f64, size: f64) -> Stance {
+    let long = one.at[one.at.len() - 1]
+    let row7 = one.points[0]
+    let x = row7[0]
+    let y = row7[1]
+    let z = row7[2]
+    let yaw = match one.facing {
+        .Some(f) => f[0]
+        .None => 0.0
+    }
+    let going = false
+    if long > 0.0 {
+        let way = long / one.pace
+        let lap = if one.round { way } else { 2.0 * (way + one.stay) }
+        let t = sultan.heading.rest(time + one.seed * lap, lap)
+        let back = !one.round && t >= way + one.stay
+        let gone = if back { t - way - one.stay } else { t }
+        going = gone < way
+        let walked = sultan.number.min(gone, way) * one.pace
+        let d = if back { long - walked } else { walked }
+        let i = 1u64
+        while i + 1 < one.at.len() && one.at[i] < d { i += 1 }
+        let a = one.points[i - 1]
+        let b = one.points[i]
+        let f = sultan.number.clamp((d - one.at[i - 1]) / sultan.number.max(0.001, one.at[i] - one.at[i - 1]), 0.0, 1.0)
+        x = a[0] + (b[0] - a[0]) * f
+        y = a[1] + (b[1] - a[1]) * f
+        z = a[2] + (b[2] - a[2]) * f
+        yaw = std.f64.atan2(b[0] - a[0], b[2] - a[2]) + (if back { std.f64.PI } else { 0.0 })
+        if !going && one.facing is .Some(looks) { yaw = if back { looks[0] } else { looks[1] } }
+    }
+    let beat = time * (if going { 0.75 * one.pace } else { 1.3 }) + one.seed * 40.0
+    if !going { yaw += std.f64.sin(beat * 0.4) * 0.35 }
+    Stance {
+        x, y, z, hop: if going { std.f64.abs(std.f64.sin(beat)) * 0.5 * size } else { 0.0 }, yaw
+        roll: std.f64.sin(beat) * (if going { 0.05 } else { 0.015 }), pitch: if going { 0.04 } else { std.f64.sin(beat * 0.7) * 0.03 }
+    }
+}
+
+// ---- who lives in a place and what they do there -------------------------------------------------------------------
+
+struct Town { q: sultan.settlements.Quarter, sin: f64, cos: f64, dice: sultan.chance.Dice, people: Vec<Person> }
+
+/// What sets somebody apart; the rest is left to the dice.
+struct Ways { stay: Option<f64>, facing: Option<[f64; 2]>, round: bool, pace: f64, watch: bool }
+
+const PLAIN: Ways = Ways { stay: .None, facing: .None, round: false, pace: 5.0, watch: false }
+
+priv fn index_of(look: sultan.model.Look) -> u64 {
+    match look {
+        .Man => 0
+        .Elder => 1
+        .Wife => 2
+        .Maid => 3
+        .Child => 4
+        .Water => 5
+        .Porter => 6
+        .Barrow => 7
+        .Hoe => 8
+        .Sheaf => 9
+        .Guard => 10
+    }
+}
+
+/// From the model to the map, on the land there.
+priv fn Town.on_land(t: Town, relief: sultan.relief.Relief, x: f64, z: f64) -> [f64; 3] {
+    let wx = t.q.at[0] + (x * t.cos + z * t.sin) * t.q.size
+    let wz = t.q.at[2] + (z * t.cos - x * t.sin) * t.q.size
+    [wx, FOOT + relief.height(wx, wz), wz]
+}
+
+/// From the model to the map, at a height of its own.
+priv fn Town.put(t: Town, x: f64, z: f64, y: f64) -> [f64; 3] {
+    [t.q.at[0] + (x * t.cos + z * t.sin) * t.q.size, t.q.at[1] + y * t.q.size, t.q.at[2] + (z * t.cos - x * t.sin) * t.q.size]
+}
+
+priv fn Town.any(mut t: Town, looks: [sultan.model.Look]) -> sultan.model.Look { looks[t.dice.pick(looks.len())] }
+
+priv fn Town.add(mut t: Town, look: sultan.model.Look, move points: Vec<[f64; 3]>, how: Ways) {
+    if points.is_empty() { return }
+    let at = Vec.new<f64>()
+    at.push(0.0)
+    for i in 1..points.len() { at.push(at[i - 1] + sultan.number.hypot(points[i][0] - points[i - 1][0], points[i][2] - points[i - 1][2])) }
+    let pace = how.pace * (0.85 + t.dice.roll() * 0.3)
+    let stay = match how.stay {
+        .Some(x) => x
+        .None => 4.0 + t.dice.roll() * 8.0
+    }
+    let facing: Option<[f64; 2]> = match how.facing {
+        .Some(f) => .Some([f[0] + t.q.yaw, f[1] + t.q.yaw])
+        .None => .None
+    }
+    let seed = t.dice.roll()
+    let rank = if how.watch { 0.0 } else { t.dice.roll() * 0.97 }
+    t.people.push(Person { look: index_of(look), points: move points, at, round: how.round, pace, stay, facing, seed, rank, watch: how.watch })
+}
+
+priv fn Town.guard(mut t: Town, move points: Vec<[f64; 3]>, turn: f64) { t.add(.Guard, move points, Ways { facing: .Some([turn, 0.0]), watch: true, ..PLAIN }) }
+
+/// Two who have met and stand talking. Without a height they stand on the land.
+priv fn Town.chat(mut t: Town, relief: sultan.relief.Relief, x: f64, z: f64, y: Option<f64>) {
+    let a = t.dice.roll() * 6.28
+    let ox = std.f64.sin(a) * 1.7
+    let oz = std.f64.cos(a) * 1.7
+    let first = t.any([.Man, .Elder])
+    let here = if y is .Some(h) { t.put(x + ox, z + oz, h) } else { t.on_land(relief, x + ox, z + oz) }
+    t.add(first, [here], Ways { facing: .Some([a + std.f64.PI, 0.0]), ..PLAIN })
+    let second = t.any([.Wife, .Man, .Maid])
+    let there = if y is .Some(h) { t.put(x - ox, z - oz, h) } else { t.on_land(relief, x - ox, z - oz) }
+    t.add(second, [there], Ways { facing: .Some([a, 0.0]), ..PLAIN })
+}
+
+/// A ring of nine places for a child that runs in circles.
+priv fn Town.circle(t: Town, radius: f64, turn: f64) -> Vec<[f64; 3]> {
+    [t.put(std.f64.sin(i.to_f64() * 0.785 + turn) * radius, std.f64.cos(i.to_f64() * 0.785 + turn) * radius, 1.5) for i in 0..9u64]
+}
+
+priv fn Town.fill(mut t: Town, relief: sultan.relief.Relief, farms: Vec<[f64; 2]>) {
+    if t.q.level < FORT { t.city(relief) }
+    else if t.q.level == FORT { t.fort() }
+    else if t.q.level == PORT { t.port(relief) }
+    else { t.village(relief, farms) }
+}
+
+priv fn Town.city(mut t: Town, relief: sultan.relief.Relief) {
+    let level = t.q.level
+    let pi = std.f64.PI
+    let square = [15.0f64, 19.0, 24.0][level]
+    let stalls = [6.0f64, 9.0, 14.0][level]
+    let wall = sultan.model.CITY_REACH[level] * std.f64.cos(pi / [8.0f64, 8.0, 12.0][level])
+    // the market: sellers behind their stalls, buyers going from one to the next
+    for i in 0..stalls.to_u64() {
+        let a = (i.to_f64() + 0.5) / stalls * pi * 2.0
+        let b = a + (1.0 + std.f64.floor(t.dice.roll() * 2.0)) / stalls * pi * 2.0
+        let seller = t.any([.Man, .Wife, .Elder])
+        let stand = t.put(std.f64.sin(a) * square * 0.88, std.f64.cos(a) * square * 0.88, 1.5)
+        t.add(seller, [stand], Ways { facing: .Some([a + pi, 0.0]), ..PLAIN })
+        let near = square * 0.45
+        let buyer = t.any([.Wife, .Maid, .Man, .Elder])
+        let from = t.put(std.f64.sin(a) * near, std.f64.cos(a) * near, 1.5)
+        let to = t.put(std.f64.sin(b) * near, std.f64.cos(b) * near, 1.5)
+        let stay = 7.0 + t.dice.roll() * 9.0
+        t.add(buyer, [from, to], Ways { facing: .Some([a, b]), stay: .Some(stay), pace: 3.5, ..PLAIN })
+    }
+    let well = t.put(3.4, 0.0, 1.5)
+    let door = t.put(square * 0.3, -square * 0.95, 1.5)
+    t.add(.Water, [well, door], Ways { facing: .Some([-pi / 2.0, pi]), stay: .Some(8.0), ..PLAIN })
+    let inner = t.circle(4.6, 0.0)
+    t.add(.Child, inner, Ways { round: true, pace: 8.0, ..PLAIN })
+    let outer = t.circle(5.0, 0.5)
+    t.add(.Child, outer, Ways { round: true, pace: 8.0, ..PLAIN })
+    // the streets from the market to the gates and out to the fields
+    let gates = Vec.new<f64>()
+    gates.push(0.0)
+    if level > 0 { gates.push(pi / 2.0) }
+    gates.push(pi)
+    if level > 0 { gates.push(-pi / 2.0) }
+    for a in gates {
+        let sin_a = std.f64.sin(a)
+        let cos_a = std.f64.cos(a)
+        for side in [-2.4f64, -0.8, 0.9, 2.5] {
+            let start = square * (0.8 + t.dice.roll() * 0.15)
+            let way = Vec.new<[f64; 3]>()
+            for r in [start, wall - 2.0] { way.push(t.put(sin_a * r + cos_a * side, cos_a * r - sin_a * side, 1.4)) }
+            let far = wall + 40.0 + t.dice.roll() * 60.0
+            let who = t.any([.Man, .Wife, .Porter, .Barrow, .Hoe, .Maid])
+            // out of the gate and some way into the country, unless there is water
+            if t.dice.roll() < 0.7 {
+                let r = wall + 10.0
+                while r <= far {
+                    let p = t.on_land(relief, sin_a * r + cos_a * side, cos_a * r - sin_a * side)
+                    if relief.height(p[0], p[2]) < 0.5 { break }
+                    way.push(p)
+                    r += 12.0
+                }
+            }
+            t.add(who, way, PLAIN)
+        }
+        for side in [-7.5f64, 7.5] {
+            let post = t.on_land(relief, sin_a * (wall + 5.0) + cos_a * side, cos_a * (wall + 5.0) - sin_a * side)
+            if relief.height(post[0], post[2]) > 0.5 { t.guard([post], a) }
+        }
+    }
+    // the street behind the first houses, as far as no church stands in it
+    let lanes = Vec.new<[f64; 2]>()
+    if level == 1 { lanes.push([190.0, 260.0]) }
+    if level == 2 {
+        lanes.push([100.0, 170.0])
+        lanes.push([190.0, 222.0])
+    }
+    for row9 in lanes {
+        let from = row9[0]
+        let to = row9[1]
+        let k = 0.0
+        while k < (to - from) / 14.0 {
+            k += 1.0
+            let r = square + 32.75 + (t.dice.roll() - 0.5) * 3.0
+            let a = from + t.dice.roll() * 12.0
+            let b = to - t.dice.roll() * 12.0
+            let who = t.any([.Man, .Wife, .Elder, .Maid, .Porter, .Water])
+            let way = Vec.new<[f64; 3]>()
+            for i in 0..7u64 {
+                let turn = (a + (b - a) * i.to_f64() / 6.0) / 180.0 * pi
+                way.push(t.put(std.f64.sin(turn) * r, std.f64.cos(turn) * r, 1.2))
+            }
+            t.add(who, way, PLAIN)
+        }
+    }
+    for i in 0..(1 + level) {
+        let a = (i * 2 + 1).to_f64() / stalls * pi * 2.0 + pi / stalls
+        t.chat(relief, std.f64.sin(a) * square * 0.72, std.f64.cos(a) * square * 0.72, .Some(1.5))
+    }
+}
+
+priv fn Town.fort(mut t: Town) {
+    let half = sultan.model.FORT_HALF
+    for a in [0.0f64, std.f64.PI] {
+        let s = std.f64.cos(a)
+        for side in [-3.6f64, 3.6] {
+            let post = t.put(side, s * (half + 4.0), 0.0)
+            t.guard([post], a)
+        }
+        let who = t.any([.Porter, .Barrow])
+        let inside = t.put(-1.5, s * 30.0, 2.4)
+        let gate = t.put(-1.5, s * (half + 2.0), 0.8)
+        t.add(who, [inside, gate], PLAIN)
+    }
+    // sentries on their round, and a squad at drill
+    for x in [-18.0f64, 18.0] {
+        let from = t.put(x, -40.0, 2.1)
+        let to = t.put(x, 40.0, 2.1)
+        t.add(.Guard, [from, to], Ways { watch: true, pace: 4.0, ..PLAIN })
+    }
+    for i in 0..6u64 {
+        let post = t.put(9.0 + (i % 3).to_f64() * 4.0, -34.0 + (i / 3).to_f64() * 5.0, 2.1)
+        t.add(.Guard, [post], Ways { facing: .Some([std.f64.PI, 0.0]), ..PLAIN })
+    }
+    let well = t.put(-20.0, -26.0, 2.1)
+    let kitchen = t.put(-14.0, 10.0, 2.1)
+    t.add(.Water, [well, kitchen], PLAIN)
+}
+
+priv fn Town.port(mut t: Town, relief: sultan.relief.Relief) {
+    // goods come and go along the pier
+    for i in 0..5u64 {
+        let x = 12.0 + (t.dice.roll() - 0.5) * 4.0
+        let way = Vec.new<[f64; 3]>()
+        way.push(t.put(26.0 + i.to_f64() * 3.0, -17.0, 10.1))
+        way.push(t.put(x, -9.0, 10.1))
+        way.push(t.put(x, -3.0, 8.7))
+        way.push(t.put(x, 80.0, 8.7))
+        let end = 88.0 + t.dice.roll() * 6.0
+        way.push(t.put(x + 6.0, end, 8.7))
+        t.add(if i == 4 { .Barrow } else { .Porter }, way, Ways { stay: .Some(5.0), ..PLAIN })
+    }
+    for i in 0..5u64 {
+        let who = t.any([.Man, .Wife, .Maid, .Elder])
+        let left = -50.0 + t.dice.roll() * 14.0
+        let right = 14.0 + t.dice.roll() * 30.0
+        let from = t.put(left, -20.0 + i.to_f64(), 10.1)
+        let to = t.put(right, -20.0 + i.to_f64(), 10.1)
+        t.add(who, [from, to], PLAIN)
+    }
+    t.chat(relief, -6.0, 90.0, .Some(8.7))
+    t.chat(relief, -20.0, -17.0, .Some(10.1))
+    let angler = t.put(-14.0, 95.0, 8.7)
+    t.add(.Elder, [angler], Ways { facing: .Some([0.0, 0.0]), ..PLAIN })
+}
+
+priv fn Town.village(mut t: Town, relief: sultan.relief.Relief, farms: Vec<[f64; 2]>) {
+    let doors: [[f64; 2]; 4] = [[9.0, -14.0], [-6.0, -16.0], [11.0, -8.0], [-11.0, 0.0]]
+    for i in 0..4u64 {
+        let row8 = doors[i]
+        let x = row8[0]
+        let z = row8[1]
+        let who = if i < 2 { sultan.model.Look.Water } else { t.any([.Wife, .Man]) }
+        let door = t.on_land(relief, x, z)
+        let well = t.on_land(relief, 2.0 + (if x > 2.0 { 3.0 } else { -3.0 }), -7.0 + (if i % 2 == 1 { 1.5 } else { -1.5 }))
+        t.add(who, [door, well], Ways { stay: .Some(9.0), ..PLAIN })
+    }
+    t.chat(relief, -4.0, -1.0, .None)
+    let ring = Vec.new<[f64; 3]>()
+    for i in 0..9u64 { ring.push(t.on_land(relief, -6.0 + std.f64.sin(i.to_f64() * 0.785) * 3.4, -10.0 + std.f64.cos(i.to_f64() * 0.785) * 3.4)) }
+    t.add(.Child, ring, Ways { round: true, pace: 8.0, ..PLAIN })
+    // to the fields around, starting behind the houses
+    let qx = t.q.at[0]
+    let qz = t.q.at[2]
+    let around = Vec.new<[f64; 3]>()
+    for f in farms {
+        let far = sultan.number.hypot(f[0] - qx, f[1] - qz)
+        if far > 60.0 && far < 260.0 { around.push([f[0], f[1], far]) }
+    }
+    around.sort_by({ a, b => sultan.number.order(a[2], b[2]) })
+    around.truncate(4)
+    for row10 in around {
+        let fx = row10[0]
+        let fz = row10[1]
+        let far = row10[2]
+        let steps = std.f64.ceil(far / 14.0)
+        let way = Vec.new<[f64; 3]>()
+        for i in 0..(steps.to_u64() + 1) {
+            let along = 40.0 / far + (1.0 - 40.0 / far) * (i.to_f64() / steps)
+            let x = qx + (fx - qx) * along
+            let z = qz + (fz - qz) * along
+            if relief.height(x, z) < 0.5 { break }
+            way.push([x, FOOT + relief.height(x, z), z])
+        }
+        if way.len() <= 3 { continue }
+        for _ in 0..2u64 {
+            let who = t.any([.Hoe, .Porter, .Sheaf, .Barrow, .Wife])
+            t.add(who, way.clone(), Ways { stay: .Some(12.0), ..PLAIN })
+        }
+    }
+}

@@ -1,0 +1,133 @@
+/// Pictures of the Sultans' flags. The atlas flags are finished renders; a player's own arms are laid over
+/// a render of the same cloth, so they get the same folds, light and shadow.
+namespace sultan.flags
+
+/// Two pixels per unit of the model in tools/interface-art/pieces.py.
+const W: u64 = 240
+const H: u64 = 176
+/// Colour the cloth was rendered in.
+const GREY: f64 = 128.0
+/// Trying out colours leaves many behind.
+const MOST: u64 = 40
+
+struct Job { key: str, image: u32 }
+
+/// Every flag that was asked for.
+pub struct Flags {
+    made: Vec<str>
+    jobs: Vec<Job>
+    cloth: u32
+    light: Vec<u8>
+}
+
+pub fn Flags.new() -> Flags { Flags { made: [], jobs: [], cloth: 0, light: [] } }
+
+/// Tells two flags apart.
+pub fn key(sim: sultan.sim.Sim, realm: i64) -> str {
+    let r = sim.realms[realm.to_u64()]
+    match r.arms {
+        .Some(a) => "${a.pattern}/${a.emblem}/${a.field}/${a.second}/${a.charge}"
+        .None => "$realm"
+    }
+}
+
+/// Where the picture is, or none while it is being painted.
+pub fn Flags.address(mut f: Flags, sim: sultan.sim.Sim, realm: i64) -> Option<str> needs { sultan.pen.Pen } {
+    let name = key(sim, realm)
+    if sim.realms[realm.to_u64()].arms is .None { return .Some("/ui/flag-$name.webp") }
+    if f.made.contains(name) { return .Some("pen:$name") }
+    if !f.jobs.any({ j => j.key == name }) {
+        let drawing = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"480\" height=\"320\" viewBox=\"0 0 60 40\">${sultan.heraldry.banner_svg(sim.arms_of(realm))}<path d=\"M.75.75h58.5v38.5H.75z\" fill=\"none\" stroke=\"#000\" stroke-opacity=\".45\" stroke-width=\"1.5\"/></svg>"
+        f.jobs.push(Job { key: move name, image: sultan.pen.Pen.image(drawing) })
+    }
+    .None
+}
+
+/// Paints the flags whose parts have arrived. True if a new one is ready.
+pub fn Flags.update(mut f: Flags) -> bool needs { sultan.pen.Pen } {
+    if f.jobs.len() == 0 { return false }
+    if f.light.len() == 0 {
+        if f.cloth == 0 { f.cloth = sultan.pen.Pen.image("/ui/flag-cloth.webp") }
+        match sultan.pen.Pen.image_state(f.cloth) {
+            0 => { return false }
+            1 => {
+                let sheet = sultan.pen.Pen.canvas(W.to_u32(), (H * 2).to_u32())
+                sultan.pen.Pen.draw(sheet, f.cloth, 0.0, 0.0, W.to_f64(), (H * 2).to_f64())
+                f.light = Vec.filled(W * H * 8, 0u8)
+                sultan.pen.Pen.read(sheet, W.to_u32(), (H * 2).to_u32(), mut f.light)
+                sultan.pen.Pen.drop_canvas(sheet)
+            }
+            _ => {
+                // asked for again with the next flag
+                f.cloth = 0
+                f.drop_jobs()
+                return false
+            }
+        }
+    }
+    let fresh = false
+    let i = 0u64
+    while i < f.jobs.len() {
+        let state = sultan.pen.Pen.image_state(f.jobs[i].image)
+        if state == 0 {
+            i += 1
+            continue
+        }
+        let .Some(job) = f.jobs.try_remove(i) else { break }
+        if state == 1 {
+            f.paint(job.key, job.image)
+            f.made.push(job.key.clone())
+            if f.made.len() > MOST {
+                if f.made.try_remove(0) is .Some(old) { sultan.pen.Pen.unpublish(old) }
+            }
+            fresh = true
+        }
+        sultan.pen.Pen.drop_image(job.image)
+    }
+    fresh
+}
+
+priv fn Flags.drop_jobs(mut f: Flags) needs { sultan.pen.Pen } {
+    for j in f.jobs { sultan.pen.Pen.drop_image(j.image) }
+    f.jobs.clear()
+}
+
+priv fn Flags.paint(f: Flags, name: str, flat: u32) needs { sultan.pen.Pen } {
+    // the same wave as the model: every column of the flag hangs a little higher or lower
+    let sheet = sultan.pen.Pen.canvas(W.to_u32(), H.to_u32())
+    for x in 0..W {
+        let u = sultan.number.clamp((x.to_f64() + 0.5 - 8.0) / 224.0, 0.0, 1.0)
+        let y = 12.0 + 3.2 * std.f64.sin(u * 8.2 + 0.5) * (0.3 + 0.7 * u)
+        let from = sultan.number.min(478.0, u * 480.0)
+        // the first reaches under the soft edge
+        sultan.pen.Pen.draw_part(sheet, flat, from, 0.0, 2.0, 320.0, x.to_f64(), y - 2.0, 1.0, 148.0)
+        sultan.pen.Pen.draw_part(sheet, flat, from, 0.0, 2.0, 320.0, x.to_f64(), y, 1.0, 144.0)
+    }
+    let d = Vec.filled(W * H * 4, 0u8)
+    sultan.pen.Pen.read(sheet, W.to_u32(), H.to_u32(), mut d)
+    let under = W * H * 4
+    for p in 0..(W * H) {
+        let i = p * 4
+        let cover = f.light[i + 3].to_f64() / 255.0
+        let shade = f.light[under + i + 3].to_f64() / 255.0
+        let alpha = cover + shade * (1.0 - cover)
+        for k in 0..3u64 {
+            let lit = sultan.number.min(255.0, d[i + k].to_f64() * f.light[i + k].to_f64() / GREY)
+            d[i + k] = if alpha > 0.0 { byte((lit * cover + f.light[under + i + k].to_f64() * shade * (1.0 - cover)) / alpha) } else { 0 }
+        }
+        d[i + 3] = byte(alpha * 255.0)
+    }
+    sultan.pen.Pen.write(sheet, W.to_u32(), H.to_u32(), d)
+    sultan.pen.Pen.publish(sheet, name)
+    sultan.pen.Pen.drop_canvas(sheet)
+}
+
+/// As a canvas keeps a number: the nearest whole one, halves to the even.
+priv fn byte(v: f64) -> u8 {
+    let x = sultan.number.clamp(v, 0.0, 255.0)
+    let low = std.f64.floor(x)
+    let rest = x - low
+    let whole = low.to_u64()
+    let up = rest > 0.5 || (rest == 0.5 && whole % 2 == 1)
+    (if up { whole + 1 } else { whole }).to_u8()
+}

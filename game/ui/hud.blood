@@ -1,0 +1,833 @@
+/// What lies around the map while a game runs: plaque, clock, rail, alerts, outliner, map modes, events, and the map's own tooltip.
+namespace sultan.hud
+
+priv fn at(id: i64) -> u64 { id.to_u64() }
+
+/// Starts an element of the page that belongs to a realm.
+priv fn dressed(mut s: sultan.dom.Sheet, tag: str, class: str, color: str) {
+    s.open(tag, class)
+    s.attr("style", sultan.parts.realm_style(color))
+}
+
+// ---------- top bar ----------
+
+struct Stock { icon: str, label: str, spoken: str, alarm: bool, delta: str, tone: str }
+
+/// Starts one of the figures of the top bar; its explanation follows, then `figure`.
+priv fn stock(mut s: sultan.dom.Sheet, r: Stock, move act: sultan.act.Act) {
+    sultan.parts.press(mut s, "sc-resource", move act)
+    s.attr("data-kind", r.icon)
+    s.attr("aria-label", if r.delta.is_empty() { "${r.label}: ${r.spoken}" } else { "${r.label}: ${r.spoken}, ${r.delta}" })
+}
+
+priv fn figure(mut s: sultan.dom.Sheet, r: Stock, run: str) {
+    sultan.icons.icon(mut s, r.icon, 22.0)
+    s.open("span", "sc-resource-value")
+    if r.alarm { s.tone("bad") }
+    if run.is_empty() { s.text(r.spoken) } else { s.figure(r.label, run) }
+    if !r.delta.is_empty() {
+        s.open("small", "")
+        s.tone(r.tone)
+        s.text(r.delta)
+        s.close()
+    }
+    s.close()
+    s.close()
+}
+
+pub fn balance_rows(income: sultan.sim.Income, taxes: str) -> Vec<sultan.parts.Row> {
+    [
+        sultan.parts.row(taxes, sultan.parts.signed(income.tax, 1), "good"),
+        sultan.parts.row("Trade pacts", sultan.parts.signed(income.trade, 1), sultan.parts.tone_of(income.trade)),
+        sultan.parts.row("Army pay", sultan.parts.signed(-income.army_upkeep, 1), sultan.parts.tone_of(-income.army_upkeep)),
+        sultan.parts.row("Fort upkeep", sultan.parts.signed(-income.fort_upkeep, 1), sultan.parts.tone_of(-income.fort_upkeep)),
+    ]
+}
+
+pub fn top_bar(mut s: sultan.dom.Sheet, g: sultan.game.Game, mut f: sultan.face.Face) needs { sultan.page.Page } {
+    let sim = g.sim
+    let id = sim.player
+    let me = sim.realms[at(id)]
+    let income = sim.income(id)
+    let owned = sim.owned_count(id)
+    let men = sim.realm_men(id)
+    let spoken_men = sultan.sim.fmt_men(men)
+    let own_armies = sim.armies.count({ a => a.realm == id }).to_i64()
+    let alive: i64 = 0
+    let rank: i64 = 1
+    for r in sim.realms {
+        if !r.alive { continue }
+        alive += 1
+        if sim.owned_count(r.id) > owned { rank += 1 }
+    }
+    dressed(mut s, "header", "sc-top", me.color)
+    s.open("div", "sc-plaque")
+
+    sultan.parts.press(mut s, "sc-crest", .Panel(.Realm))
+    s.attr("aria-label", "${me.name}: open realm overview")
+    let head = match me.ruler {
+        .Some(ruler) => "$ruler, ${me.name}",
+        .None => me.name.clone(),
+    }
+    let standing = if me.alive { "Ranked $rank of $alive by land." } else { "Fallen." }
+    sultan.parts.about(mut s, "crest", .Bottom, head, "$standing Open the realm overview (R).")
+    sultan.parts.standard(mut s, sim, id, 48.0)
+    s.close()
+
+    let gold = Stock {
+        icon: "coin", label: "Gold", spoken: sultan.number.grouped(std.f64.floor(me.gold)), alarm: me.gold < 0.0,
+        delta: sultan.parts.signed(income.net, 1), tone: sultan.parts.tone_of(income.net),
+    }
+    stock(mut s, gold, .Panel(.Realm))
+    if s.tip("gold", .Bottom) {
+        s.begin()
+        sultan.parts.title(mut s, "Gold each day")
+        sultan.parts.sums(mut s, balance_rows(income, "Taxes"), .Some(sultan.parts.row("Balance", sultan.parts.signed(income.net, 1), sultan.parts.tone_of(income.net))))
+        s.open("p", "")
+        sultan.parts.prose(mut s, "If the treasury falls below zero, unpaid soldiers desert. Learn about [upkeep], [trade|trade pacts] and [development].")
+        s.close()
+        s.end()
+    }
+    figure(mut s, gold, f.figure("Gold", .Gold, me.gold))
+
+    let recruits = Stock {
+        icon: "people", label: "Manpower", spoken: sultan.sim.fmt_men(me.manpower), alarm: false,
+        delta: "+${sultan.sim.fmt_men(income.manpower)}", tone: "good",
+    }
+    stock(mut s, recruits, .Panel(.Armies))
+    if s.tip("manpower", .Bottom) {
+        s.begin()
+        sultan.parts.title(mut s, "Manpower")
+        s.open("p", "")
+        let waiting = sultan.page.figure(sultan.number.round(me.manpower))
+        let joining = sultan.page.figure(sultan.number.round(income.manpower))
+        sultan.parts.prose(mut s, "$waiting recruits are waiting and $joining join each day. A [regiment] needs 1,000, and armies refill from here at home. [exhaustion|War exhaustion] lowers it.")
+        s.close()
+        s.end()
+    }
+    figure(mut s, recruits, f.figure("Manpower", .Men, me.manpower))
+
+    let soldiers = Stock { icon: "helmet", label: "Soldiers", spoken: spoken_men, alarm: false, delta: "", tone: "" }
+    stock(mut s, soldiers, .Panel(.Armies))
+    if s.tip("soldiers", .Bottom) {
+        s.begin()
+        sultan.parts.title(mut s, "Your soldiers")
+        s.open("p", "")
+        sultan.parts.prose(mut s, "${sultan.page.figure(sultan.number.round(men))} soldiers in ${sultan.parts.armies(own_armies)}. Their [upkeep] is ${sultan.number.fixed(men / 1000.0 * 0.9, 1)} gold a day. Open the army list (A).")
+        s.close()
+        s.end()
+    }
+    figure(mut s, soldiers, f.figure("Soldiers", .Men, men))
+
+    let goal = sim.provinces_to_win()
+    sultan.parts.press(mut s, "sc-resource", .Panel(.Ledger))
+    s.attr("data-kind", "flag")
+    s.attr("aria-label", "Provinces: $owned of $goal")
+    if s.tip("provinces", .Bottom) {
+        s.begin()
+        sultan.parts.title(mut s, "Path to victory")
+        s.leaf("p", "", "You own $owned of the $goal provinces needed to dominate the known world.")
+        sultan.parts.meter(mut s, owned.to_f64() / goal.to_f64(), "progress", "Provinces towards victory")
+        s.end()
+    }
+    let land = Stock { icon: "flag", label: "Provinces", spoken: "$owned / $goal", alarm: false, delta: "", tone: "" }
+    figure(mut s, land, "")
+
+    let tired = Stock { icon: "hourglass", label: "Exhaustion", spoken: "${sultan.parts.whole(me.exhaustion)}%", alarm: me.exhaustion >= 25.0, delta: "", tone: "" }
+    stock(mut s, tired, .Panel(.Wars))
+    sultan.parts.about(mut s, "exhaustion", .Bottom, "War exhaustion", "Battles and long wars tire your people. At this level it lowers daily [manpower] by ${sultan.parts.whole(me.exhaustion / 2.0)}%. It fades in peacetime.")
+    figure(mut s, tired, "")
+
+    sultan.parts.press(mut s, "sc-find", .Find)
+    s.attr("aria-label", "Find a city, Sultan or army")
+    s.say("find", .Bottom, "Find a city, Sultan or army (F)")
+    sultan.icons.icon(mut s, "search", 17.0)
+    s.close()
+
+    s.open("span", "sc-pace")
+    s.attr("role", "img")
+    s.attr("aria-label", "${g.pace} frames per second")
+    sultan.parts.about(mut s, "pace", .Bottom, "Frames per second", "How often the map is drawn each second. If it feels slow, lower the graphics quality in the game menu.")
+    s.leaf("strong", "", "${g.pace}")
+    s.text("FPS")
+    s.close()
+    s.close()
+
+    s.open("div", "sc-clock")
+    s.flag("data-paused", g.speed == 0)
+    clock(mut s, g)
+    speed_dial(mut s, g)
+    sultan.parts.press(mut s, "sc-menu-button", .Menu)
+    s.attr("aria-label", "Game menu")
+    s.say("menu", .Bottom, "Game menu (Esc)")
+    sultan.icons.icon(mut s, "menu", 30.0)
+    s.close()
+    s.close()
+    s.close()
+}
+
+const WEEKDAYS: [str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// Date and time of day.
+priv fn clock(mut s: sultan.dom.Sheet, g: sultan.game.Game) {
+    let minutes = sultan.face.minutes_of(g)
+    let day = minutes / 1440
+    let season = sultan.seasons.season_at(day.to_f64())
+    let (title, icon) = match season.season {
+        .Spring => ("Spring", "spring"),
+        .Summer => ("Summer", "summer"),
+        .Autumn => ("Autumn", "autumn"),
+        .Winter => ("Winter", "winter"),
+    }
+    s.open("span", "sc-season")
+    s.attr("role", "img")
+    s.attr("aria-label", title)
+    sultan.parts.about(mut s, "season", .Bottom, title, "Day ${season.day} of ${season.days}.")
+    sultan.icons.icon(mut s, icon, 28.0)
+    s.close()
+
+    let date = sultan.calendar.format_date(day)
+    let running = g.speed > 0
+    sultan.parts.press(mut s, "sc-date", .Pause)
+    s.attr("aria-label", if running { "$date, speed ${g.speed}, click to pause" } else { "$date, paused, click to continue" })
+    s.say("date", .Bottom, if running { "Pause (Space)" } else { "Let time flow (Space)" })
+    s.leaf("strong", "", date)
+    s.open("span", "")
+    sultan.icons.icon(mut s, if running { "pause" } else { "play" }, 13.0)
+    if running {
+        let d = sultan.calendar.date_of(day)
+        let weekday = sultan.number.floor_mod(sultan.calendar.days_from_civil(d.year, d.month, d.day) + 4, 7)
+        s.text("${WEEKDAYS[at(weekday)]} ${two(minutes % 1440 / 60)}:${two(minutes % 60)}")
+    } else { s.text("Paused") }
+    s.close()
+    s.close()
+}
+
+const NUMERALS: [str; 5] = ["I", "II", "III", "IV", "V"]
+
+priv fn radians(degrees: f64) -> f64 { degrees * std.f64.PI / 180.0 }
+
+/// Half a clock face: each segment is a speed, the hub stops and starts time.
+priv fn speed_dial(mut s: sultan.dom.Sheet, g: sultan.game.Game) {
+    let shown = if g.speed > 0 { g.speed } else { g.last_speed }
+    s.open("div", "sc-dial")
+    s.attr("role", "group")
+    s.attr("aria-label", "Game speed")
+    for i in 0..5u64 {
+        let speed = i + 1
+        let a = radians(-72.0 + i.to_f64() * 36.0)
+        sultan.parts.press(mut s, "", .Speed(speed))
+        s.key(NUMERALS[i])
+        s.attr("aria-label", "Speed $speed")
+        s.says("aria-pressed", g.speed == speed)
+        s.flag("data-on", i < shown)
+        s.attr("style", "clip-path: ${wedge(i)}")
+        s.say("speed$speed", .Bottom, "Speed $speed ($speed)")
+        s.open("span", "")
+        s.attr("style", "left: ${sultan.number.plain(60.0 + std.f64.sin(a) * 38.0)}px; top: ${sultan.number.plain(61.0 - std.f64.cos(a) * 38.0)}px")
+        s.text(NUMERALS[i])
+        s.close()
+        s.close()
+    }
+    s.open("i", "sc-dial-face")
+    s.close()
+    s.open("i", "sc-dial-needle")
+    s.attr("style", "rotate: ${sultan.number.plain(-72.0 + (shown.to_f64() - 1.0) * 36.0)}deg")
+    s.close()
+    let running = g.speed > 0
+    sultan.parts.press(mut s, "sc-dial-hub", .Pause)
+    s.attr("aria-label", if running { "Pause" } else { "Let time flow" })
+    s.say("hub", .Bottom, if running { "Pause (Space)" } else { "Let time flow (Space)" })
+    sultan.icons.icon(mut s, if running { "pause" } else { "play" }, 17.0)
+    s.close()
+    s.close()
+}
+
+/// One fifth of the half circle around 60,61, as a clip path.
+priv fn wedge(i: u64) -> str {
+    let from = -90.0 + i.to_f64() * 36.0
+    let outer: [f64; 5] = [0.0, 9.0, 18.0, 27.0, 36.0]
+    let inner: [f64; 3] = [36.0, 18.0, 0.0]
+    let points: Vec<str> = []
+    for a in outer { points.push(rim(54.0, from + a)) }
+    for a in inner { points.push(rim(21.0, from + a)) }
+    "polygon(${std.text.join(points, ", ")})"
+}
+
+priv fn rim(r: f64, degrees: f64) -> str {
+    let a = radians(degrees)
+    "${sultan.number.fixed(60.0 + std.f64.sin(a) * r, 1)}px ${sultan.number.fixed(61.0 - std.f64.cos(a) * r, 1)}px"
+}
+
+// ---------- left rail ----------
+
+pub fn rail(mut s: sultan.dom.Sheet, g: sultan.game.Game) {
+    let me = g.sim.player
+    let wars = g.sim.wars.count({ w => w.has(me) })
+    dressed(mut s, "nav", "sc-rail", g.sim.realms[at(me)].color)
+    s.attr("aria-label", "Realm screens")
+    let all: Vec<(sultan.state.PanelId, str, str)> = [
+        (.Realm, "crown", "R"), (.Armies, "shield", "A"), (.Diplomacy, "treaty", "D"), (.Wars, "swords", "C"), (.Ledger, "ledger", "L"), (.Chronicle, "book", "H"),
+    ]
+    for entry in all {
+        let (id, icon, hotkey) = entry
+        let label = sultan.panels.title_of(id)
+        let open = g.ui.panel is .Some(p) && p == id
+        let fighting = id == .Wars && wars > 0
+        sultan.parts.press(mut s, "", .Panel(id))
+        s.key(label)
+        s.says("aria-pressed", open)
+        s.attr("aria-label", if fighting { "$label, $wars active" } else { label.clone() })
+        sultan.icons.icon(mut s, icon, 26.0)
+        // every name slides out while the pointer is on the rail
+        s.open("span", "")
+        s.text(label)
+        s.leaf("kbd", "", hotkey)
+        s.close()
+        if fighting { s.leaf("b", "", "$wars") }
+        s.close()
+    }
+    s.close()
+}
+
+// ---------- alerts ----------
+
+/// What costs land or soldiers right now, what will soon, and what is only advice.
+struct Alert {
+    id: str
+    icon: str
+    /// 0 urgent, 1 a warning, 2 advice.
+    rank: u64
+    /// Two or three words, always visible.
+    label: str
+    title: str
+    text: str
+    /// Changes when the matter becomes a new one, which brings a dismissed alert back.
+    about: str
+    act: sultan.act.Act
+}
+
+const RANKS: [str; 3] = ["urgent", "warning", "advice"]
+
+priv fn names_of(sim: sultan.sim.Sim, ids: Vec<i64>, most: u64) -> str {
+    std.text.join([sim.world.provinces[at(ids[i])].name.clone() for i in 0..std.num.min(ids.len(), most)], ", ")
+}
+
+pub fn siege_part(p: sultan.sim.Province) -> f64 {
+    match p.siege {
+        .Some(siege) => siege.progress / siege.needed,
+        .None => 0.0,
+    }
+}
+
+priv fn all_alerts(sim: sultan.sim.Sim) -> Vec<Alert> {
+    let out: Vec<Alert> = []
+    let id = sim.player
+    let me = sim.realms[at(id)]
+    if !me.alive { return out }
+    let besieged = [p.id for p in sim.provinces if p.owner == id && p.controller == id && p.siege is .Some(_)]
+    let lost = [p.id for p in sim.provinces if p.owner == id && p.controller != id]
+    let battles: Vec<i64> = []
+    for b in sim.battles { if sim.armies.any({ a => a.province == b && a.realm == id }) { battles.push(b) } }
+    let income = sim.income(id)
+    if battles.len() > 0 {
+        let label = sultan.parts.plural(battles.len().to_i64(), "battle")
+        out.push(Alert {
+            id: "battle", icon: "burst", rank: 0, label: label.clone(), title: label, about: "", act: .GoTo(battles[0]),
+            text: "Your soldiers are fighting at ${names_of(sim, battles, battles.len())}.",
+        })
+    }
+    if besieged.len() > 0 {
+        let n = besieged.len().to_i64()
+        let list = ["${sim.world.provinces[at(i)].name} (${sultan.parts.percent(siege_part(sim.provinces[at(i)]))})" for i in besieged]
+        out.push(Alert {
+            id: "siege", icon: "castle", rank: 0, label: sultan.parts.plural(n, "siege"), title: "${sultan.parts.plural(n, "province")} under siege",
+            text: std.text.join(list, ", "), about: "", act: .GoTo(besieged[0]),
+        })
+    }
+    if lost.len() > 0 {
+        let n = lost.len().to_i64()
+        let more = if n > 6 { " and more" } else { "" }
+        out.push(Alert {
+            id: "lost", icon: "flag", rank: 0, label: "$n occupied", title: "${sultan.parts.plural(n, "province")} occupied",
+            text: "Enemies hold ${names_of(sim, lost, 6)}$more. March in to free them.", about: "", act: .GoTo(lost[0]),
+        })
+    }
+    if me.gold < 0.0 {
+        out.push(Alert {
+            id: "broke", icon: "coin", rank: 0, label: "Treasury empty", title: "The treasury is empty", about: "", act: .Show(.Realm),
+            text: "Unpaid soldiers desert every day until you have gold again. Disband an army or end a war to save on pay.",
+        })
+    } else if income.net < 0.0 {
+        let days = sultan.number.max(1.0, std.f64.floor(me.gold / -income.net)).to_i64()
+        let lasts = if me.gold > 0.0 { " and lasts about ${sultan.parts.plural(days, "day")}" } else { "" }
+        out.push(Alert {
+            id: "deficit", icon: "coin", rank: 1, label: "Losing gold", title: "You are losing money", about: "", act: .Show(.Realm),
+            text: "The treasury shrinks by ${sultan.number.fixed(std.f64.abs(income.net), 1)} gold a day$lasts.",
+        })
+    }
+    let weak = [a.id for a in sim.armies if a.realm == id && a.men < a.max * 0.5]
+    if weak.len() > 0 {
+        let n = weak.len().to_i64()
+        out.push(Alert {
+            id: "weak", icon: "warning", rank: 1, label: if n == 1 { "1 weak army" } else { "$n weak armies" }, title: "${sultan.parts.armies(n)} below half strength",
+            text: "Halt them in friendly land and they refill from your manpower.", about: std.text.join(["$i" for i in weak], ","), act: .Army(weak[0]),
+        })
+    }
+    if me.gold >= 200.0 && !sim.provinces.any({ p => p.owner == id && p.queue.len() > 0 }) {
+        out.push(Alert {
+            id: "idle", icon: "house", rank: 2, label: "Nothing building", title: "Nothing is being built", about: "", act: .Capital(id),
+            text: "You have ${sultan.number.plain(std.f64.floor(me.gold))} gold. Recruit, develop or fortify one of your provinces.",
+        })
+    }
+    out.sort_by_key({ a => a.rank })
+    out
+}
+
+/// Urgent ones stay until they are dealt with; the others can be put away for now, or for good.
+priv fn alert_row(mut s: sultan.dom.Sheet, a: Alert) {
+    s.open("div", "sc-alert")
+    s.key(a.id)
+    s.attr("data-rank", RANKS[a.rank])
+    sultan.parts.press(mut s, "sc-alert-go", a.act.clone())
+    s.attr("aria-label", "${a.title}. ${a.text}")
+    sultan.parts.about(mut s, "alert:${a.id}", .Bottom, a.title, a.text)
+    sultan.icons.icon(mut s, a.icon, if a.rank == 0 { 22.0 } else { 18.0 })
+    s.leaf("span", "", a.label)
+    s.close()
+    if a.rank > 0 {
+        s.open("span", "sc-alert-tools")
+        sultan.parts.icon_button(mut s, "dismiss:${a.id}", "close", "Dismiss until it happens again", 13.0, "", .Dismiss(a.id.clone(), a.about.clone()))
+        sultan.parts.icon_button(mut s, "mute:${a.id}", "mute", "Never show this kind", 15.0, "", .Mute(a.id.clone()))
+        s.close()
+    }
+    s.close()
+}
+
+pub fn alerts(mut s: sultan.dom.Sheet, g: sultan.game.Game, mut f: sultan.face.Face) {
+    let list = all_alerts(g.sim)
+    f.dismissed.retain({ d => list.any({ a => a.id == d.0 }) })
+    s.open("div", "sc-alerts")
+    let silent: u64 = 0
+    for a in list {
+        if a.rank > 0 {
+            if f.prefs.muted.contains(a.id) {
+                silent += 1
+                continue
+            }
+            if f.dismissed.any({ d => d.0 == a.id && d.1 == a.about }) { continue }
+        }
+        alert_row(mut s, a)
+    }
+    if silent > 0 {
+        sultan.parts.press(mut s, "sc-alert-muted", .Unmute)
+        s.say("unmute", .Bottom, "Show muted alerts again")
+        sultan.icons.icon(mut s, "mute", 14.0)
+        s.text("$silent muted")
+        s.close()
+    }
+    s.close()
+}
+
+// ---------- outliner ----------
+
+/// Starts a group of the outliner. True if it is open and its lines have to follow; `close` in any case.
+priv fn group(mut s: sultan.dom.Sheet, f: sultan.face.Face, title: str, count: u64) -> bool {
+    let open = !f.shut.contains(title)
+    s.open("section", "")
+    s.key(title)
+    sultan.parts.press(mut s, "sc-outliner-head", .Group(title.clone()))
+    s.says("aria-expanded", open)
+    sultan.icons.icon(mut s, "down", 14.0)
+    s.leaf("span", "", title)
+    s.leaf("small", "", "$count")
+    s.close()
+    open
+}
+
+/// A small upright tube that empties from the top.
+priv fn gauge(mut s: sultan.dom.Sheet, value: f64, tone: str, label: str) {
+    let part = sultan.parts.percent(sultan.number.clamp(value, 0.0, 1.0))
+    s.open("span", "sc-gauge")
+    s.tone(tone)
+    s.attr("role", "img")
+    s.attr("aria-label", "$label: $part")
+    s.open("i", "")
+    s.attr("style", "height: $part")
+    s.close()
+    s.close()
+}
+
+pub fn build_label(kind: sultan.sim.BuildKind) -> str {
+    match kind {
+        .Regiment => "Regiment",
+        .Fort => "Fort",
+        .Develop => "Development",
+        .Colonize => "Settlers",
+    }
+}
+
+pub fn build_icon(kind: sultan.sim.BuildKind) -> str {
+    match kind {
+        .Regiment => "recruit",
+        .Fort => "castle",
+        .Develop => "house",
+        .Colonize => "tent",
+    }
+}
+
+pub fn progress(q: sultan.sim.BuildOrder) -> f64 { 1.0 - q.hours.to_f64() / q.total.to_f64() }
+
+pub fn outliner(mut s: sultan.dom.Sheet, g: sultan.game.Game, f: sultan.face.Face) {
+    if !g.ui.outliner {
+        s.hole()
+        return
+    }
+    let sim = g.sim
+    let me = sim.player
+    s.open("aside", "sc-outliner")
+    s.attr("aria-label", "Outliner")
+    s.open("div", "sc-scroll")
+
+    let wars = [v for v in [sultan.facts.war_view(sim, w) for w in sim.wars] if v.mine]
+    if wars.len() > 0 {
+        if group(mut s, f, "Wars", wars.len()) {
+            for v in wars {
+                sultan.parts.press(mut s, "sc-line", .Show(.Wars))
+                s.key("${v.war}")
+                sultan.parts.realm_banner(mut s, sim, v.enemy_leader, 24.0)
+                s.leaf("span", "", war_name(sim, v.war))
+                s.open("b", "")
+                s.tone(sultan.parts.tone_of(v.score))
+                s.text(sultan.parts.signed(v.score, 0))
+                s.close()
+                s.close()
+            }
+        }
+        s.close()
+    }
+
+    let sieges = [p.id for p in sim.provinces if p.siege is .Some(siege) && (siege.realm == me || p.controller == me || p.owner == me)]
+    if sieges.len() > 0 {
+        if group(mut s, f, "Sieges", sieges.len()) {
+            for id in sieges {
+                let p = sim.provinces[at(id)]
+                let .Some(siege) = p.siege else { continue }
+                let part = siege_part(p)
+                sultan.parts.press(mut s, "sc-line", .GoTo(id))
+                s.key("$id")
+                s.says("aria-pressed", g.selected_province == id)
+                sultan.parts.realm_banner(mut s, sim, siege.realm, 24.0)
+                s.leaf("span", "", sim.world.provinces[at(id)].name)
+                s.leaf("b", "", sultan.parts.percent(part))
+                sultan.parts.meter(mut s, part, if siege.realm == me { "progress" } else { "bad" }, "Siege")
+                s.close()
+            }
+        }
+        s.close()
+    }
+
+    let own_armies = sim.armies.count({ a => a.realm == me })
+    if group(mut s, f, "Armies", own_armies) {
+        if own_armies == 0 { sultan.parts.empty(mut s, "No armies. Select a city and recruit a regiment.") }
+        for a in sim.armies { if a.realm == me { army_line(mut s, g, a) } }
+    }
+    s.close()
+
+    let pins = [id for id in f.prefs.pinned(me) if id >= 0 && at(id) < sim.provinces.len()]
+    if pins.len() > 0 {
+        if group(mut s, f, "Pinned", pins.len()) { for id in pins { pin_line(mut s, g, id) } }
+        s.close()
+    }
+
+    let works = [p.id for p in sim.provinces if p.queue.any({ q => q.realm == me })]
+    if works.len() > 0 {
+        if group(mut s, f, "Construction", works.len()) {
+            for id in works {
+                let p = sim.provinces[at(id)]
+                let q = p.queue[p.queue.find_index({ o => o.realm == me }) ?? 0]
+                sultan.parts.press(mut s, "sc-line", .GoTo(id))
+                s.key("$id")
+                s.says("aria-pressed", g.selected_province == id)
+                sultan.icons.icon(mut s, build_icon(q.kind), 20.0)
+                s.leaf("span", "", "${build_label(q.kind)}, ${sim.world.provinces[at(id)].name}")
+                s.leaf("b", "", sultan.sim.fmt_span(q.hours.to_f64(), true))
+                sultan.parts.meter(mut s, progress(q), "progress", "Progress")
+                s.close()
+            }
+        }
+        s.close()
+    }
+    s.close()
+    s.close()
+}
+
+pub fn war_name(sim: sultan.sim.Sim, id: i64) -> str {
+    match sim.war_at(id) {
+        .Some(i) => sim.wars[i].name.clone(),
+        .None => "",
+    }
+}
+
+priv fn army_line(mut s: sultan.dom.Sheet, g: sultan.game.Game, a: sultan.sim.Army) {
+    let errand = sultan.facts.army_errand(g.sim, a)
+    sultan.parts.press(mut s, "sc-line", .ArmyHere(a.id))
+    s.key("${a.id}")
+    if errand is .Some(e) { s.attr("data-busy", if e.bad { "bad" } else { "on" }) }
+    s.says("aria-pressed", g.selected_army == a.id)
+    s.attr("title", "Double-click to go there")
+    s.on(sultan.dom.DOUBLE, .Visit(a.province, a.id))
+    sultan.icons.icon(mut s, sultan.facts.army_status(g.sim, a).icon, 20.0)
+    s.open("span", "")
+    s.text(g.sim.world.provinces[at(a.province)].name)
+    if errand is .Some(e) {
+        s.open("small", "")
+        if e.bad { s.tone("bad") }
+        s.text(e.text)
+        s.close()
+    }
+    s.close()
+    s.leaf("b", "", sultan.sim.fmt_men(a.men))
+    gauge(mut s, a.men / a.max, "strength", "Strength")
+    gauge(mut s, a.morale, "morale", "Morale")
+    s.close()
+}
+
+priv fn pin_line(mut s: sultan.dom.Sheet, g: sultan.game.Game, id: i64) {
+    let sim = g.sim
+    let me = sim.player
+    let p = sim.provinces[at(id)]
+    let besieged = p.siege is .Some(_)
+    let trouble = besieged || p.controller != p.owner
+    let news = ""
+    if besieged { news = "Besieged, ${sultan.parts.percent(siege_part(p))}" }
+    else if trouble { news = "Held by ${sim.short_name(p.controller)}" }
+    else if p.queue.len() > 0 && p.queue[0].realm == me { news = "${build_label(p.queue[0].kind)}, ${sultan.sim.fmt_span(p.queue[0].hours.to_f64(), true)}" }
+    sultan.parts.press(mut s, "sc-line", .Province(id))
+    s.key("$id")
+    if trouble { s.attr("data-busy", "bad") } else if !news.is_empty() { s.attr("data-busy", "on") }
+    s.says("aria-pressed", g.selected_province == id)
+    s.attr("title", "Double-click to go there")
+    s.on(sultan.dom.DOUBLE, .Visit(id, -1))
+    sultan.parts.realm_banner(mut s, sim, p.controller, 21.0)
+    s.open("span", "")
+    s.text(sim.world.provinces[at(id)].name)
+    if !news.is_empty() {
+        s.open("small", "")
+        if trouble { s.tone("bad") }
+        s.text(news)
+        s.close()
+    }
+    s.close()
+    if p.owner == me { s.leaf("b", "", sultan.parts.signed(sim.province_income(id), 1)) }
+    s.close()
+}
+
+// ---------- chronicle feed & map modes ----------
+
+/// A line of the chronicle. `name` tells its explanation from the others.
+pub fn log_line(mut s: sultan.dom.Sheet, entry: sultan.sim.LogEntry, name: str, full: bool) {
+    // events of the atlas carry their own date: "[1620] ..."
+    let when = ""
+    let text = entry.text.clone()
+    if text.starts_with("[") {
+        let end = try { text.find("] ")? } catch { NotFound {} => 0 }
+        if end > 0 {
+            when = entry.text[1..end].clone()
+            text = entry.text[(end + 2)..entry.text.len()].clone()
+        }
+    }
+    let tone = match entry.tone {
+        .Info => "info",
+        .War => "war",
+        .Good => "good",
+        .Bad => "bad",
+    }
+    let icon = match entry.tone {
+        .Info => "treaty",
+        .War => "swords",
+        .Good => "check",
+        .Bad => "warning",
+    }
+    if entry.province >= 0 { sultan.parts.press(mut s, "sc-log", .GoTo(entry.province)) } else { s.open("div", "sc-log") }
+    s.key(name)
+    s.tone(tone)
+    if s.tip("log:$name", .Top) && !full && text.len() >= 70 {
+        s.begin()
+        s.text(text)
+        s.end()
+    }
+    sultan.icons.icon(mut s, icon, 18.0)
+    s.leaf("span", "", if full { text.clone() } else { sultan.heraldry.without_titles(text) })
+    s.leaf("time", "", if !when.is_empty() { when } else if full { sultan.calendar.format_date(entry.day) } else { sultan.calendar.short_date(entry.day) })
+    s.close()
+}
+
+/// The four maps in the bottom right corner, with two small helpers at the ends.
+pub fn lenses(mut s: sultan.dom.Sheet, g: sultan.game.Game) {
+    s.open("div", "sc-lenses")
+    s.open("div", "sc-dock")
+    let legend = sultan.tints.legend(g.map_mode)
+    if legend.len() > 0 {
+        s.open("div", "sc-legend")
+        s.attr("aria-label", "Map legend")
+        for l in legend {
+            s.open("span", "")
+            s.key(l.0)
+            s.open("i", "")
+            s.attr("style", "background: ${l.1}")
+            s.close()
+            s.text(l.0)
+            s.close()
+        }
+        s.close()
+    } else { s.hole() }
+    sultan.parts.press(mut s, "sc-dock-end", .Capital(g.sim.player))
+    s.attr("aria-label", "Go to your capital")
+    s.say("capital", .Top, "Go to your capital")
+    sultan.icons.icon(mut s, "compass", 22.0)
+    s.close()
+    s.open("div", "sc-modes")
+    s.attr("role", "group")
+    s.attr("aria-label", "Map modes")
+    mode_button(mut s, g, .Political, "map", "Realms", "Who controls each province")
+    mode_button(mut s, g, .Diplomatic, "rings", "Diplomacy", "Allies, pacts and enemies")
+    mode_button(mut s, g, .Development, "house", "Growth", "How built up each province is")
+    mode_button(mut s, g, .Terrain, "mountains", "Terrain", "Rough ground slows armies and favours defenders")
+    s.close()
+    sultan.parts.press(mut s, "sc-dock-end", .Outliner)
+    s.says("aria-pressed", g.ui.outliner)
+    s.attr("aria-label", "Show your armies and wars on the right")
+    s.say("outliner", .Top, "${if g.ui.outliner { "Hide" } else { "Show" }} your armies and wars on the right (O)")
+    sultan.icons.icon(mut s, "eye", 22.0)
+    s.close()
+    s.close()
+    s.close()
+}
+
+priv fn mode_button(mut s: sultan.dom.Sheet, g: sultan.game.Game, mode: sultan.tints.MapMode, icon: str, label: str, about: str) {
+    sultan.parts.press(mut s, "", .MapMode(mode))
+    s.attr("aria-label", "$label map")
+    s.says("aria-pressed", g.map_mode == mode)
+    sultan.parts.about(mut s, "mode:$label", .Top, "$label map", "$about. Press M for the next map.")
+    s.open("i", "")
+    sultan.icons.icon(mut s, icon, 26.0)
+    s.close()
+    s.leaf("span", "", label)
+    s.close()
+}
+
+/// A tab on the right edge; what happened lately slides out from it to the left.
+pub fn feed(mut s: sultan.dom.Sheet, g: sultan.game.Game, f: sultan.face.Face) {
+    s.open("aside", "sc-feed")
+    s.flag("data-open", f.feed)
+    s.attr("aria-label", "Latest events")
+    sultan.parts.press(mut s, "sc-feed-tab", .Feed)
+    s.says("aria-expanded", f.feed)
+    s.attr("aria-controls", "sc-feed-list")
+    s.attr("aria-label", "Latest events")
+    sultan.icons.icon(mut s, "down", 14.0)
+    s.leaf("span", "", "Events")
+    s.close()
+    s.open("div", "sc-feed-list")
+    s.attr("id", "sc-feed-list")
+    s.leaf("h2", "sc-outliner-head", "Latest events")
+    let log = g.sim.log
+    for i in 0..std.num.min(3u64, log.len()) { log_line(mut s, log[log.len() - 1 - i], "feed${g.sim.log_count.to_i64() - i.to_i64()}", false) }
+    s.close()
+    s.close()
+}
+
+// ---------- map tooltip & toast ----------
+
+/// What would come of sending the selected army there.
+priv fn prospect(mut s: sultan.dom.Sheet, sim: sultan.sim.Sim, mut f: sultan.face.Face, army: u64, target: i64) {
+    let a = sim.armies[army]
+    let p = sim.provinces[at(target)]
+    let c = f.oracle.ask(sim, army, target)
+    let enemy = p.controller >= 0 && !sim.friendly(a.realm, p.controller)
+    let rows: Vec<sultan.parts.Row> = []
+    if c.hours is .Some(hours) { rows.push(sultan.parts.row("March", sultan.sim.fmt_span(hours, false), "")) }
+    if c.enemies > 0.0 {
+        let chance = if c.odds >= 0.995 { "Almost certain" } else if c.odds <= 0.005 { "Almost none" } else { sultan.parts.percent(c.odds) }
+        rows.push(sultan.parts.row("Odds of winning", chance, if c.odds >= 0.6 { "good" } else if c.odds < 0.4 { "bad" } else { "" }))
+        rows.push(sultan.parts.row("Against", sultan.sim.fmt_men(c.enemies), ""))
+        rows.push(sultan.parts.row("You would lose", "about ${sultan.sim.fmt_men(c.losses)}", ""))
+    } else if enemy { rows.push(sultan.parts.row("Defenders", "None there now", "")) }
+    if enemy && c.odds > 0.005 { rows.push(sultan.parts.row("Siege after that", sultan.sim.fmt_span(c.siege, false), "")) }
+    s.open("div", "sc-prospect")
+    s.leaf("strong", "", "If your ${sultan.sim.fmt_men(a.men)} went there")
+    if rows.len() > 0 { sultan.parts.sums(mut s, rows, .None) }
+    if !c.allowed { sultan.parts.trouble(mut s, "Needs a war with ${sim.short_name(p.controller)}, or an alliance.") }
+    else if c.hours is .None { sultan.parts.trouble(mut s, if a.in_battle { "Locked in battle." } else if a.retreating { "Retreating." } else { "No route there." }) }
+    s.close()
+}
+
+pub fn map_tip(mut s: sultan.dom.Sheet, g: sultan.game.Game, mut f: sultan.face.Face) needs { sultan.page.Page } {
+    let sim = g.sim
+    if g.hovered < 0 || at(g.hovered) >= sim.provinces.len() || g.ui.blocked() {
+        s.hole()
+        return
+    }
+    let p = sim.provinces[at(g.hovered)]
+    let land = sim.world.provinces[at(g.hovered)]
+    let army = sim.army_at(g.hovered_army)
+    s.open("div", "sc-tip sc-map-tip")
+    s.key("map-tip")
+    s.open("div", "sc-map-tip-head")
+    if army is .Some(i) {
+        let a = sim.armies[i]
+        sultan.parts.realm_banner(mut s, sim, a.realm, 30.0)
+        s.open("span", "")
+        sultan.parts.title(mut s, "Army of ${sim.short_name(a.realm)}")
+        s.leaf("small", "", land.name)
+        s.close()
+        s.close()
+        let men = "${sultan.page.figure(sultan.number.round(a.men))} of ${sultan.page.figure(a.max)}"
+        sultan.parts.sums(mut s, [sultan.parts.row("Soldiers", men, ""), sultan.parts.row("Morale", sultan.parts.percent(a.morale), "")], .None)
+        s.leaf("p", "", sultan.facts.army_status(sim, a).text)
+    } else {
+        sultan.parts.realm_banner(mut s, sim, p.owner, 30.0)
+        s.open("span", "")
+        sultan.parts.title(mut s, land.name)
+        s.leaf("small", "", sim.realm_name(p.owner))
+        s.close()
+        s.close()
+        let coast = if land.coastal { ", coastal" } else { "" }
+        let forts = if p.forts > 0 { ", ${sultan.parts.plural(p.forts, "fort")}" } else { "" }
+        s.leaf("p", "", "${land.kind().label()}$coast. Development ${p.dev}$forts.")
+        if p.controller != p.owner { sultan.parts.trouble(mut s, "Occupied by ${sim.realm_name(p.controller)}") }
+        if p.siege is .Some(siege) { sultan.parts.trouble(mut s, "${sim.short_name(siege.realm)} is besieging it: ${sultan.parts.percent(siege_part(p))}") }
+        if g.started {
+            let here: Vec<str> = []
+            for id in sim.armies_in(p.id) {
+                let .Some(i) = sim.army_at(id) else { continue }
+                here.push("${sim.short_name(sim.armies[i].realm)}: ${sultan.sim.fmt_men(sim.armies[i].men)}")
+            }
+            if here.len() > 0 { s.leaf("p", "", std.text.join(here, ", ")) }
+        }
+    }
+    if g.started && sim.army_at(g.selected_army) is .Some(i) {
+        if sim.armies[i].realm == sim.player && sim.armies[i].province != p.id { prospect(mut s, sim, mut f, i, p.id) }
+    }
+    s.close()
+}
+
+pub fn toast(mut s: sultan.dom.Sheet, g: sultan.game.Game) {
+    s.open("div", "sc-toast-area")
+    s.attr("role", "status")
+    if g.ui.toast is .Some(t) {
+        s.open("p", "sc-toast")
+        s.key("${t.id}")
+        s.tone(match t.mood {
+            .Info => "info",
+            .Good => "good",
+            .Bad => "bad",
+        })
+        s.text(t.text)
+        s.close()
+    }
+    s.close()
+}

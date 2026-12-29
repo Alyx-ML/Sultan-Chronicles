@@ -1,0 +1,40 @@
+/// What the weather and the hour make of the air, for the pass that lays it over the finished picture: distance that turns
+/// paler and bluer, morning mist, banks at the foot of the mountains and sunbeams. See the shader `sultanAir`.
+namespace sultan.air
+
+/// Clouds hang this high, in units of the map.
+pub const CLOUDS: f64 = 620.0
+/// Highest land that the green channel of the valleys can hold.
+pub const VALLEY_TOP: f64 = 400.0
+
+pub struct Air {
+    pub valleys: u32
+    pub climate: u32
+    pub haze: [f32; 9]
+    pub day: [f32; 36]
+    /// Colour and strength of the light that comes straight from the sun or the moon.
+    pub light: [f64; 3]
+    /// Where the sun's rays meet the clouds, how much of the light is direct, how much of the sky is grey.
+    pub cloud_sun: [f64; 4]
+    pub winter: f64
+    pub time: f64
+    /// Distance from the camera to the place it looks at.
+    pub reach: f64
+    /// Places along the view at which the sunbeams are looked up; 0 leaves them out.
+    pub looks: f64
+}
+
+pub fn Air.new() -> Air { Air { valleys: 0, climate: 0, haze: [0.0; 9], day: [1.0; 36], light: sultan.space.ONE, cloud_sun: [0.0; 4], winter: 0.0, time: 0.0, reach: 3000.0, looks: 8.0 } }
+
+pub fn Air.bind(a: Air, mut s: sultan.stage.Stage, program: u64) needs { sultan.gl.Gl } {
+    s.send(program, "stand", s.eye.view.inverse().m)
+    s.show(program, "valleys", a.valleys)
+    s.show(program, "scClimate", a.climate)
+    s.send(program, "scHalf", [sultan.relief.HALF_W.to_f32(), sultan.relief.HALF_H.to_f32()])
+    s.send(program, "scSun", [a.cloud_sun[0].to_f32(), a.cloud_sun[1].to_f32(), a.cloud_sun[2].to_f32(), a.cloud_sun[3].to_f32()])
+    s.send(program, "scTime", [a.time.to_f32()])
+    s.send(program, "state", [a.reach.to_f32(), a.winter.to_f32(), a.looks.to_f32(), 0.0f32])
+    s.send(program, "light", [a.light[0].to_f32(), a.light[1].to_f32(), a.light[2].to_f32()])
+    s.send(program, "haze", a.haze)
+    s.send(program, "day", a.day)
+}

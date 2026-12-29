@@ -1,0 +1,107 @@
+/// The banners, ribbons and badges of the labels on the map, as SVG. Sizes are in CSS pixels.
+namespace sultan.art
+
+@derive(Copy, Eq)
+pub enum Badge { None, Crown, Tower, Anchor }
+
+const DARK: str = "#120708"
+const BRASS: str = "<linearGradient id=\"b\" x2=\"0\" y2=\"1\"><stop stop-color=\"#ffe6a6\"/><stop offset=\".45\" stop-color=\"#cf9b46\"/><stop offset=\"1\" stop-color=\"#6e4518\"/></linearGradient>"
+/// Light and shadow of cloth hanging in folds.
+const FOLDS: str = "<linearGradient id=\"f\"><stop stop-color=\"#000\" stop-opacity=\".42\"/><stop offset=\".2\" stop-color=\"#fff\" stop-opacity=\".2\"/><stop offset=\".42\" stop-color=\"#000\" stop-opacity=\".16\"/><stop offset=\".62\" stop-color=\"#fff\" stop-opacity=\".16\"/><stop offset=\".82\" stop-color=\"#000\" stop-opacity=\".12\"/><stop offset=\"1\" stop-color=\"#000\" stop-opacity=\".5\"/></linearGradient>"
+
+priv fn n(x: f64) -> str { sultan.number.plain(x) }
+
+/// `t` of the way from one colour to another.
+pub fn mix(a: str, b: str, t: f64) -> str {
+    let out: [f64; 3] = [0.0; 3]
+    for i in 0..3u64 {
+        let p = sultan.heraldry.channel(a, i).to_f64()
+        let q = sultan.heraldry.channel(b, i).to_f64()
+        out[i] = sultan.number.round(p + (q - p) * t)
+    }
+    sultan.heraldry.hex_of(out[0], out[1], out[2])
+}
+
+priv fn svg(w: f64, h: f64, body: str) -> str { "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${n(w * 2.0)}\" height=\"${n(h * 2.0)}\" viewBox=\"0 0 ${n(w)} ${n(h)}\">$body</svg>" }
+
+priv fn cloth(i: f64, y: f64, w: f64, h: f64, tails: bool) -> str {
+    let l = 2.0 + i
+    let r = w - 2.0 - i
+    let c = w / 2.0
+    let b = h - 2.0 - i * 1.4
+    if tails { "M${n(l)} ${n(y)}H${n(r)}V${n(b)}L${n(c)} ${n(b - 6.0)}L${n(l)} ${n(b)}z" }
+    else { "M${n(l)} ${n(y)}H${n(r)}V${n(b - w * 0.36)}L${n(c)} ${n(b)}L${n(l)} ${n(b - w * 0.36)}z" }
+}
+
+/// Arms on hanging cloth: cities fly a pointed pennant, armies a longer one with two tails.
+pub fn pennant(arms: Option<sultan.heraldry.Arms>, w: f64, h: f64, tails: bool) -> str {
+    let hue = "#6d6152"
+    let trim = "#8d8070"
+    let emblem = ""
+    if arms is .Some(a) {
+        // an emblem made for the second colour hangs on it, with the realm's own colour as its border
+        let swap = sultan.heraldry.pattern_ground(a.pattern) == .Second
+        hue = if swap { a.second.clone() } else { a.field.clone() }
+        trim = if swap { a.field.clone() } else { mix(a.field, "#f3d28a", 0.55) }
+        let size = (w - 7.5) / 29.0
+        emblem = "<g transform=\"translate(${n(w / 2.0)} ${n(3.0 + (h - 3.0) * (if tails { 0.42 } else { 0.4 }))}) scale(${sultan.number.fixed(size, 3)}) translate(-30 -20)\">${sultan.heraldry.emblem_svg(a)}</g>"
+    }
+    let outer = cloth(0.0, 3.0, w, h, tails)
+    let inner = cloth(1.6, 3.0, w, h, tails)
+    let end = n(w - 1.5)
+    let body = "<defs>$BRASS$FOLDS</defs>"
+    body.push("<path d=\"$outer\" transform=\"translate(.8 1.4)\" fill=\"#000\" opacity=\".45\"/>")
+    body.push("<path d=\"$outer\" fill=\"$trim\" stroke=\"$DARK\" stroke-width=\"1.6\" stroke-linejoin=\"round\" paint-order=\"stroke\"/>")
+    body.push("<path d=\"$inner\" fill=\"$hue\"/>")
+    body.push(emblem)
+    body.push("<path d=\"$outer\" fill=\"url(#f)\"/>")
+    body.push("<path d=\"M1.5 2.6H$end\" stroke=\"$DARK\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M1.5 2.6H$end\" stroke=\"url(#b)\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M1.5 2H$end\" stroke=\"#f0c977\" stroke-width=\"1.3\" stroke-linecap=\"round\"/>")
+    svg(w, h, body)
+}
+
+/// Cloth ribbon behind a city's name, cut to two points at its end. The player's own are edged in bright gold.
+pub fn ribbon(color: str, w: f64, h: f64, mine: bool, capital: bool) -> str {
+    let base = mix(if color == "" { "#5a4d40" } else { color }, "#170a0c", 0.42)
+    let edge = if mine { "#f2c96f" } else { mix(if color == "" { "#7a6a58" } else { color }, "#b99a6a", 0.5) }
+    let cut = h * 0.42
+    let shape = [("M0 ${n(1.0 + i)}H${n(w - 1.5 - i * 2.2)}L${n(w - 1.5 - cut - i * 0.6)} ${n(h / 2.0)}L${n(w - 1.5 - i * 2.2)} ${n(h - 1.0 - i)}H0z") for i in [0.0f64, 2.0]]
+    let body = "<defs><linearGradient id=\"r\" x2=\"0\" y2=\"1\"><stop stop-color=\"${mix(base, "#ffe2b0", 0.2)}\"/><stop offset=\".3\" stop-color=\"$base\"/><stop offset=\"1\" stop-color=\"${mix(base, "#080203", 0.45)}\"/></linearGradient>"
+    body.push("<linearGradient id=\"s\"><stop stop-color=\"#000\" stop-opacity=\".55\"/><stop offset=\".16\" stop-color=\"#000\" stop-opacity=\"0\"/><stop offset=\".86\" stop-color=\"#000\" stop-opacity=\"0\"/><stop offset=\"1\" stop-color=\"#000\" stop-opacity=\".35\"/></linearGradient></defs>")
+    body.push("<path d=\"${shape[0]}\" fill=\"url(#r)\" stroke=\"$DARK\" stroke-width=\"1.6\" stroke-linejoin=\"round\" paint-order=\"stroke\"/>")
+    body.push("<path d=\"${shape[1]}\" fill=\"none\" stroke=\"$edge\" stroke-width=\"${if capital { "1.1" } else { "0.8" }}\" stroke-opacity=\"${if mine || capital { "0.95" } else { "0.6" }}\"/>")
+    body.push("<path d=\"${shape[0]}\" fill=\"url(#s)\"/>")
+    svg(w, h, body)
+}
+
+/// Small brass medal for what a place is: a capital, a stronghold or a port.
+pub fn badge(kind: Badge, d: f64) -> str {
+    let c = d / 2.0
+    let name = match kind {
+        .Tower => "Tower"
+        .Anchor => "Anchor"
+        _ => "Crown"
+    }
+    let emblem = 0u64
+    for i in 0..sultan.heraldry.EMBLEMS { if sultan.heraldry.emblem_name(i) == name { emblem = i } }
+    let body = "<defs>$BRASS<radialGradient id=\"g\" cy=\".3\"><stop stop-color=\"#6d3036\"/><stop offset=\"1\" stop-color=\"#2a1013\"/></radialGradient></defs>"
+    body.push("<circle cx=\"${n(c)}\" cy=\"${n(c)}\" r=\"${n(c - 0.4)}\" fill=\"$DARK\"/><circle cx=\"${n(c)}\" cy=\"${n(c)}\" r=\"${n(c - 1.2)}\" fill=\"url(#b)\"/><circle cx=\"${n(c)}\" cy=\"${n(c)}\" r=\"${n(c - 2.9)}\" fill=\"url(#g)\"/>")
+    body.push("<g transform=\"translate(${n(c)} ${n(c)}) scale(${sultan.number.fixed((d - 7.5) / 28.0, 3)}) translate(-30 -20)\">${sultan.heraldry.emblem_drawing(emblem, "#ffe3a0", "#ffe3a0")}</g>")
+    svg(d, d, body)
+}
+
+priv fn bitten(i: f64, w: f64, h: f64) -> str {
+    let l = 1.0 + i
+    let t = 1.0 + i
+    let r = w - 1.0 - i
+    let b = h - 1.0 - i
+    let q = 3.5
+    "M${n(l + q)} ${n(t)}H${n(r - q)}A3.5 3.5 0 0 0 ${n(r)} ${n(t + q)}V${n(b - q)}A3.5 3.5 0 0 0 ${n(r - q)} ${n(b)}H${n(l + q)}A3.5 3.5 0 0 0 ${n(l)} ${n(b - q)}V${n(t + q)}A3.5 3.5 0 0 0 ${n(l + q)} ${n(t)}z"
+}
+
+/// Plate under an army's head count, with bitten corners. Its rim tells friend from foe.
+pub fn plate(rim: str, w: f64, h: f64, selected: bool) -> str {
+    let body = "<defs><linearGradient id=\"p\" x2=\"0\" y2=\"1\"><stop stop-color=\"${if selected { "#7a4a34" } else { "#4a2d2c" }}\"/><stop offset=\"1\" stop-color=\"${if selected { "#432322" } else { "#1a0e10" }}\"/></linearGradient></defs>"
+    body.push("<path d=\"${bitten(0.0, w, h)}\" fill=\"url(#p)\" stroke=\"$DARK\" stroke-width=\"2\" paint-order=\"stroke\"/>")
+    body.push("<path d=\"${bitten(0.6, w, h)}\" fill=\"none\" stroke=\"$rim\" stroke-width=\"${if selected { "1.9" } else { "1.3" }}\"/>")
+    svg(w, h, body)
+}

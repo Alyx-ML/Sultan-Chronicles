@@ -1,0 +1,124 @@
+/// The graphics card, as the browser offers it. Everything is named by a number that the page hands out; 0 is nothing.
+/// The page only passes these calls on to WebGL 2 and decides nothing itself, see public/glue.js.
+namespace sultan.gl
+
+pub extern service Gl {
+    /// Compiles and links without waiting. The attributes get the places of `ATTRIBUTES`.
+    fn program(vertex: [u8], fragment: [u8], attributes: [u8]) -> u32 = "sc_program"
+    /// 0 still at it, 1 ready, 2 failed.
+    fn program_state(program: u32) -> u32 = "sc_program_state"
+    fn use_program(program: u32) = "sc_use_program"
+    /// A uniform of a linked program, with its kind; 0 if the shader does not read it.
+    fn uniform(program: u32, name: [u8]) -> u32 = "sc_uniform"
+    fn set_uniform(uniform: u32, values: [f32]) = "sc_set_uniform"
+    /// Which texture unit a sampler reads.
+    fn set_sampler(uniform: u32, unit: u32) = "sc_set_sampler"
+    /// Ties a block to a slot and tells its size in bytes; 0 if the shader has none.
+    fn block(program: u32, name: [u8], slot: u32) -> u32 = "sc_block"
+    /// Where a value lies in its block, in bytes; -1 if it is not there.
+    fn member(program: u32, name: [u8]) -> i32 = "sc_member"
+
+    fn buffer() -> u32 = "sc_buffer"
+    fn drop_buffer(buffer: u32) = "sc_drop_buffer"
+    /// `kind` 0 points, 1 triangles, 2 uniform block. `often` for what changes from frame to frame.
+    fn fill_floats(buffer: u32, kind: u32, values: [f32], often: u32) = "sc_fill_floats"
+    fn fill_words(buffer: u32, kind: u32, values: [u32], often: u32) = "sc_fill_words"
+    /// Triangles of a model with less than 65535 points: they are kept in half the space.
+    fn fill_narrow(buffer: u32, values: [u32], often: u32) = "sc_fill_narrow"
+    /// Writes over part of a buffer, from a byte on.
+    fn patch_floats(buffer: u32, kind: u32, at: u32, values: [f32]) = "sc_patch_floats"
+    fn bind_block(slot: u32, buffer: u32) = "sc_bind_block"
+
+    fn layout() -> u32 = "sc_layout"
+    fn drop_layout(layout: u32) = "sc_drop_layout"
+    fn use_layout(layout: u32) = "sc_use_layout"
+    /// `size` floats to a point from the bound layout's `place`; `every` 1 takes one for each copy. Buffer 0 turns it off.
+    fn attribute(place: u32, buffer: u32, size: u32, stride: u32, offset: u32, every: u32) = "sc_attribute"
+    fn triangles_of(buffer: u32) = "sc_triangles_of"
+    /// `narrow` 1 for triangles that came through `fill_narrow`.
+    fn draw(first: u32, count: u32, copies: u32, narrow: u32) = "sc_draw"
+
+    /// An empty picture. `form` is one of the FORM_ numbers; `layers` 0 for a plain one.
+    fn texture(wide: u32, high: u32, layers: u32, form: u32) -> u32 = "sc_texture"
+    fn drop_texture(texture: u32) = "sc_drop_texture"
+    fn fill_texture(texture: u32, layer: u32, wide: u32, high: u32, bytes: [u8]) = "sc_fill_texture"
+    fn fill_texture_floats(texture: u32, layer: u32, wide: u32, high: u32, values: [f32]) = "sc_fill_texture_floats"
+    /// Fetches a picture file into the texture, turned over like Babylon does if `flip`. `picture_state` tells when it is there.
+    fn picture(texture: u32, url: [u8], flip: u32) = "sc_picture"
+    /// 0 on its way, 1 there, 2 failed.
+    fn picture_state(texture: u32) -> u32 = "sc_picture_state"
+    /// How it is read between its pixels: SHARP, SMOOTH or DEEP, whether it repeats, and how finely at a slant.
+    fn sampling(texture: u32, filter: u32, repeats: u32, slant: u32) = "sc_sampling"
+    /// Makes the smaller copies of a picture anew.
+    fn shrink(texture: u32) = "sc_shrink"
+    fn use_texture(unit: u32, texture: u32) = "sc_use_texture"
+
+    /// Somewhere to draw. Colour and depth are textures, or 0; `layer` picks one of an array, -1 the whole of a plain one.
+    /// With `samples` above 1 it is drawn smoothly and `settle` brings the outcome into the textures.
+    fn target(color: u32, depth: u32, layer: i32, samples: u32, wide: u32, high: u32) -> u32 = "sc_target"
+    fn drop_target(target: u32) = "sc_drop_target"
+    /// 0 is the page itself.
+    fn use_target(target: u32, wide: u32, high: u32) = "sc_use_target"
+    fn settle(target: u32) = "sc_settle"
+    /// All of the target in use is about to be drawn over: what it holds need not be fetched.
+    fn forget() = "sc_forget"
+    /// `what` 1 colour, 2 depth, 4 stencil, added up.
+    fn clear(what: u32, r: f32, g: f32, b: f32, a: f32) = "sc_clear"
+
+    /// `blend` is one of the BLEND_ numbers, `depth` one of the DEPTH_ numbers, `cull` 0 none, 1 the back, 2 the front.
+    fn state(blend: u32, depth: u32, writes_depth: u32, writes_color: u32, cull: u32) = "sc_state"
+    fn depth_offset(factor: f32, units: f32) = "sc_depth_offset"
+    /// What the card can do: 0 half floats to draw into, 1 the time it takes, 2 most samples, 3 finest slant.
+    fn ability(which: u32) -> u32 = "sc_ability"
+    /// Milliseconds the card was busy with a recent frame; 0 if it does not tell.
+    fn busy() -> f64 = "sc_busy"
+}
+
+/// In the order of their places. A mesh keeps one layout for every program because of that.
+pub const ATTRIBUTES: str = "position,normal,color,uv,uv2,world0,world1,world2,world3,instanceColor,ditheredFade,born,scTurn"
+pub const POSITION: u32 = 0
+pub const NORMAL: u32 = 1
+pub const COLOR: u32 = 2
+pub const UV: u32 = 3
+pub const UV2: u32 = 4
+pub const WORLD: u32 = 5
+pub const COPY_COLOR: u32 = 9
+pub const BORN: u32 = 11
+pub const TURN: u32 = 12
+
+pub const FORM_RGBA8: u32 = 0
+pub const FORM_RGBA16F: u32 = 1
+pub const FORM_RGBA32F: u32 = 2
+pub const FORM_R32F: u32 = 3
+pub const FORM_RG16F: u32 = 4
+/// Depth to compare with, for shadows.
+pub const FORM_SHADOW: u32 = 5
+/// Depth to read as a number.
+pub const FORM_DEPTH: u32 = 6
+/// Depth and stencil that nobody reads.
+pub const FORM_DEPTH_STENCIL: u32 = 7
+pub const FORM_R8: u32 = 8
+pub const FORM_R16F: u32 = 9
+
+pub const SHARP: u32 = 0
+pub const SMOOTH: u32 = 1
+pub const DEEP: u32 = 2
+
+pub const BLEND_NONE: u32 = 0
+pub const BLEND_COMBINE: u32 = 1
+pub const BLEND_PREMULTIPLIED: u32 = 2
+pub const BLEND_ONEONE: u32 = 3
+pub const BLEND_MULTIPLY: u32 = 4
+
+pub const DEPTH_OFF: u32 = 0
+pub const DEPTH_LEQUAL: u32 = 1
+pub const DEPTH_ALWAYS: u32 = 2
+
+pub const COLOR_BIT: u32 = 1
+pub const DEPTH_BIT: u32 = 2
+pub const STENCIL_BIT: u32 = 4
+
+/// Slots of the uniform blocks.
+pub const SCENE_SLOT: u32 = 0
+pub const MATERIAL_SLOT: u32 = 1
+pub const LIGHT_SLOT: u32 = 2

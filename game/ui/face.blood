@@ -1,0 +1,429 @@
+/// What the interface keeps for itself between two redraws: open explanations, folded groups, tabs, the ruler being made.
+namespace sultan.face
+
+/// How long to rest on something before its explanation stays, and to cross over to it.
+const HOLD: f64 = 600.0
+const CROSS: f64 = 280.0
+/// How long something stays on the screen while it slides away.
+const SLIDE: f64 = 170.0
+/// How long a figure takes to run to its new value.
+const RUN: f64 = 450.0
+
+/// An open explanation.
+pub struct Tip {
+    pub id: i64
+    name: str
+    side: sultan.dom.Side
+    /// Left, top, right and bottom of the element it belongs to.
+    around: [f64; 4]
+    /// It stays open and the pointer can go into it.
+    pub held: bool
+    pub words: bool
+    /// When its words were first on the screen.
+    since: f64
+}
+
+@derive(Copy, Eq)
+pub enum Show { Gold, Men }
+
+struct Run { name: str, show: Show, from: f64, to: f64, now: f64, start: f64 }
+
+@derive(Copy)
+pub struct Sort { pub column: u64, pub down: bool }
+
+/// What the card in the lower left corner is about.
+pub enum Desk { Nothing, Army(sultan.sim.Army), Province(i64) }
+
+pub struct Face {
+    pub sheet: sultan.dom.Sheet
+    ids: u32
+    /// Version of the state that is on the screen.
+    drawn: u64
+    pub now: f64
+    pub still: bool
+    pub wide: f64
+    pub high: f64
+    pub pointer: [f64; 2]
+
+    /// Each opened from inside the one before it. `anchor` and `inside` say at which depth the pointer is, on a control or in a tip.
+    pub tips: Vec<Tip>
+    anchor: i64
+    inside: i64
+    last_tip: i64
+    close_at: f64
+    runs: Vec<Run>
+
+    pub shut: Vec<str>
+    pub feed: bool
+    pub barracks: bool
+    pub sorts: [Sort; 2]
+    pub ledger_tab: u64
+    pub chronicle_tab: u64
+    /// Alerts put away by hand, with what they were about; forgotten once the matter is over.
+    pub dismissed: Vec<(str, str)>
+    pub panel: Option<sultan.state.PanelId>
+    panel_goes: f64
+    pub desk: Desk
+    desk_goes: f64
+
+    pub step: sultan.act.Step
+    pub draft: Option<sultan.heraldry.Identity>
+    /// An empty form is no mistake until it has been touched.
+    pub left: bool
+    /// The last flag that was shown, and of whom.
+    pub flag: (i64, str)
+    /// The ruler the player made in an earlier game, as it was stored.
+    pub old_ruler: str
+
+    pub find_text: str
+    pub find_at: u64
+    pub found: Vec<sultan.act.Act>
+
+    pub scale: sultan.settings.Scale
+    pub prefs: sultan.settings.Prefs
+    pub oracle: sultan.forecast.Oracle
+    clock: i64
+    sheet_of: str
+    dialog: str
+    toast: i64
+    toast_goes: f64
+    covers_in: f64
+    was_started: bool
+}
+
+pub fn Face.new(scale: str, prefs: str, ruler: str, still: bool, seed: u64) -> Face {
+    Face {
+        sheet: sultan.dom.Sheet.new([]), ids: 1, drawn: 0, now: 0.0, still, wide: 1440.0, high: 900.0, pointer: [0.0, 0.0],
+        tips: [], anchor: -1, inside: -1, last_tip: 0, close_at: 0.0, runs: [],
+        shut: [], feed: false, barracks: false, sorts: [Sort { column: 1, down: true }, Sort { column: 4, down: true }], ledger_tab: 0, chronicle_tab: 0,
+        dismissed: [], panel: .None, panel_goes: 0.0, desk: .Nothing, desk_goes: 0.0,
+        step: .Realm, draft: .None, left: false, flag: (-1, ""), old_ruler: ruler.clone(),
+        find_text: "", find_at: 0, found: [],
+        scale: sultan.settings.read_scale(scale), prefs: sultan.settings.Prefs.read(prefs), oracle: sultan.forecast.Oracle.new(seed),
+        clock: -1, sheet_of: "|", dialog: "", toast: 0, toast_goes: 0.0, covers_in: 0.0, was_started: false,
+    }
+}
+
+pub fn Face.factor(f: Face) -> f64 { f.scale.factor(f.wide, f.high) }
+
+// ---------- explanations ----------
+
+priv fn Face.shorten(mut f: Face, keep: i64) -> bool {
+    let most = if keep < 0 { 0u64 } else { keep.to_u64() }
+    if f.tips.len() <= most { return false }
+    f.tips.truncate(most)
+    true
+}
+
+/// Closes what the pointer has left.
+priv fn Face.settle(mut f: Face) -> bool {
+    f.close_at = 0.0
+    let keep = std.num.max(f.anchor, f.inside) + 1
+    if f.tips.len().to_i64() <= keep { return false }
+    if f.tips[f.tips.len() - 1].held {
+        f.close_at = f.now + CROSS
+        return false
+    }
+    f.shorten(keep)
+}
+
+pub fn Face.close_tips(mut f: Face) -> bool {
+    f.close_at = 0.0
+    f.anchor = -1
+    f.inside = -1
+    f.shorten(0)
+}
+
+/// The pointer or the focus came to an element with an explanation. True if something has to be redrawn.
+pub fn Face.show_tip(mut f: Face, element: u32, hint: sultan.dom.Hint) -> bool needs { sultan.dom.Dom } {
+    f.close_at = 0.0
+    f.anchor = hint.depth.to_i64()
+    if hint.depth < f.tips.len() && f.tips[hint.depth].name == hint.name { return false } // back from its own tip
+    f.shorten(f.anchor)
+    let left: f64 = 0.0
+    let top: f64 = 0.0
+    let right: f64 = 0.0
+    let bottom: f64 = 0.0
+    sultan.dom.Dom.bounds(element, mut left, mut top, mut right, mut bottom)
+    f.last_tip += 1
+    f.tips.push(Tip { id: f.last_tip, name: hint.name.clone(), side: hint.side, around: [left, top, right, bottom], held: false, words: false, since: 0.0 })
+    true
+}
+
+pub fn Face.leave_hint(mut f: Face) -> bool {
+    f.anchor = -1
+    f.settle()
+}
+
+pub fn Face.enter_tip(mut f: Face, depth: u64) {
+    f.inside = depth.to_i64()
+    f.close_at = 0.0
+}
+
+pub fn Face.leave_tip(mut f: Face) -> bool {
+    f.inside = -1
+    f.settle()
+}
+
+pub fn Face.told(f: Face) -> Vec<str> { [t.name.clone() for t in f.tips] }
+
+/// Drops the explanations whose element is gone, and looks which of the others have words in them.
+pub fn Face.check_tips(mut f: Face, s: sultan.dom.Sheet) {
+    for d in 0..f.tips.len() {
+        if s.is_seen(d) { continue }
+        f.anchor = std.num.min(f.anchor, d.to_i64() - 1)
+        f.inside = std.num.min(f.inside, d.to_i64() - 1)
+        f.tips.truncate(d)
+        break
+    }
+    for d in 0..f.tips.len() {
+        let words = s.is_wordy(d)
+        if words && !f.tips[d].words { f.tips[d].since = f.now }
+        f.tips[d].words = words
+    }
+}
+
+/// Puts the explanations next to their elements.
+pub fn Face.place_tips(f: Face) needs { sultan.dom.Dom } {
+    let scale = f.factor()
+    for t in f.tips {
+        let box = f.sheet.id_of("tip${t.id}")
+        if box == 0 { continue }
+        let left: f64 = 0.0
+        let top: f64 = 0.0
+        let right: f64 = 0.0
+        let bottom: f64 = 0.0
+        sultan.dom.Dom.bounds(box, mut left, mut top, mut right, mut bottom)
+        let wide = right - left
+        let high = bottom - top
+        let a = t.around
+        let x = if t.side == .Right { a[2] + 10.0 } else { a[0] + sultan.number.min(0.0, (a[2] - a[0] - 40.0) / 2.0) }
+        let y = match t.side {
+            .Right => a[1] + (a[3] - a[1]) / 2.0 - high / 2.0,
+            .Bottom => a[3] + 8.0,
+            .Top => a[1] - high - 8.0,
+        }
+        if y + high > f.high - 8.0 { y = if t.side == .Bottom { a[1] - high - 8.0 } else { f.high - high - 8.0 } }
+        if y < 8.0 && t.side == .Top { y = a[3] + 8.0 }
+        x = sultan.number.max(8.0, sultan.number.min(f.wide - wide - 8.0, x))
+        sultan.dom.Dom.style(box, "left", "${sultan.number.plain(x / scale)}px")
+        sultan.dom.Dom.style(box, "top", "${sultan.number.plain(sultan.number.max(8.0, y) / scale)}px")
+    }
+}
+
+/// Puts the map's own explanation next to the pointer.
+pub fn Face.place_map_tip(f: Face) needs { sultan.dom.Dom } {
+    let box = f.sheet.id_of("map-tip")
+    if box == 0 { return }
+    let scale = f.factor()
+    let left: f64 = 0.0
+    let top: f64 = 0.0
+    let right: f64 = 0.0
+    let bottom: f64 = 0.0
+    sultan.dom.Dom.bounds(box, mut left, mut top, mut right, mut bottom)
+    let wide = right - left
+    let high = bottom - top
+    let px = f.pointer[0]
+    let py = f.pointer[1]
+    let x = if px + 18.0 + wide > f.wide - 8.0 { px - wide - 12.0 } else { px + 18.0 }
+    let y = if py + 18.0 + high > f.high - 8.0 { py - high - 12.0 } else { py + 18.0 }
+    let across = sultan.number.plain(sultan.number.max(8.0, x) / scale)
+    let down = sultan.number.plain(sultan.number.max(8.0, y) / scale)
+    sultan.dom.Dom.style(box, "transform", "translate(${across}px, ${down}px)")
+}
+
+// ---------- figures ----------
+
+pub fn Show.text(show: Show, value: f64) -> str {
+    match show {
+        .Gold => sultan.number.grouped(std.f64.floor(value)),
+        .Men => sultan.sim.fmt_men(value),
+    }
+}
+
+/// A figure that runs up or down to its new value. Returns what it says at the moment.
+pub fn Face.figure(mut f: Face, name: str, show: Show, value: f64) -> str {
+    let at = f.runs.find_index({ r => r.name == name }) ?? f.runs.len()
+    if at == f.runs.len() { f.runs.push(Run { name: name.clone(), show, from: value, to: value, now: value, start: f.now }) }
+    if f.runs[at].to != value {
+        f.runs[at].to = value
+        f.runs[at].from = f.runs[at].now
+        f.runs[at].start = f.now
+        if f.still { f.runs[at].now = value }
+    }
+    show.text(f.runs[at].now)
+}
+
+priv fn Face.run_figures(mut f: Face) needs { sultan.dom.Dom } {
+    for i in 0..f.runs.len() {
+        let r = f.runs[i].clone()
+        let before = r.show.text(r.now)
+        let next = r.to
+        if r.now != r.to && before != r.show.text(r.to) {
+            let t = sultan.number.clamp((f.now - r.start) / RUN, 0.0, 1.0)
+            let rest = 1.0 - t
+            next = if t < 1.0 { r.from + (r.to - r.from) * (1.0 - rest * rest * rest) } else { r.to }
+        }
+        f.runs[i].now = next
+        let id = f.sheet.figure_of(r.name)
+        // the value may have been changed without running, so the page is always told
+        if id != 0 && (r.now != next || r.from != r.to) { sultan.dom.Dom.text(id, r.show.text(next)) }
+        if next == r.to { f.runs[i].from = r.to }
+    }
+}
+
+// ---------- the passing of time ----------
+
+/// Keeps what is about to slide away. True while the panel or the card is on its way out.
+pub fn Face.linger(mut f: Face, g: sultan.game.Game) -> (bool, bool) {
+    let panel_leaves = false
+    match g.ui.panel {
+        .Some(p) => {
+            if !(f.panel is .Some(was) && was == p) { f.reset_panel() }
+            f.panel = .Some(p)
+            f.panel_goes = 0.0
+        }
+        .None => {
+            if f.panel is .Some(_) {
+                if f.panel_goes == 0.0 { f.panel_goes = f.now + SLIDE }
+                if f.now >= f.panel_goes {
+                    f.panel = .None
+                    f.panel_goes = 0.0
+                    f.reset_panel()
+                } else { panel_leaves = true }
+            }
+        }
+    }
+    let desk: Desk = .Nothing
+    if g.sim.army_at(g.selected_army) is .Some(i) { desk = .Army(g.sim.armies[i].clone()) } else if g.selected_province >= 0 { desk = .Province(g.selected_province) }
+    let desk_leaves = false
+    if desk is .Nothing {
+        if !(f.desk is .Nothing) {
+            if f.desk_goes == 0.0 { f.desk_goes = f.now + SLIDE }
+            if f.now >= f.desk_goes {
+                f.desk = .Nothing
+                f.desk_goes = 0.0
+            } else { desk_leaves = true }
+        }
+    } else {
+        f.desk = move desk
+        f.desk_goes = 0.0
+    }
+    (panel_leaves, desk_leaves)
+}
+
+priv fn Face.reset_panel(mut f: Face) {
+    f.barracks = false
+    f.reset_sorts()
+    f.ledger_tab = 0
+    f.chronicle_tab = 0
+}
+
+pub fn Face.reset_sorts(mut f: Face) { f.sorts = [Sort { column: 1, down: true }, Sort { column: 4, down: true }] }
+
+/// Things that happen by themselves; asks for a redraw when one of them shows.
+pub fn Face.pass(mut f: Face, mut g: sultan.game.Game, now: f64) needs { sultan.dom.Dom } {
+    f.now = now
+    if f.was_started != g.started {
+        // the title screen and the game each begin afresh
+        f.was_started = g.started
+        f.runs.clear()
+        f.shut.clear()
+        f.feed = false
+        f.step = .Realm
+        f.draft = .None
+        f.left = false
+        f.panel = .None
+        f.desk = .Nothing
+        f.covers_in = 0.0
+        f.clock = -1
+        g.ui.notify()
+    }
+    if f.close_at > 0.0 && now >= f.close_at {
+        f.close_at = 0.0
+        if f.shorten(std.num.max(f.anchor, f.inside) + 1) { g.ui.notify() }
+    }
+    for t in mut f.tips {
+        if t.words && !t.held && now >= t.since + HOLD {
+            t.held = true
+            g.ui.notify()
+        }
+    }
+    if f.panel_goes > 0.0 && now >= f.panel_goes { g.ui.notify() }
+    if f.desk_goes > 0.0 && now >= f.desk_goes { g.ui.notify() }
+    let toast: Option<(i64, f64)> = match g.ui.toast {
+        .Some(t) => .Some((t.id, t.ms)),
+        .None => .None,
+    }
+    if toast is .Some(t) {
+        if f.toast != t.0 {
+            f.toast = t.0
+            f.toast_goes = now + t.1
+        } else if now >= f.toast_goes { g.ui.clear_toast(t.0) }
+    }
+    if g.started {
+        let minutes = minutes_of(g)
+        if minutes != f.clock {
+            f.clock = minutes
+            g.ui.notify()
+        }
+    }
+    f.run_figures()
+}
+
+/// Minutes the clock moves on at a time, by speed: one step a second. Goes with MS_PER_DAY in play/game.blood.
+const MINUTES: [f64; 6] = [1.0, 1.0, 5.0, 15.0, 60.0, 360.0]
+
+/// What the clock says, in minutes since the first day.
+pub fn minutes_of(g: sultan.game.Game) -> i64 {
+    let time = g.time()
+    let day = std.f64.floor(time)
+    let step = MINUTES[g.speed]
+    (day * 1440.0 + std.f64.floor((time - day) * 1440.0 / step + 0.000001) * step).to_i64()
+}
+
+/// Everything the map's names have to keep clear of.
+const COVERS: str = ".sc-top, .sc-clock, .sc-rail, .sc-side, .sc-alert, .sc-desk, .sc-outliner, .sc-feed, .sc-lenses, .sc-finder"
+
+pub fn Face.measure(mut f: Face, mut g: sultan.game.Game) needs { sultan.dom.Dom } {
+    if !g.started || f.now < f.covers_in { return }
+    f.covers_in = f.now + 200.0
+    let out = Vec.filled(256, 0.0f64)
+    let many = std.num.min(sultan.dom.Dom.find_bounds(COVERS, mut out).to_u64(), 64)
+    g.ui.covers = [sultan.labels.Edges { l: out[i * 4], t: out[i * 4 + 1], r: out[i * 4 + 2], b: out[i * 4 + 3] } for i in 0..many]
+}
+
+/// Sounds and the focus follow what has opened or closed.
+pub fn Face.follow(mut f: Face, g: sultan.game.Game) needs { sultan.dom.Dom, sultan.sound.Sound } {
+    let title = match g.ui.dialog {
+        .Some(d) => d.title.clone(),
+        .None => "",
+    }
+    let panel = match g.ui.panel {
+        .Some(p) => sultan.panels.title_of(p),
+        .None => "",
+    }
+    // a sheet is turned when a panel opens or closes and when a letter arrives
+    let sheet = "$panel|$title"
+    if sheet != f.sheet_of && g.started { sultan.sound.paper(f.prefs.volume) }
+    f.sheet_of = move sheet
+}
+
+/// Whether the page shows an older state than `version`.
+pub fn Face.is_behind(f: Face, version: u64) -> bool { f.drawn != version }
+
+/// Brings the page up to date with a new sheet.
+pub fn Face.turn(mut f: Face, move next: sultan.dom.Sheet, version: u64, dialog: str) needs { sultan.dom.Dom } {
+    if f.dialog != dialog && !dialog.is_empty() && f.dialog.is_empty() { sultan.dom.Dom.remember() }
+    let sheet = next
+    sultan.dom.draw(mut sheet, f.sheet, 1, mut f.ids)
+    f.sheet = move sheet
+    f.drawn = version
+    if f.dialog != dialog {
+        if dialog.is_empty() { sultan.dom.Dom.give_back() } else {
+            let box = f.sheet.id_of("dialog")
+            if box != 0 { sultan.dom.Dom.focus(box) }
+        }
+        f.dialog = dialog.clone()
+    }
+}

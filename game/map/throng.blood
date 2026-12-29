@@ -1,0 +1,30 @@
+/// A mesh drawn many times, its places rewritten every frame.
+namespace sultan.throng
+
+pub struct Throng { pub mesh: u64, priv places: Vec<f32> }
+
+/// Makes a crowd of a mesh that already stands on the stage.
+pub fn Throng.of(mut s: sultan.stage.Stage, mesh: u64) -> Throng needs { sultan.gl.Gl } {
+    s.crowd(mesh, [], [], true)
+    s.meshes[mesh].always = true
+    s.meshes[mesh].enabled = false
+    Throng { mesh, places: [] }
+}
+
+pub fn Throng.new(move model: sultan.model.Sculpt, mut s: sultan.stage.Stage, name: str, material: u64) -> Throng needs { sultan.gl.Gl } {
+    let mesh = sultan.paints.build(move model, mut s, name, material)
+    Throng.of(mut s, mesh)
+}
+
+pub fn Throng.begin(mut t: Throng) { t.places.clear() }
+
+pub fn Throng.add(mut t: Throng, x: f64, y: f64, z: f64, yaw: f64, size: f64) { t.lean(x, y, z, yaw, size, 0.0, 0.0) }
+
+pub fn Throng.lean(mut t: Throng, x: f64, y: f64, z: f64, yaw: f64, size: f64, roll: f64, pitch: f64) {
+    if size < 0.02 { return }
+    t.place(sultan.space.compose([size, size, size], sultan.space.turn_of(yaw, pitch, roll), [x, y, z]))
+}
+
+pub fn Throng.place(mut t: Throng, m: sultan.space.Mat) { for v in m.m { t.places.push(v) } }
+
+pub fn Throng.end(mut t: Throng, mut s: sultan.stage.Stage) { s.move_crowd(t.mesh, mut t.places) }

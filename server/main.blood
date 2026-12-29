@@ -1,0 +1,51 @@
+/// Serves the folder public/ on this computer: `sultan_server [folder] [port]`.
+///
+/// Multiplayer will be added here: a route for a WebSocket next to `files`, with a Sim (game/sim.blood) of its own for every
+/// table, that takes the players' orders and sends each day's changes to all of them.
+namespace sultan_server
+
+const PORT: u16 = 3000
+
+/// Every path is a file, so none is a route of its own; `handle` is asked for them all.
+layer Table(folder: str): http.App needs { std.sys.Fs } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { b.add(.Get, "/", 0)? }
+
+    fn handle(mut req: http.Request) -> http.Response { files(folder, req) }
+}
+
+/// The files that make a build: when one of them changes, browsers throw away what they kept of the last.
+const BUILD: [str; 5] = ["index.html", "sultan.wasm", "glue.js", "game.css", "data/shaders.glsl"]
+
+priv fn build(folder: str) -> str needs { std.sys.Fs } {
+    let newest: i64 = 0
+    let size: u64 = 0
+    for name in BUILD {
+        try {
+            let s = std.sys.Fs.stat("$folder/$name")?
+            if s.modified.ns > newest { newest = s.modified.ns }
+            size += s.len
+        } catch { std.sys.IoError { .. } => {} }
+    }
+    "$newest-$size"
+}
+
+priv fn files(folder: str, req: http.Request) -> http.Response needs { std.sys.Fs } {
+    let path = std.text.from_utf8_lossy(req.path())
+    // browsers ask again whether a file has changed; the service worker spares them that, see public/sw.js
+    let fresh = if path == "/sw.js" { "no-cache, no-store, must-revalidate" } else { "public, max-age=0" }
+    let answer = http.serve_file(std.path.OsPath.from_str(folder), path, req, http.FileOptions { cache_control: .Some(fresh) })
+    if path == "/" { answer.with_header("x-game-build", build(folder)) } else { answer }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+    let args = std.os.args()
+    let folder = if args.len() > 0 { args[0].clone() } else { "public" }
+    let port = if args.len() > 1 { std.text.parse_u64(args[1]) ?? PORT.to_u64() } else { PORT.to_u64() }
+    try {
+        std.sys.Stdio.write_out("Sultan Chronicles: http://localhost:$port\n")?
+        provide { Table(folder) } { http.serve(port.to_u16())? }
+        0
+    } catch {
+        _ => 1,
+    }
+}

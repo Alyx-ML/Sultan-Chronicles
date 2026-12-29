@@ -1,0 +1,344 @@
+/// Names and army counters that sit on the map itself, drawn on a sheet of their own over the picture.
+/// Everything around the map is HTML, see game/ui. Sizes and offsets are in CSS pixels.
+namespace sultan.labels
+
+const PLATE_W: f64 = 56.0
+const COUNTER_W: f64 = 70.0
+const COUNTER_H: f64 = 42.0
+/// Armies carry their standard above their heads; city names hang below.
+const COUNTER_DROP: f64 = -34.0
+/// Free space a label needs before it moves back or reappears, so that it doesn't flicker at the limit.
+const EASE: f64 = 8.0
+/// Names and standards fade over this many pixels before they would run under a panel.
+const FADE: f64 = 28.0
+
+/// Left, top, right, bottom.
+@derive(Copy)
+pub struct Edges { pub l: f64, pub t: f64, pub r: f64, pub b: f64 }
+
+struct Drawn { drawing: str, image: u32 }
+
+/// The name of a province: on a ribbon with a pennant and a badge if it has a city, plain otherwise.
+pub struct Label {
+    pub city: bool
+    pub capital: bool
+    pub shown: bool
+    name: str
+    /// Where it belongs on the map.
+    spot: [f64; 3]
+    color: str
+    arms: Option<sultan.heraldry.Arms>
+    badge: sultan.art.Badge
+    mine: bool
+    held: str
+    /// Which of its places it uses; -1 while there is no room for it.
+    place: i64
+    x: f64
+    y: f64
+    alpha: f64
+    ribbon: u32
+    pennant: u32
+    medal: u32
+    /// Of its name; below 0 until measured.
+    wide: f64
+}
+
+/// An army's standard with its head count, and a strength bar over a morale bar.
+pub struct Counter {
+    pub army: i64
+    pub spot: [f64; 3]
+    pub men: str
+    /// 0 to 1.
+    pub strength: f64
+    pub morale: f64
+    pub selected: bool
+    /// Outline that tells friend from foe.
+    pub edge: str
+    pub arms: sultan.heraldry.Arms
+}
+
+pub struct Labels {
+    pub labels: Vec<Label>
+    /// Pictures of drawings, each made once.
+    drawn: Vec<Drawn>
+    known: Map<str, u64>
+    /// Height over the base line and of the whole line, for the two faces of a plain name, a city and a capital, and the figures.
+    lines: [[f64; 2]; 4]
+    fonts: bool
+    /// Stands for everything that was last drawn.
+    last: u64
+}
+
+pub fn Labels.new() -> Labels { Labels { labels: [], drawn: [], known: Map.new<str, u64>(), lines: [[0.0; 2]; 4], fonts: false, last: 0 } }
+
+pub fn Labels.add(mut l: Labels, name: str, spot: [f64; 3], city: bool, capital: bool) {
+    l.labels.push(Label {
+        city, capital, shown: false, name: name.clone(), spot, color: "", arms: .None, badge: .None, mine: false, held: "", place: 0, x: 0.0, y: 0.0, alpha: 1.0
+        ribbon: 0, pennant: 0, medal: 0, wide: -1.0
+    })
+}
+
+/// Tells who holds a city. `mine` marks the player's own.
+pub fn Labels.hold(mut l: Labels, at: u64, key: str, color: str, move arms: Option<sultan.heraldry.Arms>, badge: sultan.art.Badge, mine: bool) needs { sultan.pen.Pen } {
+    if !l.labels[at].city || l.labels[at].held == key { return }
+    l.labels[at].held = key.clone()
+    l.labels[at].color = color.clone()
+    l.labels[at].arms = move arms
+    l.labels[at].badge = badge
+    l.labels[at].mine = mine
+    l.dress(at)
+}
+
+/// The picture of a drawing.
+priv fn Labels.picture(mut l: Labels, move drawing: str) -> u32 needs { sultan.pen.Pen } {
+    if l.known.get_cloned(drawing) is .Some(at) { return l.drawn[at].image }
+    let image = sultan.pen.Pen.image(drawing)
+    l.known.insert(drawing.clone(), l.drawn.len())
+    l.drawn.push(Drawn { drawing: move drawing, image })
+    image
+}
+
+/// Pennant, ribbon and badge: width of the cloth, height of it, height of the ribbon, size of the badge.
+priv fn sizes(capital: bool) -> [f64; 4] { if capital { [24.0, 40.0, 25.0, 21.0] } else { [20.0, 34.0, 22.0, 19.0] } }
+
+priv fn Labels.dress(mut l: Labels, at: u64) needs { sultan.pen.Pen } {
+    if l.labels[at].wide < 0.0 || l.labels[at].held == "" { return }
+    let row14 = sizes(l.labels[at].capital)
+    let flag_w = row14[0]
+    let flag_h = row14[1]
+    let ribbon_h = row14[2]
+    let badge_d = row14[3]
+    let ribbon = sultan.art.ribbon(l.labels[at].color, l.labels[at].wide + 27.0, ribbon_h, l.labels[at].mine, l.labels[at].capital)
+    let pennant = sultan.art.pennant(l.labels[at].arms, flag_w, flag_h, false)
+    let kind = l.labels[at].badge
+    l.labels[at].ribbon = l.picture(move ribbon)
+    l.labels[at].pennant = l.picture(move pennant)
+    l.labels[at].medal = if kind == .None { 0 } else { l.picture(sultan.art.badge(kind, badge_d)) }
+}
+
+priv fn font_of(capital: bool, city: bool) -> str {
+    if capital { "700 16px ${sultan.pen.NAMES}" } else if city { "400 15px ${sultan.pen.NAMES}" } else { "14px ${sultan.pen.NAMES}" }
+}
+
+/// Measures all names, and once more when the fonts of the page have arrived.
+priv fn Labels.measure(mut l: Labels, sheet: u32) needs { sultan.pen.Pen } {
+    let ready = sultan.pen.Pen.fonts_ready() != 0
+    if (l.fonts || !ready) && l.lines[0][1] > 0.0 { return }
+    l.fonts = ready
+    sultan.pen.Pen.save(sheet)
+    for i in 0..4u64 {
+        sultan.pen.Pen.font(sheet, (if i == 3 { "600 14px ${sultan.pen.FIGURES}" } else { font_of(i == 2, i == 1) }))
+        let ascent = 0.0
+        let height = 0.0
+        sultan.pen.Pen.line(sheet, mut ascent, mut height)
+        l.lines[i] = [ascent, height]
+    }
+    for i in 0..l.labels.len() {
+        sultan.pen.Pen.font(sheet, font_of(l.labels[i].capital, l.labels[i].city))
+        l.labels[i].wide = std.f64.ceil(sultan.pen.Pen.measure(sheet, l.labels[i].name))
+    }
+    sultan.pen.Pen.restore(sheet)
+    for i in 0..l.labels.len() { l.dress(i) }
+}
+
+priv fn Label.size(l: Label) -> [f64; 2] {
+    if !l.city { return [l.wide, 20.0] }
+    let row15 = sizes(l.capital)
+    let flag_w = row15[0]
+    let flag_h = row15[1]
+    let badge_d = row15[3]
+    [flag_w - 6.0 + l.wide + 27.0 + (if l.badge == .None { 0.0 } else { badge_d - 9.0 }), flag_h]
+}
+
+/// Usual distance below the point it names.
+priv fn Label.home(l: Label) -> f64 { if l.city { 32.0 } else { 24.0 } }
+
+priv fn around(x: f64, y: f64, wide: f64, high: f64) -> Edges { Edges { l: x - wide / 2.0, t: y - high / 2.0, r: x + wide / 2.0, b: y + high / 2.0 } }
+
+/// 1 well clear of the panels, 0 where one would be touched, in steps of a twentieth.
+priv fn clearance(e: Edges, covers: Vec<Edges>) -> f64 {
+    let gap = FADE
+    for c in covers { gap = sultan.number.min(gap, sultan.number.max(sultan.number.max(c.l - e.r, e.l - c.r), sultan.number.max(c.t - e.b, e.t - c.b))) }
+    sultan.number.round(sultan.number.max(0.0, gap / FADE) * 20.0) / 20.0
+}
+
+priv fn free(e: Edges, taken: Vec<Edges>, gap: f64) -> bool { taken.all({ t => e.l - gap >= t.r || e.r + gap <= t.l || e.t - gap >= t.b || e.b + gap <= t.t }) }
+
+/// Where something on the map appears on the page, or none behind the camera.
+priv fn on_page(sight: sultan.space.Mat, p: [f64; 3], wide: f64, high: f64) -> Option<[f64; 2]> {
+    let q = sight.point(p)
+    // depth runs from -1 to 1 here
+    if q[2] < -1.0 || q[2] > 1.0 { return .None }
+    .Some([(q[0] * 0.5 + 0.5) * wide, (0.5 - q[1] * 0.5) * high])
+}
+
+/// The places a label may take: below its city, further below, above, right, left.
+priv fn Label.spot(l: Label, i: u64, at: [f64; 2]) -> [f64; 2] {
+    let row16 = l.size()
+    let wide = row16[0]
+    let high = row16[1]
+    let aside = wide / 2.0 + 16.0
+    let home = l.home()
+    match i {
+        0 => [at[0], at[1] + home]
+        1 => [at[0], at[1] + home + high + 3.0]
+        2 => [at[0], at[1] - home]
+        3 => [at[0] + sultan.number.round(aside), at[1]]
+        _ => [at[0] - sultan.number.round(aside), at[1]]
+    }
+}
+
+/// Draws the labels in `order` and the counters, without letting names cover each other or an army counter. The first in the
+/// order choose first; one that finds no free place around its city stays hidden until there is room.
+/// `covers` are the panels around the map.
+pub fn Labels.draw(mut l: Labels, eye: sultan.stage.Eye, wide: f64, high: f64, dense: f64, order: Vec<u64>, counters: Vec<Counter>, covers: Vec<Edges>) needs { sultan.pen.Pen } {
+    let sheet = sultan.pen.Pen.overlay(sultan.number.round(wide * dense).to_u32(), sultan.number.round(high * dense).to_u32())
+    l.measure(sheet)
+    let sight = eye.sight()
+    let taken = covers.clone()
+    let stands = Vec.new<Option<[f64; 3]>>()
+    for c in counters {
+        stands.push(match on_page(sight, c.spot, wide, high) {
+            .Some(at) => {
+                let e = around(at[0], at[1] + COUNTER_DROP, COUNTER_W, COUNTER_H)
+                taken.push(e)
+                .Some([e.l, e.t, clearance(e, covers)])
+            }
+            .None => .None
+        })
+    }
+    for i in 0..l.labels.len() { l.labels[i].shown = false }
+    for i in order {
+        let .Some(at) = on_page(sight, l.labels[i].spot, wide, high) else { continue }
+        let row17 = l.labels[i].size()
+        let w = row17[0]
+        let h = row17[1]
+        let boxes: [Edges; 5] = [around(0.0, 0.0, 0.0, 0.0); 5]
+        for k in 0..5u64 {
+            let p = l.labels[i].spot(k, at)
+            boxes[k] = around(p[0], p[1], w, h)
+        }
+        let now = l.labels[i].place
+        let next = -1i64
+        for k in 0..5u64 { if next < 0 && (now < 0 || k.to_i64() < now) && free(boxes[k], taken, EASE) { next = k.to_i64() } }
+        if next < 0 && now >= 0 {
+            if free(boxes[now.to_u64()], taken, 1.0) { next = now }
+            else { for k in 0..5u64 { if next < 0 && free(boxes[k], taken, 1.0) { next = k.to_i64() } } }
+        }
+        l.labels[i].place = next
+        if next < 0 { continue }
+        let e = boxes[next.to_u64()]
+        taken.push(e)
+        l.labels[i].shown = true
+        l.labels[i].x = e.l
+        l.labels[i].y = e.t
+        l.labels[i].alpha = clearance(e, covers)
+    }
+
+    // a view that stands still needs no new sheet
+    let mark = l.mark([wide, high, dense], counters, stands)
+    if mark == l.last { return }
+    l.last = mark
+    sultan.pen.Pen.wipe(sheet)
+    if order.len() == 0 && counters.len() == 0 { return }
+    sultan.pen.Pen.save(sheet)
+    sultan.pen.Pen.scale(sheet, dense, dense)
+    // plain names and cities in the order of the provinces, as they were put on the map, then the armies, the selected one last
+    for i in 0..l.labels.len() { if l.labels[i].shown { l.letter(sheet, i) } }
+    for pass in 0..2u64 {
+        for i in 0..counters.len() {
+            if counters[i].selected != (pass == 1) { continue }
+            if stands[i] is .Some(at) { l.count(sheet, counters[i], at) }
+        }
+    }
+    sultan.pen.Pen.restore(sheet)
+}
+
+@overflow(wrap)
+priv fn stir(h: u64, x: f64) -> u64 {
+    let m = (h ^ x.to_bits()) * 0x9E37_79B9_7F4A_7C15
+    m ^ (m >> 29)
+}
+
+priv fn stir_picture(h: u64, image: u32) -> u64 needs { sultan.pen.Pen } {
+    stir(stir(h, image.to_f64()), if image == 0 { 0.0 } else { sultan.pen.Pen.image_state(image).to_f64() })
+}
+
+/// A number for everything that `letter` and `count` draw.
+priv fn Labels.mark(mut l: Labels, page: [f64; 3], counters: Vec<Counter>, stands: Vec<Option<[f64; 3]>>) -> u64 needs { sultan.pen.Pen } {
+    let h: u64 = 1
+    for x in page { h = stir(h, x) }
+    for i in 0..l.labels.len() {
+        if !l.labels[i].shown { continue }
+        for x in [i.to_f64(), l.labels[i].x, l.labels[i].y, l.labels[i].alpha, l.labels[i].wide, if l.fonts { 1.0 } else { 0.0 }] { h = stir(h, x) }
+        if l.labels[i].city { for image in [l.labels[i].ribbon, l.labels[i].pennant, l.labels[i].medal] { h = stir_picture(h, image) } }
+    }
+    for i in 0..counters.len() {
+        let .Some(at) = stands[i] else { continue }
+        h = stir(h, -1.0 - i.to_f64())
+        for x in at { h = stir(h, x) }
+        for x in [counters[i].strength, counters[i].morale, if counters[i].selected { 1.0 } else { 0.0 }] { h = stir(h, x) }
+        h = std.hash.fnv1a_from(std.hash.fnv1a_from(h, counters[i].men), counters[i].edge)
+        let standard = l.picture(sultan.art.pennant(.Some(counters[i].arms.clone()), 25.0, COUNTER_H, true))
+        let plate = l.picture(sultan.art.plate(if counters[i].selected { "#ffd98a" } else { counters[i].edge }, PLATE_W, 26.0, counters[i].selected))
+        h = stir_picture(stir_picture(h, standard), plate)
+    }
+    h
+}
+
+priv fn show(sheet: u32, image: u32, x: f64, y: f64, wide: f64, high: f64) needs { sultan.pen.Pen } {
+    if image != 0 && sultan.pen.Pen.image_state(image) == 1 { sultan.pen.Pen.draw(sheet, image, x, y, wide, high) }
+}
+
+priv fn Labels.letter(l: Labels, sheet: u32, i: u64) needs { sultan.pen.Pen } {
+    let it = l.labels[i]
+    sultan.pen.Pen.alpha(sheet, it.alpha)
+    sultan.pen.Pen.font(sheet, font_of(it.capital, it.city))
+    if !it.city {
+        let row18 = l.lines[0]
+        let ascent = row18[0]
+        let height = row18[1]
+        sultan.pen.Pen.text(sheet, it.name, it.x, it.y + ascent + (20.0 - height) / 2.0, "#f3ecdc", "#1d0f11cc", 4.0, 0)
+        return
+    }
+    let row19 = sizes(it.capital)
+    let flag_w = row19[0]
+    let flag_h = row19[1]
+    let ribbon_h = row19[2]
+    let badge_d = row19[3]
+    let from = flag_w - 6.0
+    let w = it.wide + 27.0
+    show(sheet, it.ribbon, it.x + from, it.y + 4.0, w, ribbon_h)
+    let row20 = l.lines[if it.capital { 2u64 } else { 1 }]
+    let ascent = row20[0]
+    let height = row20[1]
+    sultan.pen.Pen.text(sheet, it.name, it.x + flag_w + 4.0, it.y + 4.0 + ascent + (ribbon_h - height) / 2.0, "#fdf3dc", "#1d0f11b0", 3.0, 0)
+    show(sheet, it.pennant, it.x, it.y, flag_w, flag_h)
+    show(sheet, it.medal, it.x + from + w - 9.0, it.y + 4.0 + (ribbon_h - badge_d) / 2.0, badge_d, badge_d)
+}
+
+priv fn Labels.count(mut l: Labels, sheet: u32, c: Counter, at: [f64; 3]) needs { sultan.pen.Pen } {
+    let row21 = at
+    let x = row21[0]
+    let y = row21[1]
+    let alpha = row21[2]
+    sultan.pen.Pen.alpha(sheet, alpha)
+    let plate = l.picture(sultan.art.plate(if c.selected { "#ffd98a" } else { c.edge }, PLATE_W, 26.0, c.selected))
+    show(sheet, plate, x + COUNTER_W - PLATE_W, y + 9.0, PLATE_W, 26.0)
+    sultan.pen.Pen.font(sheet, "600 14px ${sultan.pen.FIGURES}")
+    let row22 = l.lines[3]
+    let ascent = row22[0]
+    let height = row22[1]
+    let long = sultan.pen.Pen.measure(sheet, c.men)
+    sultan.pen.Pen.text(sheet, c.men, x + 11.0 + (COUNTER_W - long) / 2.0, y - 3.0 + ascent + (COUNTER_H - height) / 2.0, "#fdf3dc", "", 0.0, 0)
+    let left = x + COUNTER_W - PLATE_W + 15.0
+    let long_bar = PLATE_W - 22.0
+    for i in 0..2u64 {
+        let top = y + (if i == 0 { 26.0 } else { 29.0 })
+        let part = sultan.number.round(sultan.number.clamp(if i == 0 { c.strength } else { c.morale }, 0.0, 1.0) * 100.0) / 100.0
+        sultan.pen.Pen.fill(sheet, left, top, long_bar, 2.0, "#120708")
+        sultan.pen.Pen.fill(sheet, left, top, long_bar * part, 2.0, (if i == 0 { "#d9c9a8" } else { "#86bf74" }))
+    }
+    let standard = l.picture(sultan.art.pennant(.Some(c.arms.clone()), 25.0, COUNTER_H, true))
+    show(sheet, standard, x, y, 25.0, COUNTER_H)
+}

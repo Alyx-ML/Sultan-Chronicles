@@ -1,0 +1,541 @@
+/// Everything between the drawn map and the screen: the air laid over it, the upscalers, glowing lights, the grading of
+/// the colours and the smoothing of edges.
+namespace sultan.picture
+
+/// Strength of the ambient occlusion, which the temporal upscaler brings along.
+const OCCLUSION: f64 = 3.6
+const BLOOM_THRESHOLD: f64 = 1.2
+const BLOOM_WEIGHT: f64 = 0.5
+const BLOOM_KERNEL: f64 = 72.0
+const EXPOSURE: f64 = 1.15
+const CONTRAST: f64 = 1.08
+const DITHER: f64 = 0.004
+const VIGNETTE: f64 = 2.2
+const VIGNETTE_COLOR: [f64; 3] = [0.02, 0.03, 0.05]
+const VIGNETTE_FOV: f64 = 0.5
+const TO_GAMMA: f64 = 1.0 / 2.2
+
+/// A picture that one step draws and the next reads.
+struct Sheet {
+    color: u32, depth: u32, target: u32, wide: u64, high: u64, samples: u32
+    /// Its colour belongs to another sheet, which nobody reads any more by the time this one is drawn.
+    lent: bool
+}
+
+pub struct Picture {
+    wide: u64
+    high: u64
+    /// Pixels of the screen to one of the page.
+    dense: f64
+    detail: sultan.settings.Detail
+    factor: f64
+    gather: bool
+    samples: u32
+    quad: u32
+    corners: u32
+    stale: bool
+    scene: Sheet
+    /// After the air has been laid over it.
+    aired: Sheet
+    /// What earlier frames saw, one to read and one to write.
+    past: [Sheet; 2]
+    enlarged: Sheet
+    sharp: Sheet
+    bright: Sheet
+    across: Sheet
+    down: Sheet
+    graded: Sheet
+    blur: str
+    writing: u64
+    fresh: bool
+    frame: u64
+    shake: [f64; 2]
+    last: Option<[f64; 16]>
+    moved: bool
+    back: [f32; 16]
+    curves: [[f32; 4]; 3]
+}
+
+priv fn no_sheet() -> Sheet { Sheet { color: 0, depth: 0, target: 0, wide: 0, high: 0, samples: 1, lent: false } }
+
+pub fn Picture.new() -> Picture needs { sultan.gl.Gl } {
+    let quad = sultan.gl.Gl.layout()
+    let corners = sultan.gl.Gl.buffer()
+    sultan.gl.Gl.fill_floats(corners, 0, [1.0f32, 1.0, -1.0, 1.0, -1.0, -1.0, 1.0, -1.0], 0)
+    let order = sultan.gl.Gl.buffer()
+    sultan.gl.Gl.use_layout(quad)
+    sultan.gl.Gl.attribute(sultan.gl.POSITION, corners, 2, 8, 0, 0)
+    sultan.gl.Gl.fill_words(order, 1, [0u32, 1, 2, 0, 2, 3], 0)
+    sultan.gl.Gl.triangles_of(order)
+    sultan.gl.Gl.use_layout(0)
+    Picture {
+        wide: 0, high: 0, dense: 1.0, detail: .High, factor: 1.0, gather: false, samples: 1, quad, corners, stale: true
+        scene: no_sheet(), aired: no_sheet(), past: [no_sheet(), no_sheet()], enlarged: no_sheet(), sharp: no_sheet(), bright: no_sheet(), across: no_sheet()
+        down: no_sheet(), graded: no_sheet(), blur: "", writing: 0, fresh: true, frame: 0, shake: [0.0, 0.0], last: .None, moved: false
+        back: [0.0; 16], curves: color_curves()
+    }
+}
+
+/// It needs a history finer than 8 bits, or faint traces would stay forever.
+pub fn can_gather() -> bool needs { sultan.gl.Gl } { sultan.gl.Gl.ability(0) != 0 }
+
+/// `wide` and `high` in pixels of the screen, `dense` of them to one of the page.
+pub fn Picture.resize(mut p: Picture, wide: u64, high: u64, dense: f64) {
+    if p.wide == wide && p.high == high && p.dense == dense { return }
+    p.wide = wide
+    p.high = high
+    p.dense = dense
+    p.stale = true
+}
+
+pub fn Picture.choose(mut p: Picture, detail: sultan.settings.Detail, factor: f64, gather: bool) {
+    if p.detail == detail && p.factor == factor && p.gather == gather && !p.stale { return }
+    p.detail = detail
+    p.factor = factor
+    p.gather = gather
+    p.stale = true
+}
+
+// ---- the sheets ----------------------------------------------------------------------------------------------------
+
+priv fn Sheet.drop(mut h: Sheet) needs { sultan.gl.Gl } {
+    if h.target != 0 { sultan.gl.Gl.drop_target(h.target) }
+    if h.color != 0 && !h.lent { sultan.gl.Gl.drop_texture(h.color) }
+    if h.depth != 0 { sultan.gl.Gl.drop_texture(h.depth) }
+    h = no_sheet()
+}
+
+priv fn sheet(wide: u64, high: u64, form: u32, filter: u32, depth: u32, samples: u32) -> Sheet needs { sultan.gl.Gl } {
+    let w = wide.to_u32()
+    let h = high.to_u32()
+    let color = sultan.gl.Gl.texture(w, h, 0, form)
+    sultan.gl.Gl.sampling(color, filter, 0, 1)
+    let deep = 0u32
+    if depth != 0 {
+        deep = sultan.gl.Gl.texture(w, h, 0, depth)
+        sultan.gl.Gl.sampling(deep, sultan.gl.SHARP, 0, 1)
+    }
+    Sheet { color, depth: deep, target: sultan.gl.Gl.target(color, deep, -1, samples, w, h), wide, high, samples, lent: false }
+}
+
+/// A sheet on the paper of an earlier one of the same size and kind.
+priv fn over(earlier: Sheet) -> Sheet needs { sultan.gl.Gl } {
+    Sheet { color: earlier.color, depth: 0, target: sultan.gl.Gl.target(earlier.color, 0, -1, 1, earlier.wide.to_u32(), earlier.high.to_u32()), wide: earlier.wide, high: earlier.high, samples: 1, lent: true }
+}
+
+/// A share of the screen, cut off like Babylon does.
+priv fn part(whole: u64, share: f64) -> u64 {
+    let n = (whole.to_f64() * share).to_u64()
+    if n < 1 { 1 } else { n }
+}
+
+priv fn Picture.glows(p: Picture) -> bool { p.detail != .Low }
+
+/// The blur of the temporal upscaler would undo what the frames gathered.
+priv fn Picture.smooths(p: Picture) -> bool { !p.gather }
+
+priv fn Picture.build(mut p: Picture, mut s: sultan.stage.Stage) needs { sultan.gl.Gl } {
+    p.stale = false
+    p.scene.drop()
+    p.aired.drop()
+    for i in 0..2u64 { p.past[i].drop() }
+    p.enlarged.drop()
+    p.sharp.drop()
+    p.bright.drop()
+    p.across.drop()
+    p.down.drop()
+    p.graded.drop()
+    p.fresh = true
+    let w = p.wide
+    let h = p.high
+    let fine = sultan.gl.FORM_RGBA16F
+    // the map is drawn at the size of the first step in line
+    let small_w = part(w, 1.0 / p.factor)
+    let small_h = part(h, 1.0 / p.factor)
+    let most = sultan.gl.Gl.ability(2)
+    // samples to a pixel when drawn at full size, and when FSR 1 enlarges it
+    let wanted = match p.detail {
+        .High => 4u32
+        .Medium => if p.factor > 1.0 { 4 } else { 1 }
+        .Low => if p.factor > 1.0 { 2 } else { 1 }
+    }
+    let samples = if wanted < most { wanted } else { most }
+    if p.gather {
+        p.scene = sheet(small_w, small_h, fine, sultan.gl.SHARP, sultan.gl.FORM_DEPTH, 1)
+        p.aired = sheet(small_w, small_h, fine, sultan.gl.SHARP, 0, 1)
+        for i in 0..2u64 { p.past[i] = sheet(w, h, fine, sultan.gl.SMOOTH, 0, 1) }
+        p.sharp = if small_w == w && small_h == h { over(p.scene) } else { sheet(w, h, fine, sultan.gl.SMOOTH, 0, 1) }
+    } else if p.factor > 1.0 {
+        p.scene = sheet(small_w, small_h, sultan.gl.FORM_RGBA8, sultan.gl.SHARP, sultan.gl.FORM_DEPTH_STENCIL, samples)
+        p.enlarged = sheet(w, h, sultan.gl.FORM_RGBA8, sultan.gl.SHARP, 0, 1)
+        p.sharp = sheet(w, h, fine, sultan.gl.SMOOTH, 0, 1)
+    } else {
+        p.scene = sheet(w, h, fine, sultan.gl.SMOOTH, sultan.gl.FORM_DEPTH_STENCIL, samples)
+    }
+    if p.glows() {
+        let half_w = part(w, 0.5)
+        let half_h = part(h, 0.5)
+        p.bright = sheet(half_w, half_h, fine, sultan.gl.SMOOTH, 0, 1)
+        p.across = sheet(half_w, half_h, fine, sultan.gl.SMOOTH, 0, 1)
+        p.down = over(p.bright)
+        let kernel = best_kernel(BLOOM_KERNEL * p.dense * 0.5)
+        p.blur = "blur$kernel"
+        s.library.add("${p.blur}.frag", blur_shader(kernel))
+    }
+    if p.smooths() { p.graded = sheet(w, h, fine, sultan.gl.SMOOTH, 0, 1) }
+}
+
+// ---- the glow ------------------------------------------------------------------------------------------------------
+
+/// Kernels that are odd, and even when halved, take the fewest looks for their breadth.
+priv fn best_kernel(ideal: f64) -> u64 {
+    let v = sultan.number.round(ideal).to_i64()
+    for k in [v, v - 1, v + 1, v - 2, v + 2] { if k > 0 && k % 2 == 1 && (k / 2) % 2 == 0 { return (if k < 3 { 3 } else { k }).to_u64() } }
+    (if v < 3 { 3 } else { v }).to_u64()
+}
+
+/// A bell curve cut off at three times its breadth. Two neighbours are read with one look between them.
+priv fn blur_shader(kernel: u64) -> str {
+    let n = kernel.to_f64()
+    let middle = (n - 1.0) / 2.0
+    let weights = Vec.new<f64>()
+    let total = 0.0
+    let sigma = 1.0 / 3.0
+    for i in 0..kernel {
+        let x = i.to_f64() / (n - 1.0) * 2.0 - 1.0
+        let w = std.f64.exp(-(x * x / (2.0 * sigma * sigma))) / (std.f64.sqrt(2.0 * std.f64.PI) * sigma)
+        weights.push(w)
+        total += w
+    }
+    for i in 0..kernel { weights[i] = weights[i] / total }
+    let looks = Vec.new<[f64; 2]>()
+    let whole = std.f64.floor(middle).to_u64()
+    let i = 0u64
+    while i.to_f64() <= middle {
+        let j = if i + 1 < whole { i + 1 } else { whole }
+        let off = i.to_f64() - middle
+        if i == j { looks.push([off, weights[i]]) } else {
+            let both = weights[i] + weights[j] * (if j.to_f64() == middle { 0.5 } else { 1.0 })
+            let at = off + 1.0 / (1.0 + weights[i] / weights[j])
+            if at == 0.0 {
+                looks.push([off, weights[i]])
+                looks.push([off + 1.0, weights[i + 1]])
+            } else {
+                looks.push([at, both])
+                looks.push([-at, both])
+            }
+        }
+        i += 2
+    }
+    let out = "in vec2 vUV;uniform sampler2D textureSampler;uniform vec2 delta;layout(location = 0) out vec4 glFragColor;\nvoid main(void) {\nvec4 blend = vec4(0.);\n"
+    for row63 in looks {
+        let at = row63[0]
+        let w = row63[1]
+        out.push("blend += texture(textureSampler, vUV + delta * (${sultan.number.fixed(at, 8)})) * ${sultan.number.fixed(w, 8)};\n") }
+    out.push("glFragColor = blend;\n}\n")
+    out
+}
+
+// ---- the grading ---------------------------------------------------------------------------------------------------
+
+/// A slider of the colour curves, bent so that small values can be set finely.
+priv fn bent(v: f64) -> f64 {
+    let x = v / 100.0
+    (if x < 0.0 { -x * x } else { x * x }) * 100.0
+}
+
+/// Red, green and blue around 1, then the saturation.
+priv fn tinted(hue: f64, density: f64, saturation: f64) -> [f64; 4] {
+    let s = bent(density) * 0.5 / 100.0
+    let v = 0.5
+    let h = hue / 60.0
+    let i = std.f64.floor(h)
+    let f = h - i
+    let p = v * (1.0 - s)
+    let q = v * (1.0 - s * f)
+    let t = v * (1.0 - s * (1.0 - f))
+    let c: [f64; 3] = if s == 0.0 { [v, v, v] } else { match i.to_i64() {
+        0 => [v, t, p]
+        1 => [q, v, p]
+        2 => [p, v, t]
+        3 => [p, q, v]
+        4 => [t, p, v]
+        _ => [v, p, q]
+    } }
+    [c[0] * 2.0, c[1] * 2.0, c[2] * 2.0, 1.0 + 0.01 * saturation]
+}
+
+/// Neutral, positive and negative: what the middle, the lights and the shadows are multiplied by.
+priv fn color_curves() -> [[f32; 4]; 3] {
+    let all = tinted(30.0, 0.0, 4.0)
+    let lights = tinted(38.0, 18.0, 0.0)
+    let middle = tinted(30.0, 0.0, 0.0)
+    let shadows = tinted(215.0, 25.0, 0.0)
+    let out: [[f32; 4]; 3] = [[0.0; 4]; 3]
+    for k in 0..4u64 {
+        let m = middle[k] * all[k]
+        out[0][k] = m.to_f32()
+        out[1][k] = (lights[k] * all[k] - m).to_f32()
+        out[2][k] = (m - shadows[k] * all[k]).to_f32()
+    }
+    out
+}
+
+const GRADING: [str; 9] = ["VIGNETTE", "VIGNETTEBLENDMODEMULTIPLY", "TONEMAPPING 3", "CONTRAST", "EXPOSURE", "COLORCURVES", "DITHER", "IMAGEPROCESSING", "IMAGEPROCESSINGPOSTPROCESS"]
+
+// ---- steps ---------------------------------------------------------------------------------------------------------
+
+/// The programs of all steps that are on, or none while one of them is still being made.
+struct Steps { air: u64, gather: u64, enlarge: u64, sharpen: u64, bright: u64, blur: u64, grade: u64, smooth: u64 }
+
+priv fn Picture.steps(p: Picture, mut s: sultan.stage.Stage) -> Option<Steps> needs { sultan.gl.Gl } {
+    let missing = false
+    let out = Steps { air: 0, gather: 0, enlarge: 0, sharpen: 0, bright: 0, blur: 0, grade: 0, smooth: 0 }
+    if p.gather {
+        match s.find_program("sultanAir", [], 0) { .Some(i) => { out.air = i }, .None => { missing = true } }
+        match s.find_program("sultanTemporal", [], 0) { .Some(i) => { out.gather = i }, .None => { missing = true } }
+    }
+    if !p.gather && p.factor > 1.0 { match s.find_program("fsr1Upscale", [], 0) { .Some(i) => { out.enlarge = i }, .None => { missing = true } } }
+    if p.gather || p.factor > 1.0 { match s.find_program("fsr1Sharpen", [], 0) { .Some(i) => { out.sharpen = i }, .None => { missing = true } } }
+    if p.glows() {
+        match s.find_program("extractHighlights", [], 0) { .Some(i) => { out.bright = i }, .None => { missing = true } }
+        match s.find_program(p.blur, [], 0) { .Some(i) => { out.blur = i }, .None => { missing = true } }
+    }
+    let grading = Vec.new<str>()
+    for d in GRADING { grading.push(d.clone()) }
+    if p.glows() { grading.push("GLOWS") }
+    match s.find_program("imageProcessing", grading, 0) { .Some(i) => { out.grade = i }, .None => { missing = true } }
+    if p.smooths() { match s.find_program("fxaa", [], 0) { .Some(i) => { out.smooth = i }, .None => { missing = true } } }
+    if missing { .None } else { .Some(out) }
+}
+
+priv fn four(a: f64, b: f64, c: f64, d: f64) -> [f32; 4] { [a.to_f32(), b.to_f32(), c.to_f32(), d.to_f32()] }
+
+/// Makes ready to draw a step into a sheet, or onto the page.
+priv fn Picture.begin(p: Picture, mut s: sultan.stage.Stage, program: u64, to: u32, wide: u64, high: u64) needs { sultan.gl.Gl } {
+    sultan.gl.Gl.use_target(to, wide.to_u32(), high.to_u32())
+    sultan.gl.Gl.forget()
+    sultan.gl.Gl.state(sultan.gl.BLEND_NONE, sultan.gl.DEPTH_OFF, 0, 1, 0)
+    s.enter(program)
+    s.send(program, "scale", [1.0f32, 1.0])
+}
+
+priv fn Picture.cover(p: Picture) needs { sultan.gl.Gl } {
+    sultan.gl.Gl.use_layout(p.quad)
+    sultan.gl.Gl.draw(0, 6, 1, 0)
+    sultan.gl.Gl.use_layout(0)
+}
+
+/// Whether everything is made that a frame needs.
+pub fn Picture.ready(mut p: Picture, mut s: sultan.stage.Stage) -> bool needs { sultan.gl.Gl } {
+    if p.wide == 0 || p.high == 0 { return false }
+    if p.stale { p.build(mut s) }
+    p.steps(mut s) is .Some(_)
+}
+
+/// Draws the map and brings it to the screen. False if it cannot yet, and the last picture stays.
+pub fn Picture.show(mut p: Picture, mut s: sultan.stage.Stage, air: sultan.air.Air, sky: [f64; 4]) -> bool needs { sultan.gl.Gl } {
+    if p.wide == 0 || p.high == 0 { return false }
+    if p.stale { p.build(mut s) }
+    let .Some(steps) = p.steps(mut s) else { return false }
+
+    let plain = s.eye.projection
+    if p.gather { s.eye.projection = p.shaken(s.eye) }
+    sultan.gl.Gl.use_target(p.scene.target, p.scene.wide.to_u32(), p.scene.high.to_u32())
+    sultan.gl.Gl.state(sultan.gl.BLEND_NONE, sultan.gl.DEPTH_LEQUAL, 1, 1, 1)
+    sultan.gl.Gl.clear(sultan.gl.COLOR_BIT | sultan.gl.DEPTH_BIT | sultan.gl.STENCIL_BIT, sky[0].to_f32(), sky[1].to_f32(), sky[2].to_f32(), sky[3].to_f32())
+    s.paint()
+    // labels and picking must not feel the shaking
+    s.eye.projection = plain
+    if p.scene.samples > 1 { sultan.gl.Gl.settle(p.scene.target) }
+    // this paper is used again further on, and read in another way there
+    if p.sharp.lent { sultan.gl.Gl.sampling(p.scene.color, sultan.gl.SHARP, 0, 1) }
+
+    let at = p.scene.color
+    if p.gather {
+        let small_w = p.scene.wide
+        let small_h = p.scene.high
+        p.begin(mut s, steps.air, p.aired.target, small_w, small_h)
+        s.show(steps.air, "textureSampler", at)
+        s.show(steps.air, "depthSampler", p.scene.depth)
+        s.send(steps.air, "lens", four(plain.at(0), plain.at(5), plain.at(10), plain.at(14)))
+        s.send(steps.air, "size", [small_w.to_f64().to_f32(), small_h.to_f64().to_f32()])
+        s.send(steps.air, "turn", [(p.frame % 64).to_f64().to_f32(), (if p.detail == .Low { 0.0 } else { OCCLUSION }).to_f32()])
+        air.bind(mut s, steps.air)
+        p.cover()
+
+        let to = p.writing
+        let from = 1 - to
+        p.begin(mut s, steps.gather, p.past[to].target, p.wide, p.high)
+        s.show(steps.gather, "textureSampler", p.aired.color)
+        s.show(steps.gather, "depthSampler", p.scene.depth)
+        s.show(steps.gather, "historySampler", p.past[from].color)
+        s.send(steps.gather, "back", p.back)
+        s.send(steps.gather, "sizes", four(small_w.to_f64(), small_h.to_f64(), p.wide.to_f64(), p.high.to_f64()))
+        s.send(steps.gather, "shake", [p.shake[0].to_f32(), p.shake[1].to_f32()])
+        s.send(steps.gather, "state", [if p.moved { 1.0f32 } else { 0.0 }, if p.fresh { 0.0f32 } else { 1.0 }])
+        p.fresh = false
+        p.cover()
+        at = p.past[to].color
+    } else if p.factor > 1.0 {
+        let w = p.scene.wide.to_f64()
+        let h = p.scene.high.to_f64()
+        let step = steps.enlarge
+        p.begin(mut s, step, p.enlarged.target, p.wide, p.high)
+        s.show(step, "textureSampler", at)
+        let rw = w / p.wide.to_f64()
+        let rh = h / p.high.to_f64()
+        s.send(step, "con0", four(rw, rh, 0.5 * rw - 0.5, 0.5 * rh - 0.5))
+        s.send(step, "con1", four(1.0 / w, 1.0 / h, 1.0 / w, -1.0 / h))
+        s.send(step, "con2", four(-1.0 / w, 2.0 / h, 1.0 / w, 2.0 / h))
+        s.send(step, "con3", four(0.0, 4.0 / h, 0.0, 0.0))
+        p.cover()
+        at = p.enlarged.color
+    }
+    if p.gather || p.factor > 1.0 {
+        let stops = if !p.gather { 0.2 } else if p.factor > 1.0 { 0.35 } else { 0.9 }
+        p.begin(mut s, steps.sharpen, p.sharp.target, p.wide, p.high)
+        s.show(steps.sharpen, "textureSampler", at)
+        s.send(steps.sharpen, "con", four(std.f64.pow(2.0, -stops), 0.0, 0.0, 0.0))
+        p.cover()
+        at = p.sharp.color
+        if p.sharp.lent { sultan.gl.Gl.sampling(at, sultan.gl.SMOOTH, 0, 1) }
+    }
+
+    if p.glows() {
+        let w = p.bright.wide
+        let h = p.bright.high
+        p.begin(mut s, steps.bright, p.bright.target, w, h)
+        s.show(steps.bright, "textureSampler", at)
+        s.send(steps.bright, "threshold", [std.f64.pow(BLOOM_THRESHOLD, TO_GAMMA).to_f32()])
+        s.send(steps.bright, "exposure", [1.0f32])
+        p.cover()
+        p.begin(mut s, steps.blur, p.across.target, w, h)
+        s.show(steps.blur, "textureSampler", p.bright.color)
+        s.send(steps.blur, "delta", [(1.0 / w.to_f64()).to_f32(), 0.0f32])
+        p.cover()
+        p.begin(mut s, steps.blur, p.down.target, w, h)
+        s.show(steps.blur, "textureSampler", p.across.color)
+        s.send(steps.blur, "delta", [0.0f32, (1.0 / h.to_f64()).to_f32()])
+        p.cover()
+    }
+
+    let grade = steps.grade
+    p.begin(mut s, grade, p.graded.target, p.wide, p.high) // the page itself if nothing smooths it
+    s.show(grade, "textureSampler", at)
+    if p.glows() {
+        s.show(grade, "bloomBlur", p.down.color)
+        s.send(grade, "bloomWeight", [BLOOM_WEIGHT.to_f32()])
+    }
+    let w = p.wide.to_f64()
+    let h = p.high.to_f64()
+    let tall = std.f64.tan(VIGNETTE_FOV * 0.5)
+    s.send(grade, "vInverseScreenSize", [(1.0 / w).to_f32(), (1.0 / h).to_f32()])
+    s.send(grade, "ditherIntensity", [(0.5 * DITHER).to_f32()])
+    s.send(grade, "vignetteSettings1", four(tall * w / h, tall, 0.0, 0.0))
+    s.send(grade, "vignetteSettings2", four(VIGNETTE_COLOR[0], VIGNETTE_COLOR[1], VIGNETTE_COLOR[2], -2.0 * VIGNETTE))
+    s.send(grade, "exposureLinear", [EXPOSURE.to_f32()])
+    s.send(grade, "contrast", [CONTRAST.to_f32()])
+    s.send(grade, "vCameraColorCurveNeutral", p.curves[0])
+    s.send(grade, "vCameraColorCurvePositive", p.curves[1])
+    s.send(grade, "vCameraColorCurveNegative", p.curves[2])
+    p.cover()
+    if p.smooths() {
+        p.begin(mut s, steps.smooth, 0, p.wide, p.high)
+        s.show(steps.smooth, "textureSampler", p.graded.color)
+        s.send(steps.smooth, "texelSize", [(1.0 / w).to_f32(), (1.0 / h).to_f32()])
+        p.cover()
+    }
+    true
+}
+
+// ---- gathering over several frames ---------------------------------------------------------------------------------
+
+/// The numbers of Halton, which fill a pixel evenly however many of them are used.
+priv fn halton(index: u64, base: u64) -> f64 {
+    let part = 1.0
+    let sum = 0.0
+    let i = index
+    while i > 0 {
+        part = part / base.to_f64()
+        sum += part * (i % base).to_f64()
+        i = i / base
+    }
+    sum
+}
+
+/// Single precision is too coarse to compare two frames of a map this wide: picture and history would swim.
+priv fn multiply(a: [f64; 16], b: [f64; 16]) -> [f64; 16] {
+    let out: [f64; 16] = [0.0; 16]
+    for r in 0..4u64 { for c in 0..4u64 { out[r * 4 + c] = a[r * 4] * b[c] + a[r * 4 + 1] * b[4 + c] + a[r * 4 + 2] * b[8 + c] + a[r * 4 + 3] * b[12 + c] } }
+    out
+}
+
+/// Gauss and Jordan, always dividing by the largest number left in the column.
+priv fn invert(m: [f64; 16]) -> Option<[f64; 16]> {
+    let rows: [[f64; 8]; 4] = [[0.0; 8]; 4]
+    for r in 0..4u64 { for c in 0..4u64 {
+        rows[r][c] = m[r * 4 + c]
+        rows[r][c + 4] = if r == c { 1.0 } else { 0.0 }
+    } }
+    for c in 0..4u64 {
+        let best = c
+        for r in (c + 1)..4u64 { if std.f64.abs(rows[r][c]) > std.f64.abs(rows[best][c]) { best = r } }
+        if rows[best][c] == 0.0 { return .None }
+        if best != c {
+            let kept = rows[c]
+            rows[c] = rows[best]
+            rows[best] = kept
+        }
+        let by = rows[c][c]
+        for k in 0..8u64 { rows[c][k] = rows[c][k] / by }
+        for r in 0..4u64 {
+            let times = rows[r][c]
+            if r == c || times == 0.0 { continue }
+            for k in 0..8u64 { rows[r][k] = rows[r][k] - times * rows[c][k] }
+        }
+    }
+    let out: [f64; 16] = [0.0; 16]
+    for r in 0..4u64 { for c in 0..4u64 { out[r * 4 + c] = rows[r][c + 4] } }
+    .Some(out)
+}
+
+priv fn wide_of(m: sultan.space.Mat) -> [f64; 16] {
+    let out: [f64; 16] = [0.0; 16]
+    for i in 0..16u64 { out[i] = m.at(i) }
+    out
+}
+
+/// Just before the map is drawn: moves the view by part of a pixel and works out how the camera moved.
+priv fn Picture.shaken(mut p: Picture, eye: sultan.stage.Eye) -> sultan.space.Mat {
+    p.writing = 1 - p.writing
+    // smaller pictures need more looks to see every part of a large pixel
+    let looks = std.f64.ceil(8.0 * p.factor * p.factor).to_u64()
+    p.frame = (p.frame + 1) % looks
+    // now and then by a whole pixel more: graphics cards light bumps in fixed blocks of two by two, which would show
+    p.shake[0] = halton(p.frame + 1, 2) - 0.5 + std.f64.floor(halton(p.frame + 1, 5) * 2.0)
+    p.shake[1] = halton(p.frame + 1, 3) - 0.5 + std.f64.floor(halton(p.frame + 1, 7) * 2.0)
+    let view = wide_of(eye.view)
+    let projection = wide_of(eye.projection)
+    let plain = multiply(view, projection)
+    for r in 0..4u64 {
+        projection[r * 4] = projection[r * 4] + 2.0 * p.shake[0] / p.scene.wide.to_f64() * projection[r * 4 + 3]
+        projection[r * 4 + 1] = projection[r * 4 + 1] + 2.0 * p.shake[1] / p.scene.high.to_f64() * projection[r * 4 + 3]
+    }
+    p.moved = true
+    let found = false
+    if p.last is .Some(last) {
+        p.moved = false
+        for i in 0..16u64 { if plain[i] != last[i] { p.moved = true } }
+        if invert(multiply(view, projection)) is .Some(out) {
+            let back = multiply(out, last)
+            for i in 0..16u64 { p.back[i] = back[i].to_f32() }
+            found = true
+        }
+    }
+    if !found { p.fresh = true }
+    p.last = .Some(plain)
+    let m = eye.projection
+    for i in 0..16u64 { m.m[i] = projection[i].to_f32() }
+    m
+}

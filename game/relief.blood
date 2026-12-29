@@ -1,0 +1,258 @@
+/// The land's height. The map is authored flat; when the game starts, everything on it is laid over the relief.
+/// Heights and shapes come from tools/terrain/relief.py.
+namespace sultan.relief
+
+pub const HALF_W: f64 = 8950.0
+pub const HALF_H: f64 = 6710.0
+/// The painted land lies this high in the scene.
+pub const LAND_Y: f64 = 10.0
+pub const COLUMNS: u64 = 299
+pub const ROWS: u64 = 225
+
+pub struct Relief { priv heights: Vec<f32> }
+
+/// A point with whatever goes with it. The first two numbers are its place, on the map or on the grid.
+@derive(Copy)
+pub struct Spot { pub v: [f64; 8] }
+
+@derive(Copy, Eq)
+enum Fold { Column, Row, Slope }
+
+/// Sixteen bits to a height, in 64ths of a centimetre.
+pub fn Relief.read(bytes: [u8]) -> Relief {
+    let heights = Vec.with_capacity<f32>(bytes.len() / 2)
+    for i in 0..(bytes.len() / 2) { heights.push((std.bytes.load_u16_le(bytes, i * 2).to_f64() / 64.0).to_f32()) }
+    Relief { heights }
+}
+
+priv fn Relief.at(r: Relief, i: u64) -> f64 { r.heights[i].to_f64() }
+
+/// Height of a point of the grid, in columns from the west and rows from the north. The surface is flat between the points.
+priv fn Relief.on_grid(r: Relief, u: f64, v: f64) -> f64 {
+    let x = sultan.number.clamp(u, 0.0, COLUMNS.to_f64() - 1.000001)
+    let y = sultan.number.clamp(v, 0.0, ROWS.to_f64() - 1.000001)
+    let i = std.f64.floor(x)
+    let j = std.f64.floor(y)
+    let a = x - i
+    let b = y - j
+    let at = j.to_u64() * COLUMNS + i.to_u64()
+    let corner = r.at(at)
+    let far = r.at(at + COLUMNS + 1)
+    if a > b {
+        let side = r.at(at + 1)
+        corner + (side - corner) * a + (far - side) * b
+    } else {
+        let side = r.at(at + COLUMNS)
+        corner + (side - corner) * b + (far - side) * a
+    }
+}
+
+priv fn column_of(x: f64) -> f64 { (x + HALF_W) / (HALF_W * 2.0) * (COLUMNS - 1).to_f64() }
+priv fn row_of(z: f64) -> f64 { (HALF_H - z) / (HALF_H * 2.0) * (ROWS - 1).to_f64() }
+priv fn x_of(u: f64) -> f64 { u / (COLUMNS - 1).to_f64() * HALF_W * 2.0 - HALF_W }
+priv fn z_of(v: f64) -> f64 { HALF_H - v / (ROWS - 1).to_f64() * HALF_H * 2.0 }
+
+/// How far the land rises above the flat map at a place, in centimetres. 0 at sea.
+pub fn Relief.height(r: Relief, x: f64, z: f64) -> f64 { r.on_grid(column_of(x), row_of(z)) }
+
+/// Highest ground within reach, for flat things that must not sink into a slope.
+pub fn Relief.highest(r: Relief, x: f64, z: f64, reach: f64) -> f64 {
+    let most = r.height(x, z)
+    for i in 0..8u64 {
+        let a = i.to_f64() * std.f64.PI / 4.0
+        most = sultan.number.max(most, r.height(x + std.f64.cos(a) * reach, z + std.f64.sin(a) * reach))
+    }
+    most
+}
+
+/// Lowest and highest ground on a ring of six points around a place.
+pub fn Relief.ring(r: Relief, x: f64, z: f64, reach: f64) -> (f64, f64) {
+    let low = sultan.number.INFINITY
+    let high = -sultan.number.INFINITY
+    for i in 0..6u64 {
+        let a = i.to_f64() * 1.047
+        let h = r.height(x + std.f64.cos(a) * reach, z + std.f64.sin(a) * reach)
+        low = sultan.number.min(low, h)
+        high = sultan.number.max(high, h)
+    }
+    (low, high)
+}
+
+/// The whole map as one surface that follows the land. `surround` continues it flat, far out to sea.
+pub fn Relief.surface(r: Relief, surround: f64) -> sultan.shape.Shape {
+    let s = sultan.shape.Shape.new()
+    for j in 0..ROWS {
+        for i in 0..COLUMNS {
+            let u = i.to_f64() / (COLUMNS - 1).to_f64()
+            let v = j.to_f64() / (ROWS - 1).to_f64()
+            let at = j * COLUMNS + i
+            sultan.shape.push3(mut s.positions, (u * 2.0 - 1.0) * HALF_W, r.at(at), (1.0 - v * 2.0) * HALF_H)
+            sultan.shape.push3(mut s.normals, 0.0, 1.0, 0.0)
+            sultan.shape.push2(mut s.uvs, u, 1.0 - v)
+            if i == COLUMNS - 1 || j == ROWS - 1 { continue }
+            let below = at + COLUMNS
+            s.triangle(below + 1, at + 1, at)
+            s.triangle(below, below + 1, at)
+        }
+    }
+    if surround > 0.0 {
+        // tucked a little under the edge, or the seam would show
+        let first = s.points()
+        for size in [(HALF_W - 5.0, HALF_H - 5.0), (surround, surround)] {
+            let (w, h) = size
+            for corner in [(-w, h), (w, h), (w, -h), (-w, -h)] {
+                sultan.shape.push3(mut s.positions, corner.0, 0.0, corner.1)
+                sultan.shape.push3(mut s.normals, 0.0, 1.0, 0.0)
+                sultan.shape.push2(mut s.uvs, 0.0, 0.0)
+            }
+        }
+        for k in 0..4u64 {
+            let next = (k + 1) % 4
+            s.triangle(first + k, first + 4 + k, first + 4 + next)
+            s.triangle(first + k, first + 4 + next, first + next)
+        }
+    }
+    s
+}
+
+priv fn measure(p: Spot, by: Fold) -> f64 {
+    match by {
+        .Column => p.v[0],
+        .Row => p.v[1],
+        .Slope => p.v[0] - p.v[1],
+    }
+}
+
+/// Cuts a convex shape wherever the measure passes a whole number.
+priv fn slice(shape: Vec<Spot>, by: Fold, mut out: Vec<Vec<Spot>>) {
+    let least = sultan.number.INFINITY
+    let most = -sultan.number.INFINITY
+    for p in shape {
+        least = sultan.number.min(least, measure(p, by))
+        most = sultan.number.max(most, measure(p, by))
+    }
+    let low = std.f64.floor(least + 0.000001).to_i64()
+    let high = std.f64.ceil(most - 0.000001).to_i64()
+    if high - low <= 1 {
+        out.push(shape.clone())
+        return
+    }
+    for k in low..high {
+        let above = clip(shape, by, k.to_f64(), 1.0)
+        let part = clip(above, by, (k + 1).to_f64(), -1.0)
+        if part.len() > 2 { out.push(part) }
+    }
+}
+
+/// What lies beyond a limit, or before it if `sign` is negative.
+priv fn clip(part: Vec<Spot>, by: Fold, limit: f64, sign: f64) -> Vec<Spot> {
+    let kept: Vec<Spot> = []
+    for i in 0..part.len() {
+        let p = part[i]
+        let q = part[(i + 1) % part.len()]
+        let a = (measure(p, by) - limit) * sign
+        let b = (measure(q, by) - limit) * sign
+        if a >= 0.0 { kept.push(p) }
+        if (a > 0.0 && b < 0.0) || (a < 0.0 && b > 0.0) {
+            let between = p
+            for c in 0..8u64 { between.v[c] = p.v[c] + (q.v[c] - p.v[c]) * (a / (a - b)) }
+            kept.push(between)
+        }
+    }
+    kept
+}
+
+/// Cuts a triangle along the folds of the land surface. Points start with their column and row.
+priv fn cut(a: Spot, b: Spot, c: Spot) -> Vec<Vec<Spot>> {
+    let whole: Vec<Spot> = [a, b, c]
+    let columns: Vec<Vec<Spot>> = []
+    let cells: Vec<Vec<Spot>> = []
+    let pieces: Vec<Vec<Spot>> = []
+    slice(whole, .Column, mut columns)
+    for part in columns { slice(part, .Row, mut cells) }
+    for part in cells { slice(part, .Slope, mut pieces) }
+    pieces
+}
+
+/// Lays triangles over the land, like `drape`, for shapes made in code. A point is x, z and six numbers that go with it,
+/// which are carried over to the new points: four for its colour and two for its place in a picture.
+/// `height` is how far above the land they lie.
+pub fn Relief.lay_over(r: Relief, points: Vec<Spot>, order: Vec<u32>, height: f64) -> sultan.shape.Shape {
+    let grid = Vec.with_capacity<Spot>(points.len())
+    for p in points {
+        let g = p
+        g.v[0] = column_of(p.v[0])
+        g.v[1] = row_of(p.v[1])
+        grid.push(g)
+    }
+    let s = sultan.shape.Shape.new()
+    for t in 0..(order.len() / 3) {
+        for piece in cut(grid[order[t * 3].to_u64()], grid[order[t * 3 + 1].to_u64()], grid[order[t * 3 + 2].to_u64()]) {
+            let base = s.points()
+            for p in piece {
+                sultan.shape.push3(mut s.positions, x_of(p.v[0]), height + r.on_grid(p.v[0], p.v[1]), z_of(p.v[1]))
+                sultan.shape.push4(mut s.colors, p.v[2], p.v[3], p.v[4], p.v[5])
+                sultan.shape.push2(mut s.uvs, p.v[6], p.v[7])
+            }
+            for k in 1..(piece.len() - 1) { s.triangle(base, base + k, base + k + 1) }
+        }
+    }
+    s
+}
+
+/// Lays a flat mesh that stands at `mx`, `mz` over the land. Its triangles are cut along the folds of the land surface,
+/// so both have exactly the same shape and a thin layer never disappears into the ground or floats above it.
+pub fn Relief.drape(r: Relief, from: sultan.shape.Shape, mx: f64, mz: f64) -> sultan.shape.Shape {
+    let tinted = !from.colors.is_empty()
+    let points = Vec.with_capacity<Spot>(from.points())
+    for i in 0..from.points() {
+        let p = Spot { v: [0.0; 8] }
+        p.v[0] = column_of(from.positions[i * 3].to_f64() + mx)
+        p.v[1] = row_of(from.positions[i * 3 + 2].to_f64() + mz)
+        p.v[2] = from.positions[i * 3 + 1].to_f64()
+        if tinted {
+            for c in 0..4u64 { p.v[3 + c] = from.colors[i * 4 + c].to_f64() }
+        }
+        points.push(p)
+    }
+    let s = sultan.shape.Shape.new()
+    let known: Map<(i64, i64), u64> = Map.new()
+    for t in 0..(from.indices.len() / 3) {
+        let a = points[from.indices[t * 3].to_u64()]
+        let b = points[from.indices[t * 3 + 1].to_u64()]
+        let c = points[from.indices[t * 3 + 2].to_u64()]
+        for piece in cut(a, b, c) {
+            let ids: Vec<u64> = []
+            for p in piece {
+                // lines meet in points of different colours, so only plain meshes share their points
+                let key = (sultan.number.round(p.v[0] * 2000.0).to_i64(), sultan.number.round(p.v[1] * 2000.0).to_i64())
+                if !tinted && known.get_cloned(key) is .Some(same) {
+                    ids.push(same)
+                    continue
+                }
+                let index = s.points()
+                sultan.shape.push3(mut s.positions, x_of(p.v[0]) - mx, p.v[2] + r.on_grid(p.v[0], p.v[1]), z_of(p.v[1]) - mz)
+                sultan.shape.push3(mut s.normals, 0.0, 1.0, 0.0)
+                if tinted { sultan.shape.push4(mut s.colors, p.v[3], p.v[4], p.v[5], p.v[6]) } else { known.insert(key, index) }
+                ids.push(index)
+            }
+            for k in 1..(ids.len() - 1) {
+                if ids[0] != ids[k] && ids[k] != ids[k + 1] && ids[0] != ids[k + 1] { s.triangle(ids[0], ids[k], ids[k + 1]) }
+            }
+        }
+    }
+    s
+}
+
+/// Lifts the points of a mesh that stands at `x`, `z`, turned by `yaw`, onto the land without cutting it: for lines of
+/// short pieces and meshes cut finely enough.
+pub fn Relief.lift(r: Relief, mut positions: Vec<f32>, x: f64, z: f64, yaw: f64) {
+    let cos = std.f64.cos(yaw)
+    let sin = std.f64.sin(yaw)
+    for i in 0..(positions.len() / 3) {
+        let px = positions[i * 3].to_f64()
+        let pz = positions[i * 3 + 2].to_f64()
+        let rise = r.height(x + px * cos + pz * sin, z - px * sin + pz * cos)
+        positions[i * 3 + 1] = (positions[i * 3 + 1].to_f64() + rise).to_f32()
+    }
+}

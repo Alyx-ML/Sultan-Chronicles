@@ -1,0 +1,351 @@
+/// Waves of the open sea. The spectrum (after Elfouhaily and others), the sideways pull that sharpens the crests and the
+/// fast Fourier transform follow David Li's "waves", https://github.com/dli/waves, Copyright (c) 2014 David Li, used under
+/// the MIT licence; see public/licenses.txt.
+///
+/// His program works the sea out anew for every picture. Here every wave runs through a whole number of cycles in one
+/// loop, so the loop is worked out once at the start and then only looked up, which costs next to nothing.
+namespace sultan.waves
+
+/// Points along one side of the patch and pictures in the loop; both powers of two.
+pub const SIDE: u64 = 128
+pub const FRAMES: u64 = 64
+const COUNT: u64 = 16384
+/// Whole waves of the longest strong swell across the patch, and how often they pass in one loop.
+const PEAK: f64 = 5.0
+const CYCLES: f64 = 4.0
+/// The finest waves kept, in whole waves across the patch: finer ones pass too fast for the pictures of the loop.
+const FINEST: i64 = 44
+/// Metres a second.
+const WIND: f64 = 10.0
+const G: f64 = 9.81
+const KM: f64 = 370.0
+const CM: f64 = 0.23
+const OMEGA: f64 = 0.84
+/// How strongly the crests are drawn together.
+const CHOPPY: f64 = 0.34
+/// Standard deviations from the middle of a byte to its end.
+const RANGE: f64 = 4.0
+
+/// Width of the copy of the patch that lifts the surface, the way it runs and the seconds in its loop.
+const LONG: f64 = 2300.0
+const LONG_X: f64 = 0.921
+const LONG_Y: f64 = 0.39
+const LONG_LOOP: f64 = 30.0
+/// Height of the swell, and how far the open sea lies above the painted one, so that no trough reaches down to it.
+const HIGH: f64 = 3.6
+const RAISED: f64 = 5.5
+
+priv fn squared(x: f64) -> f64 { x * x }
+
+priv fn speed(q: f64) -> f64 { std.f64.sqrt(G * q * (1.0 + squared(q / KM))) / q }
+
+/// Strength of the wave with n and m whole waves along the two sides of the patch; the wind blows along the first.
+priv fn strength(n: f64, m: f64) -> f64 {
+    let kp = G * squared(OMEGA / WIND)
+    let k = sultan.number.hypot(n, m) / PEAK * kp
+    let c = speed(k)
+    let cp = speed(kp)
+    let lpm = std.f64.exp(-1.25 * squared(kp / k))
+    let sigma = 0.08 * (1.0 + 4.0 * std.f64.pow(OMEGA, -3.0))
+    let peaked = std.f64.pow(1.7, std.f64.exp(-squared(std.f64.sqrt(k / kp) - 1.0) / 2.0 * squared(sigma)))
+    let long = 0.5 * 0.006 * std.f64.sqrt(OMEGA) * (cp / c) * lpm * peaked * std.f64.exp(-OMEGA / std.f64.sqrt(10.0) * (std.f64.sqrt(k / kp) - 1.0))
+    let z0 = 0.000037 * squared(WIND) / G * std.f64.pow(WIND / cp, 0.9)
+    let drag = 0.41 * WIND / std.f64.ln(10.0 / z0)
+    let alpha = 0.01 * (if drag < CM { 1.0 + std.f64.ln(drag / CM) } else { 1.0 + 3.0 * std.f64.ln(drag / CM) })
+    let short = 0.5 * alpha * (CM / c) * std.f64.exp(-0.25 * squared(k / KM - 1.0)) * lpm
+    let spread = std.f64.tanh(std.f64.ln(2.0) / 4.0 + 4.0 * std.f64.pow(c / cp, 2.5) + 0.13 * drag / CM * std.f64.pow(CM / c, 2.5))
+    let along = n / sultan.number.hypot(n, m)
+    let s = std.f64.pow(k, -4.0) * (long + short) * (1.0 + spread * (2.0 * along * along - 1.0)) / (2.0 * std.f64.PI)
+    // hardly any wave runs against the wind
+    std.f64.sqrt(sultan.number.max(0.0, s) / 2.0) * (if along > 0.0 { 1.0 } else { 0.12 })
+}
+
+@derive(Copy)
+struct Wave { i: u64, back: u64, n: f64, m: f64, tall: f64, start: f64, turns: f64 }
+
+priv fn wrap(i: i64) -> u64 { sultan.number.floor_mod(i, SIDE.to_i64()).to_u64() }
+priv fn on(x: u64, by: i64) -> u64 { wrap(x.to_i64() + by) }
+
+/// The loop while it is worked out, a picture at a time, so that it can be spread over a few moments.
+pub struct Loop {
+    waves: Vec<Wave>
+    reversed: Vec<u64>
+    cos: Vec<f64>
+    sin: Vec<f64>
+    re: Vec<f64>
+    im: Vec<f64>
+    re2: Vec<f64>
+    im2: Vec<f64>
+    foam: Vec<f32>
+    out: Vec<u8>
+    pull: f64
+    high: f64
+    steep: f64
+    frame: u64
+}
+
+pub fn Loop.new() -> Loop {
+    let seed = 1622u64
+    let waves = Vec.new<Wave>()
+    for m in -FINEST..(FINEST + 1) {
+        for n in -FINEST..(FINEST + 1) {
+            let nf = n.to_f64()
+            let mf = m.to_f64()
+            let k = sultan.number.hypot(nf, mf)
+            if k < 1.0 || k > FINEST.to_f64() { continue }
+            seed = seed * 16807 % 2147483647
+            let start = seed.to_f64() / 2147483647.0 * std.f64.PI * 2.0
+            waves.push(Wave {
+                i: wrap(m) * SIDE + wrap(n), back: wrap(-m) * SIDE + wrap(-n), n: nf / k, m: mf / k, tall: strength(nf, mf), start
+                turns: sultan.number.max(1.0, sultan.number.round(CYCLES * std.f64.sqrt(k / PEAK)))
+            })
+        }
+    }
+    let reversed = Vec.with_capacity<u64>(SIDE)
+    for i in 0..SIDE {
+        let made = 0u64
+        let from = i
+        for _ in 0..7u64 {
+            made = made * 2 + from % 2
+            from = from / 2
+        }
+        reversed.push(made)
+    }
+    let half = SIDE / 2
+    Loop {
+        waves: move waves, reversed: move reversed
+        cos: [std.f64.cos(i.to_f64() / SIDE.to_f64() * std.f64.PI * 2.0) for i in 0..half]
+        sin: [std.f64.sin(i.to_f64() / SIDE.to_f64() * std.f64.PI * 2.0) for i in 0..half]
+        re: Vec.filled(COUNT, 0.0f64), im: Vec.filled(COUNT, 0.0f64), re2: Vec.filled(COUNT, 0.0f64), im2: Vec.filled(COUNT, 0.0f64)
+        foam: Vec.filled(COUNT * FRAMES, 0.0f32), out: Vec.filled(COUNT * 4 * FRAMES, 0u8), pull: 0.0, high: 0.0, steep: 0.0, frame: 0
+    }
+}
+
+/// Turns a line of wave strengths into heights, in place.
+priv fn line(mut re: Vec<f64>, mut im: Vec<f64>, reversed: Vec<u64>, cos: Vec<f64>, sin: Vec<f64>, from: u64, step: u64) {
+    for i in 0..SIDE {
+        let j = reversed[i]
+        if j <= i { continue }
+        re.swap(from + i * step, from + j * step)
+        im.swap(from + i * step, from + j * step)
+    }
+    let half = 1u64
+    while half < SIDE {
+        let stride = SIDE / 2 / half
+        let start = 0u64
+        while start < SIDE {
+            for k in 0..half {
+                let c = cos[k * stride]
+                let s = sin[k * stride]
+                let a = from + (start + k) * step
+                let b = a + half * step
+                let x = re[b] * c - im[b] * s
+                let y = re[b] * s + im[b] * c
+                re[b] = re[a] - x
+                im[b] = im[a] - y
+                re[a] = re[a] + x
+                im[a] = im[a] + y
+            }
+            start += half * 2
+        }
+        half = half * 2
+    }
+}
+
+/// The field between its points.
+priv fn between(field: Vec<f64>, u: f64, v: f64) -> f64 {
+    let i = std.f64.floor(u)
+    let j = std.f64.floor(v)
+    let a = u - i
+    let b = v - j
+    let x0 = wrap(i.to_i64())
+    let x1 = wrap(i.to_i64() + 1)
+    let y0 = wrap(j.to_i64()) * SIDE
+    let y1 = wrap(j.to_i64() + 1) * SIDE
+    (field[y0 + x0] * (1.0 - a) + field[y0 + x1] * a) * (1.0 - b) + (field[y1 + x0] * (1.0 - a) + field[y1 + x1] * a) * b
+}
+
+priv fn pack(value: f64) -> u8 { sultan.number.clamp(sultan.number.round(value / RANGE * 127.5 + 127.5), 0.0, 255.0).to_u8() }
+
+/// Works out the next picture. True once the loop is whole.
+pub fn Loop.step(mut l: Loop) -> bool {
+    if l.frame >= FRAMES { return true }
+    let f = l.frame
+    std.slice.fill(mut l.re, 0.0)
+    std.slice.fill(mut l.im, 0.0)
+    std.slice.fill(mut l.re2, 0.0)
+    std.slice.fill(mut l.im2, 0.0)
+    for w in l.waves {
+        // runs with the wind
+        let phase = w.start - f.to_f64() / FRAMES.to_f64() * std.f64.PI * 2.0 * w.turns
+        let a = w.tall * std.f64.cos(phase)
+        let b = w.tall * std.f64.sin(phase)
+        // the height in the real part of the first field, the pull along both sides in the other two
+        l.re[w.i] = l.re[w.i] + a - a * w.n
+        l.im[w.i] = l.im[w.i] + b - b * w.n
+        l.re[w.back] = l.re[w.back] + a + a * w.n
+        l.im[w.back] = l.im[w.back] - (b + b * w.n)
+        l.re2[w.i] = l.re2[w.i] - b * w.m
+        l.im2[w.i] = l.im2[w.i] + a * w.m
+        l.re2[w.back] = l.re2[w.back] - b * w.m
+        l.im2[w.back] = l.im2[w.back] - a * w.m
+    }
+    for y in 0..SIDE {
+        line(mut l.re, mut l.im, l.reversed, l.cos, l.sin, y * SIDE, 1)
+        line(mut l.re2, mut l.im2, l.reversed, l.cos, l.sin, y * SIDE, 1)
+    }
+    for x in 0..SIDE {
+        line(mut l.re, mut l.im, l.reversed, l.cos, l.sin, x, SIDE)
+        line(mut l.re2, mut l.im2, l.reversed, l.cos, l.sin, x, SIDE)
+    }
+    if l.pull == 0.0 {
+        let sum = 0.0
+        let high = 0.0
+        for y in 0..SIDE {
+            for x in 0..SIDE {
+                let i = y * SIDE + x
+                sum += squared((l.im[y * SIDE + on(x, 1)] - l.im[y * SIDE + on(x, -1)] + l.re2[on(y, 1) * SIDE + x] - l.re2[on(y, -1) * SIDE + x]) / 2.0)
+                high += squared(l.re[i])
+            }
+        }
+        l.pull = CHOPPY / std.f64.sqrt(sum / COUNT.to_f64())
+        l.high = std.f64.sqrt(high / COUNT.to_f64())
+    }
+    let pull = l.pull
+    let tall = Vec.with_capacity<f32>(COUNT)
+    // the water at a place was drawn there from beside it: that makes crests narrow and troughs wide
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let u = x.to_f64()
+            let v = y.to_f64()
+            for _ in 0..3u64 {
+                let nu = x.to_f64() - pull * between(l.im, u, v)
+                let nv = y.to_f64() - pull * between(l.re2, u, v)
+                u = nu
+                v = nv
+            }
+            tall.push(between(l.re, u, v).to_f32())
+            let xx = 1.0 + pull * (between(l.im, u + 1.0, v) - between(l.im, u - 1.0, v)) / 2.0
+            let yy = 1.0 + pull * (between(l.re2, u, v + 1.0) - between(l.re2, u, v - 1.0)) / 2.0
+            let xy = pull * (between(l.im, u, v + 1.0) - between(l.im, u, v - 1.0)) / 2.0
+            let yx = pull * (between(l.re2, u + 1.0, v) - between(l.re2, u - 1.0, v)) / 2.0
+            // where the surface is pressed together it breaks
+            l.foam[f * COUNT + y * SIDE + x] = sultan.number.clamp((0.62 - (xx * yy - xy * yx)) / 0.6, 0.0, 1.0).to_f32()
+        }
+    }
+    let east = Vec.with_capacity<f64>(COUNT)
+    let north = Vec.with_capacity<f64>(COUNT)
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            east.push((tall[y * SIDE + on(x, 1)] - tall[y * SIDE + on(x, -1)]).to_f64())
+            north.push((tall[on(y, 1) * SIDE + x] - tall[on(y, -1) * SIDE + x]).to_f64())
+        }
+    }
+    // both slopes share one measure, so that waves keep their direction
+    if l.steep == 0.0 {
+        let sum = 0.0
+        for i in 0..COUNT { sum += squared(east[i]) + squared(north[i]) }
+        l.steep = std.f64.sqrt(sum / COUNT.to_f64() / 2.0)
+    }
+    for i in 0..COUNT {
+        let at = (f * COUNT + i) * 4
+        l.out[at] = pack(east[i] / l.steep)
+        l.out[at + 1] = pack(north[i] / l.steep)
+        l.out[at + 2] = pack(tall[i].to_f64() / l.high)
+    }
+    l.frame = f + 1
+    if l.frame < FRAMES { return false }
+    // foam stays behind for a while after the crest has passed; twice round, because the loop has no beginning
+    let left = Vec.filled(COUNT, 0.0f32)
+    for g in 0..(FRAMES * 2) {
+        for i in 0..COUNT {
+            let at = g % FRAMES * COUNT + i
+            left[i] = sultan.number.max(l.foam[at].to_f64(), left[i].to_f64() * 0.8).to_f32()
+            if g >= FRAMES { l.out[at * 4 + 3] = sultan.number.round(left[i].to_f64() * 255.0).to_u8() }
+        }
+    }
+    true
+}
+
+/// The surface of the sea for the graphics card and for whatever floats on it.
+pub struct Swell {
+    /// Slopes along x and y, height and foam of the whole loop, as a stack of pictures. Calm until the loop is there.
+    pub texture: u32
+    pub time: f64
+    /// 0 is a flat sea, 1 the full swell.
+    pub share: f64
+    priv making: Option<Loop>
+    priv pictures: Vec<u8>
+    /// Distances to the shore.
+    priv coast: Vec<u8>
+    priv wide: u64
+    priv high: u64
+}
+
+pub fn Swell.new(move coast: Vec<u8>, wide: u64, high: u64) -> Swell needs { sultan.gl.Gl } {
+    let texture = sultan.gl.Gl.texture(SIDE.to_u32(), SIDE.to_u32(), FRAMES.to_u32(), sultan.gl.FORM_RGBA8)
+    let calm = Vec.with_capacity<u8>(COUNT * 4)
+    for _ in 0..COUNT { for b in [128u8, 128, 128, 0] { calm.push(b) } }
+    for f in 0..FRAMES { sultan.gl.Gl.fill_texture(texture, f.to_u32(), SIDE.to_u32(), SIDE.to_u32(), calm) }
+    sultan.gl.Gl.shrink(texture)
+    sultan.gl.Gl.sampling(texture, sultan.gl.DEEP, 1, 4)
+    Swell { texture, time: 0.0, share: 0.0, making: .Some(Loop.new()), pictures: [], coast: move coast, wide, high }
+}
+
+/// Goes on with the loop for one picture. True while there is more to do.
+pub fn Swell.work(mut s: Swell) -> bool needs { sultan.gl.Gl } {
+    let .Some(l) = std.mem.replace(mut s.making, .None) else { return false }
+    if !l.step() {
+        s.making = .Some(move l)
+        return true
+    }
+    for f in 0..FRAMES { sultan.gl.Gl.fill_texture(s.texture, f.to_u32(), SIDE.to_u32(), SIDE.to_u32(), l.out[(f * COUNT * 4)..((f + 1) * COUNT * 4)]) }
+    sultan.gl.Gl.shrink(s.texture)
+    s.pictures = std.mem.take(mut l.out)
+    false
+}
+
+priv fn smooth(a: f64, b: f64, v: f64) -> f64 {
+    let t = sultan.number.clamp((v - a) / (b - a), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+priv fn Swell.at(s: Swell, frame: u64, a: i64, b: i64) -> f64 { s.pictures[(frame % FRAMES * COUNT + wrap(b) * SIDE + wrap(a)) * 4 + 2].to_f64() }
+
+priv fn Swell.picture(s: Swell, frame: u64, u: f64, v: f64) -> f64 {
+    let i = std.f64.floor(u)
+    let j = std.f64.floor(v)
+    let a = i.to_i64()
+    let b = j.to_i64()
+    (s.at(frame, a, b) * (1.0 - u + i) + s.at(frame, a + 1, b) * (u - i)) * (1.0 - v + j) + (s.at(frame, a, b + 1) * (1.0 - u + i) + s.at(frame, a + 1, b + 1) * (u - i)) * (v - j)
+}
+
+/// How far the water stands above the flat sea at a place.
+pub fn Swell.lift(s: Swell, x: f64, z: f64) -> f64 {
+    if s.share == 0.0 || s.pictures.len() == 0 || s.coast.len() == 0 { return 0.0 }
+    let half_w = sultan.relief.HALF_W
+    let half_h = sultan.relief.HALF_H
+    let column = std.f64.floor((x / half_w * 0.5 + 0.5) * s.wide.to_f64())
+    let row = std.f64.floor((0.5 - z / half_h * 0.5) * s.high.to_f64())
+    if column < 0.0 || row < 0.0 || column >= s.wide.to_f64() || row >= s.high.to_f64() { return 0.0 }
+    // the swell dies out towards the shore, in atlas pixels, and towards the end of the map
+    let shore = (s.coast[row.to_u64() * s.wide + column.to_u64()].to_f64() - 128.0) / 2.0
+    let open = smooth(7.0, 32.0, shore) * smooth(0.0, 500.0, sultan.number.min(half_w - std.f64.abs(x), half_h - std.f64.abs(z)))
+    if open == 0.0 { return 0.0 }
+    let u = (x * LONG_X + z * LONG_Y) / LONG * SIDE.to_f64() - 0.5
+    let v = (z * LONG_X - x * LONG_Y) / LONG * SIDE.to_f64() - 0.5
+    let turn = s.time / LONG_LOOP
+    let f = (turn - std.f64.floor(turn)) * FRAMES.to_f64()
+    let now = std.f64.floor(f)
+    let frame = now.to_u64()
+    let tall = ((s.picture(frame, u, v) * (1.0 - f + now) + s.picture(frame + 1, u, v) * (f - now)) / 255.0 - 0.5) * RANGE * 2.0
+    s.share * open * (RAISED + HIGH * tall)
+}
+
+/// Distance to the shore at a place: 128 at the shore itself, two steps to an atlas pixel, more out at sea.
+pub fn Swell.shore(s: Swell, x: f64, z: f64) -> u8 {
+    let column = sultan.number.clamp(std.f64.floor((x / sultan.relief.HALF_W / 2.0 + 0.5) * s.wide.to_f64()), 0.0, (s.wide - 1).to_f64())
+    // the rows of the file run from the north
+    let row = sultan.number.clamp(std.f64.floor((z / sultan.relief.HALF_H / 2.0 + 0.5) * s.high.to_f64()), 0.0, (s.high - 1).to_f64())
+    s.coast[(s.high - 1 - row.to_u64()) * s.wide + column.to_u64()]
+}

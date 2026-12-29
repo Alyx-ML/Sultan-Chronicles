@@ -1,0 +1,31 @@
+/// What the browser does for the game besides drawing: the clock, storage, files, sounds. The page only passes these calls on,
+/// see public/glue.js.
+namespace sultan.page
+
+pub extern service Page {
+    /// Milliseconds since the page was opened.
+    fn clock() -> f64 = "sc_clock"
+    /// Milliseconds since 1970.
+    fn wall() -> f64 = "sc_wall"
+    fn random() -> f64 = "sc_random"
+    /// Keeps a setting under a name; an empty text forgets it.
+    fn store(name: [u8], text: [u8]) = "sc_store"
+    /// Puts the game into its slot. `leaving` when the page is closing and nobody waits for the database.
+    fn keep_game(text: [u8], leaving: u32) = "sc_keep_game"
+    fn clear_game() = "sc_clear_game"
+    /// Looks for saved games. Each comes back through `sultan_feed` as "saved", and then "searched".
+    fn find_game() = "sc_find_game"
+    /// Writes a number the way the player's language does and tells how long it is.
+    fn figure(value: f64, mut out: [u8]) -> u32 = "sc_figure"
+    fn warn(text: [u8]) = "sc_warn"
+}
+
+/// A number the way the player's language writes it.
+pub fn figure(value: f64) -> str needs { Page } {
+    let out = Vec.filled(64, 0u8)
+    let long = Page.figure(value, mut out).to_u64()
+    std.text.from_utf8_lossy(out[0..std.num.min(long, 64)])
+}
+
+/// A new start for dice that differ from visit to visit.
+pub fn seed() -> u64 needs { Page } { std.f64.floor(Page.random() * 2147483000.0).to_u64() + 1 }

@@ -1,0 +1,62 @@
+/// Dates of the game. Day 0 is 1 March 1622.
+namespace sultan.calendar
+
+@derive(Copy, Eq)
+pub struct Date { pub year: i64, pub month: i64, pub day: i64 }
+
+/// Days from 1 January 1970 to a date; `month` counts from 1.
+pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = sultan.number.floor_div(y, 400)
+    let of_era = y - era * 400
+    let shifted = if month > 2 { month - 3 } else { month + 9 }
+    let of_year = (153 * shifted + 2) / 5 + day - 1
+    let of_days = of_era * 365 + of_era / 4 - of_era / 100 + of_year
+    era * 146097 + of_days - 719468
+}
+
+pub fn civil_from_days(days: i64) -> Date {
+    let z = days + 719468
+    let era = sultan.number.floor_div(z, 146097)
+    let of_era = z - era * 146097
+    let years = (of_era - of_era / 1460 + of_era / 36524 - of_era / 146096) / 365
+    let of_year = of_era - (365 * years + years / 4 - years / 100)
+    let shifted = (5 * of_year + 2) / 153
+    let month = if shifted < 10 { shifted + 3 } else { shifted - 9 }
+    let year = years + era * 400
+    Date { year: if month <= 2 { year + 1 } else { year }, month, day: of_year - (153 * shifted + 2) / 5 + 1 }
+}
+
+/// The first day of the game, in days from 1 January 1970.
+pub fn start() -> i64 { days_from_civil(1622, 3, 1) }
+
+pub fn date_of(day: i64) -> Date { civil_from_days(start() + day) }
+
+pub fn month_name(month: i64) -> str {
+    match month {
+        1 => "January",
+        2 => "February",
+        3 => "March",
+        4 => "April",
+        5 => "May",
+        6 => "June",
+        7 => "July",
+        8 => "August",
+        9 => "September",
+        10 => "October",
+        11 => "November",
+        _ => "December",
+    }
+}
+
+pub fn format_date(day: i64) -> str {
+    let d = date_of(day)
+    let month = month_name(d.month)
+    "${d.day} $month ${d.year}"
+}
+
+pub fn short_date(day: i64) -> str {
+    let d = date_of(day)
+    let month = month_name(d.month)
+    "${d.day} ${month[0..3]} ${d.year}"
+}

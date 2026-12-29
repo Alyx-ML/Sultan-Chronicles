@@ -1,0 +1,45 @@
+/// Where the sun stands. Only for looks: the rules know one clock for the whole map.
+namespace sultan.sun
+
+/// Hours by which the east edge of the map is ahead of the west edge. Real time zones would hardly show on a map this small.
+const ACROSS: f64 = 2.0
+/// The map lies about as far north as the Mediterranean, 38 degrees.
+const LATITUDE: f64 = 0.6632251157578453
+/// Places from west to east for which the light is worked out; the shaders blend between them.
+pub const COLUMNS: u64 = 9
+
+/// The time of day at a place, 0 to 24, when the game's clock shows `hour`.
+pub fn local_hour(hour: f64, x: f64) -> f64 {
+    let h = hour + sultan.number.clamp(x / sultan.relief.HALF_W, -1.0, 1.0) * ACROSS / 2.0 + 24.0
+    h - std.f64.floor(h / 24.0) * 24.0
+}
+
+/// How much of the moon is lit on a day, 0 at new moon and 1 when it is full.
+pub fn moonlight(day: f64) -> f64 {
+    let whole = std.f64.floor(day)
+    // days since the new moon of 6 January 2000, 18:14
+    let first = sultan.calendar.days_from_civil(2000, 1, 6).to_f64() + (18.0 * 60.0 + 14.0) / 1440.0
+    let since = days_of(whole).to_f64() - first + (day - whole)
+    0.5 - 0.5 * std.f64.cos(since / 29.530588 * std.f64.PI * 2.0)
+}
+
+/// Days since 1970 of a day of the game.
+pub fn days_of(day: f64) -> i64 { sultan.calendar.start() + std.f64.floor(day).to_i64() }
+
+/// How many days of its year have gone by.
+pub fn day_of_year(day: f64) -> f64 {
+    let days = days_of(day)
+    (days - sultan.calendar.days_from_civil(sultan.calendar.civil_from_days(days).year, 1, 1)).to_f64()
+}
+
+/// Direction to the sun: x east, y up, z north, of length 1. The moon stands opposite, whatever its phase: only its light changes.
+pub fn sun_at(hour: f64, day: f64) -> [f64; 3] {
+    let tilt = -0.4091 * std.f64.cos((day_of_year(day) + 10.0) / 365.0 * std.f64.PI * 2.0)
+    let turn = (hour - 12.0) / 12.0 * std.f64.PI
+    let (sl, cl) = (std.f64.sin(LATITUDE), std.f64.cos(LATITUDE))
+    let (st, ct) = (std.f64.sin(tilt), std.f64.cos(tilt))
+    [-ct * std.f64.sin(turn), sl * st + cl * ct * std.f64.cos(turn), cl * st - sl * ct * std.f64.cos(turn)]
+}
+
+/// East or west of the middle, in units of the map, of every column.
+pub fn column_x(i: u64) -> f64 { i.to_f64() / (COLUMNS - 1).to_f64() * sultan.relief.HALF_W * 2.0 - sultan.relief.HALF_W }

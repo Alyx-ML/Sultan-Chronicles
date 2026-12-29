@@ -1,0 +1,96 @@
+/// Becks that come down from the hills and fall over the sea cliffs, with foam and spray where they meet the water.
+namespace sultan.falls
+
+/// `yaw` is the way the cliff faces, out to sea, and `top` its height.
+@derive(Copy)
+pub struct Brink { pub x: f64, pub z: f64, pub yaw: f64, pub top: f64 }
+
+const FALLS: u64 = 16
+/// The surface of the sea.
+const SEA: f64 = 18.5
+/// How far the face of the cliff stands out from its middle.
+const LIP: f64 = 13.0
+
+pub struct Falls { priv mesh: u64, priv material: u64, priv spray: sultan.smoke.Smoke }
+
+/// The water on its way down one cliff.
+struct Run { brink: Brink, sin: f64, cos: f64, gone: f64, before: Option<[f64; 3]> }
+
+priv fn Run.row(mut r: Run, mut s: sultan.shape.Shape, out: f64, y: f64, half: f64, falling: f64, shown: f64, bend: f64) {
+    let at: [f64; 3] = [r.brink.x + r.sin * out + r.cos * bend, y, r.brink.z + r.cos * out - r.sin * bend]
+    if r.before is .Some(b) { r.gone += sultan.number.hypot3(at[0] - b[0], at[1] - b[1], at[2] - b[2]) }
+    for side in [-1.0f64, 1.0] {
+        sultan.shape.push3(mut s.positions, at[0] + r.cos * half * side, y, at[2] - r.sin * half * side)
+        sultan.shape.push2(mut s.uvs, side, r.gone)
+        sultan.shape.push4(mut s.colors, falling, 0.0, 0.0, shown)
+    }
+    let n = s.points()
+    if r.before is .Some(_) {
+        s.triangle(n - 4, n - 2, n - 3)
+        s.triangle(n - 2, n - 1, n - 3)
+    }
+    r.before = .Some(at)
+}
+
+pub fn Falls.new(mut s: sultan.stage.Stage, relief: sultan.relief.Relief, move brinks: Vec<Brink>) -> Falls needs { sultan.gl.Gl } {
+    brinks.sort_by({ p, q => sultan.number.order(q.top, p.top) })
+    let chosen = Vec.new<Brink>()
+    for b in brinks {
+        if chosen.len() >= FALLS { break }
+        if b.top - SEA < 24.0 || relief.height(b.x + std.f64.sin(b.yaw) * 45.0, b.z + std.f64.cos(b.yaw) * 45.0) > 1.0 { continue }
+        let near = false
+        for c in chosen { if sultan.number.hypot(c.x - b.x, c.z - b.z) <= 1100.0 { near = true } }
+        if !near { chosen.push(b) }
+    }
+    let shape = sultan.shape.Shape.new()
+    for b in chosen {
+        let sin = std.f64.sin(b.yaw)
+        let cos = std.f64.cos(b.yaw)
+        let r = Run { brink: b, sin, cos, gone: 0.0, before: .None }
+        // the beck, winding towards the edge
+        for i in 0..15u64 {
+            let t = i.to_f64() / 14.0
+            let out = -190.0 + t * (190.0 + LIP - 4.0)
+            let bend = std.f64.sin(out / 34.0 + b.x) * 9.0 * (1.0 - t)
+            let land = 10.0 + relief.height(b.x + sin * out + cos * bend, b.z + cos * out - sin * bend)
+            r.row(mut shape, out, if i > 11 { sultan.number.max(b.top + 1.0, land + 9.0) } else { land + 9.5 }, 2.6 + i.to_f64() * 0.16, 0.0, sultan.number.min(1.0, i.to_f64() / 5.0), bend)
+        }
+        for i in 1..9u64 {
+            let t = i.to_f64() / 8.0
+            r.row(mut shape, LIP - 4.0 + std.f64.sqrt(t) * 7.0, b.top + 1.0 + (SEA - b.top - 1.0) * t, 4.8 + t * 1.6, sultan.number.min(1.0, t * 4.0), 1.0, 0.0)
+        }
+        let first = shape.points()
+        for row13 in [[-1.0f64, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]] {
+            let u = row13[0]
+            let v = row13[1]
+            sultan.shape.push3(mut shape.positions, b.x + sin * (LIP + 7.0) + u * 17.0, SEA + 1.5, b.z + cos * (LIP + 7.0) + v * 17.0)
+            sultan.shape.push2(mut shape.uvs, u, v)
+            sultan.shape.push4(mut shape.colors, -1.0, 0.0, 0.0, 1.0)
+        }
+        shape.triangle(first, first + 1, first + 2)
+        shape.triangle(first, first + 2, first + 3)
+    }
+    let m = sultan.stage.Material.own("SultanFalls", "sultanFall")
+    m.blended = true
+    m.culls = false
+    m.writes_depth = false
+    let material = s.add_material(move m)
+    let geometry = s.shape(shape, false)
+    let mesh = s.mesh("Waterfalls", geometry, material)
+    s.meshes[mesh].alpha_index = 1001.0
+    let spray = sultan.smoke.Smoke.new(mut s, "FallSpray", FALLS, sultan.smoke.Look { rise: 15.0, size: 21.0, rate: 0.55, young: [0.95, 0.97, 0.98], old: [0.88, 0.92, 0.94], density: 0.4, wind: [9.0, 4.0], puffs: 7 })
+    let spots = Vec.new<sultan.smoke.Spot>()
+    for i in 0..chosen.len() {
+        let b = chosen[i]
+        spots.push(sultan.smoke.Spot { x: b.x + std.f64.sin(b.yaw) * (LIP + 6.0), y: SEA + 2.0, z: b.z + std.f64.cos(b.yaw) * (LIP + 6.0), power: 1.0, seed: i.to_f64() / FALLS.to_f64() })
+    }
+    spray.set(mut s, spots)
+    Falls { mesh, material, spray }
+}
+
+pub fn Falls.update(f: Falls, mut s: sultan.stage.Stage, time: f64, height: f64, winter: f64) {
+    s.meshes[f.mesh].enabled = height < 9000.0
+    s.materials[f.material].number("time", time)
+    s.materials[f.material].number("frozen", winter)
+    f.spray.update(mut s, time, height, (1.0 - winter) * sultan.number.clamp((6000.0 - height) / 1500.0, 0.0, 1.0))
+}

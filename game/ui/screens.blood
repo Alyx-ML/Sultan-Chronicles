@@ -1,0 +1,309 @@
+/// The title screen, and the letters and menus that stop the game.
+namespace sultan.screens
+
+priv fn at(id: i64) -> u64 { id.to_u64() }
+
+// ---------- title screen ----------
+
+pub fn title(mut s: sultan.dom.Sheet, mut g: sultan.game.Game, mut f: sultan.face.Face) needs { sultan.pen.Pen } {
+    let making = f.step != .Realm && f.draft is .Some(_)
+    s.open("div", "sc-title")
+    if making { sultan.creator.creator(mut s, g, f) } else { realm_list(mut s, g) }
+    if g.preview >= 0 && at(g.preview) < g.sim.realms.len() { dossier(mut s, mut g, mut f, making) }
+    s.close()
+}
+
+priv fn realm_list(mut s: sultan.dom.Sheet, g: sultan.game.Game) {
+    let sim = g.sim
+    s.open("section", "sc-panel sc-title-list")
+    s.key("realms")
+    s.attr("aria-label", "Choose your Sultan")
+    s.open("header", "")
+    s.leaf("h1", "", "Sultan Chronicles")
+    s.leaf("p", "", "The atlas ends in the winter of 1621. Its borders, alliances and old grudges are yours to settle. Rule ${sim.provinces_to_win()} of ${sim.provinces.len()} provinces to win.")
+    s.close()
+    if g.saved is .Some(saved) {
+        let me = saved.player
+        sultan.parts.press(mut s, "sc-continue", .Resume)
+        s.key("continue")
+        s.attr("style", sultan.parts.realm_style(saved.realms[at(me)].color))
+        sultan.parts.realm_banner(mut s, saved, me, 42.0)
+        s.open("span", "")
+        s.leaf("strong", "", "Continue your game")
+        s.leaf("small", "", "${saved.realm_name(me)}, ${sultan.calendar.format_date(saved.day())}")
+        s.close()
+        sultan.icons.icon(mut s, "play", 22.0)
+        s.close()
+    }
+    s.leaf("h2", "", if g.saved is .Some(_) { "Or choose a Sultan for a new game" } else { "Choose your Sultan" })
+    s.open("ul", "sc-scroll")
+    for o in sim.realms {
+        s.open("li", "")
+        s.key("${o.id}")
+        sultan.parts.press(mut s, "", .Preview(o.id))
+        s.attr("style", sultan.parts.realm_style(o.color))
+        s.says("aria-pressed", o.id == g.preview)
+        s.flag("data-fallen", !o.alive)
+        sultan.parts.realm_banner(mut s, sim, o.id, 33.0)
+        s.leaf("strong", "", o.name)
+        s.leaf("em", "", if o.alive { sultan.facts.difficulty(sim, o.id) } else { "Fallen" })
+        s.close()
+        s.close()
+    }
+    s.close()
+    s.close()
+}
+
+/// The flag in the wind. While new arms are being painted, the one before stays up.
+priv fn flag(mut s: sultan.dom.Sheet, mut g: sultan.game.Game, mut f: sultan.face.Face, realm: i64) needs { sultan.pen.Pen } {
+    match g.flags.address(g.sim, realm) {
+        .Some(src) => { f.flag = (realm, src) }
+        .None => { if f.flag.0 != realm { f.flag = (realm, "") } }
+    }
+    // 88 to 120
+    if f.flag.1.is_empty() {
+        s.open("span", "sc-dossier-flag")
+        s.attr("style", "display: block; width: 168px; height: 123px")
+    } else {
+        s.open("img", "sc-dossier-flag")
+        s.flag("data-fallen", !g.sim.realms[at(realm)].alive)
+        s.attr("src", f.flag.1)
+        s.attr("alt", "")
+        s.attr("width", "168")
+        s.attr("height", "123")
+        s.attr("draggable", "false")
+    }
+    s.close()
+}
+
+priv fn fact(mut s: sultan.dom.Sheet, what: str, value: str) {
+    s.open("div", "")
+    s.leaf("dt", "", what)
+    s.leaf("dd", "", value)
+    s.close()
+}
+
+priv fn dossier(mut s: sultan.dom.Sheet, mut g: sultan.game.Game, mut f: sultan.face.Face, making: bool) needs { sultan.pen.Pen } {
+    let id = g.preview
+    s.open("section", "sc-panel sc-dossier")
+    s.key("dossier$id")
+    s.attr("style", sultan.parts.realm_style(g.sim.realms[at(id)].color))
+    s.attr("aria-label", g.sim.realms[at(id)].name)
+    s.open("header", "sc-dossier-head")
+    flag(mut s, mut g, mut f, id)
+    let sim = g.sim
+    let r = sim.realms[at(id)]
+    match r.ruler {
+        .Some(ruler) => {
+            // an empty name is still being typed
+            s.leaf("h2", "", if ruler.is_empty() { r.name.clone() } else { ruler.clone() })
+            if !ruler.is_empty() { s.leaf("p", "", r.name) }
+        }
+        .None => { s.leaf("h2", "", r.name) }
+    }
+    s.close()
+    if !r.alive {
+        s.leaf("p", "sc-panel-body sc-empty", "All of this Sultan's lands were annexed before the chronicle ended. Choose another realm.")
+        s.close()
+        return
+    }
+    s.open("div", "sc-scroll sc-panel-body")
+    s.open("dl", "sc-dossier-facts")
+    fact(mut s, "Provinces", "${sim.owned_count(id)}")
+    fact(mut s, "Soldiers", sultan.sim.fmt_men(sim.realm_men(id)))
+    fact(mut s, "Income", sultan.parts.signed(sim.income(id).net, 1))
+    fact(mut s, "Difficulty", sultan.facts.difficulty(sim, id))
+    s.close()
+    s.open("p", "sc-dossier-seat")
+    sultan.icons.icon(mut s, "crown", 24.0)
+    s.text("Rules from ${sim.world.provinces[at(r.capital)].name}")
+    s.close()
+    if sim.world.heroes.find_index({ h => h.realm == id }) is .Some(i) {
+        let hero = sim.world.heroes[i]
+        s.open("p", "sc-hero")
+        sultan.icons.icon(mut s, "star", 26.0)
+        s.open("span", "")
+        s.leaf("strong", "", hero.name)
+        s.text("${hero.lore}. Commands the main army.")
+        s.close()
+        s.close()
+    }
+    sultan.parts.section(mut s, "Relations with other Sultans", "")
+    let ties = [(o.id, sim.relation(id, o.id)) for o in sim.realms if o.id != id && o.alive]
+    ties.sort_by({ a, b => sultan.number.falling(a.1, b.1) })
+    for t in ties {
+        let value = sultan.number.round(t.1)
+        s.open("div", "sc-line sc-line-static sc-tie")
+        s.key("${t.0}")
+        sultan.parts.realm_banner(mut s, sim, t.0, 27.0)
+        s.open("span", "")
+        s.text(sim.short_name(t.0))
+        if sim.pact(id, t.0) is .Some(pact) {
+            s.open("small", "")
+            s.tone("good")
+            s.text(match pact {
+                .Alliance => " Ally",
+                .Trade => " Trade pact",
+                .NonAggression => " Pact",
+            })
+            s.close()
+        }
+        s.close()
+        s.open("b", "")
+        s.tone(sultan.parts.tone_of(value))
+        s.text(sultan.parts.signed(value, 0))
+        s.close()
+        sultan.parts.relation_bar(mut s, value)
+        s.close()
+    }
+    s.close()
+    s.close()
+    if !making {
+        let own_save = g.saved is .Some(saved) && saved.player == id
+        s.open("footer", "")
+        sultan.parts.button(mut s, "begin", if own_save { "Start over as ${sim.short_name(id)}" } else { "Play as ${r.name}" }, sultan.parts.Look { tone: "primary" }, .Begin(id))
+        sultan.parts.button(mut s, "create", "Create your own ruler", sultan.parts.Look { icon: "crown" }, .Step(.Ruler))
+        s.close()
+    }
+    s.close()
+}
+
+// ---------- dialogs ----------
+
+const CONTROLS: [(str, str); 14] = [
+    ("Select", "Left-click"),
+    ("March there", "Right-click"),
+    ("Move map", "Drag, arrows, W, S"),
+    ("Rotate map", "Q, E"),
+    ("Zoom", "Mouse wheel"),
+    ("Pause or continue", "Space"),
+    ("Speed", "1 to 5, + and −"),
+    ("Screens", "Letter on each button"),
+    ("Next map mode", "M"),
+    ("Find a place or army", "F"),
+    ("Go to an army", "Double-click in the list"),
+    ("Keep a tooltip open", "Rest on it a moment"),
+    ("Outliner", "O"),
+    ("Close, then menu", "Esc"),
+]
+
+pub fn dialog(mut s: sultan.dom.Sheet, g: sultan.game.Game, f: sultan.face.Face) needs { sultan.gl.Gl } {
+    let .Some(d) = g.ui.dialog else {
+        s.hole()
+        return
+    }
+    let sim = g.sim
+    let realm = d.realm
+    s.open("div", "sc-veil")
+    s.open("div", "sc-panel sc-dialog")
+    s.key("dialog")
+    s.attr("data-paper", "true")
+    s.attr("role", "dialog")
+    s.attr("aria-modal", "true")
+    s.attr("aria-labelledby", "sc-dialog-title")
+    s.attr("tabindex", "-1")
+    s.attr("style", sultan.parts.realm_style(sultan.parts.color_of(sim, realm)))
+    s.open("header", "sc-panel-head")
+    if realm >= 0 { sultan.parts.standard(mut s, sim, if d.sides.len() > 0 { d.sides[0].realms[0] } else { realm }, 48.0) } else { s.hole() }
+    s.open("h2", "sc-cartouche")
+    s.attr("id", "sc-dialog-title")
+    s.text(d.title)
+    s.close()
+    if d.sides.len() > 0 { sultan.parts.standard(mut s, sim, d.sides[1].realms[0], 48.0) }
+    s.close()
+    s.open("div", "sc-panel-body")
+    s.leaf("p", "sc-dialog-text", d.body)
+    if d.sides.len() > 0 {
+        let ours = d.sides[0].men
+        let theirs = d.sides[1].men
+        let total = sultan.number.max(1.0, ours + theirs)
+        s.open("div", "sc-sides")
+        for side in d.sides {
+            s.open("div", "")
+            s.leaf("strong", "", side.title)
+            s.open("ul", "")
+            for r in side.realms {
+                s.open("li", "")
+                s.key("$r")
+                sultan.parts.realm_banner(mut s, sim, r, 30.0)
+                s.text(if r == sim.player { "You" } else { sim.short_name(r) })
+                s.close()
+            }
+            s.close()
+            s.close()
+        }
+        s.open("div", "sc-balance")
+        s.attr("role", "img")
+        s.attr("aria-label", "${sultan.sim.fmt_men(ours)} soldiers against ${sultan.sim.fmt_men(theirs)}")
+        s.leaf("b", "", sultan.sim.fmt_men(ours))
+        s.open("i", "")
+        s.open("i", "")
+        s.attr("style", "width: ${sultan.number.plain(ours / total * 100.0)}%")
+        s.close()
+        s.close()
+        s.leaf("b", "", sultan.sim.fmt_men(theirs))
+        s.close()
+        s.close()
+    }
+    if d.menu {
+        graphics(mut s, g)
+        sultan.parts.section(mut s, "Sound", "")
+        sultan.parts.tabs(mut s, "Sound")
+        for v in sultan.settings.volumes() { sultan.parts.tab(mut s, v.label(), v == f.prefs.volume, .Volume(v)) }
+        s.close()
+        s.close()
+        sultan.parts.section(mut s, "Interface size", "")
+        sultan.parts.tabs(mut s, "Interface size")
+        for v in sultan.settings.scales() { sultan.parts.tab(mut s, v.label(), v == f.scale, .Scale(v)) }
+        s.close()
+        s.close()
+        sultan.parts.section(mut s, "Controls", "")
+        s.open("dl", "sc-controls")
+        for c in CONTROLS { fact(mut s, c.0, c.1) }
+        s.close()
+        s.close()
+    } else if realm >= 0 { sultan.parts.wax(mut s, sim, realm) }
+    s.close()
+    s.open("footer", "")
+    for i in 0..d.buttons.len() {
+        let tone = match d.buttons[i].look {
+            .Plain => "",
+            .Primary => "primary",
+            .Danger => "danger",
+        }
+        let label = d.buttons[i].label.clone()
+        sultan.parts.button(mut s, "answer$i", label, sultan.parts.Look { tone, key: label.clone() }, .Answer(i))
+    }
+    s.close()
+    s.close()
+    s.close()
+}
+
+/// Quality and upscaling, with what the game is really drawing right now.
+priv fn graphics(mut s: sultan.dom.Sheet, g: sultan.game.Game) needs { sultan.gl.Gl } {
+    let choice = g.tuner.choice
+    let state = g.tuner.state()
+    let temporal = g.temporal()
+    sultan.parts.section(mut s, "Graphics", "")
+    s.open("div", "sc-graphics")
+    s.leaf("span", "", "Quality")
+    sultan.parts.tabs(mut s, "Graphics quality")
+    for q in sultan.settings.qualities() { sultan.parts.tab(mut s, q.label(), q == choice.quality, .Graphics(sultan.settings.Choice { quality: q, ..choice })) }
+    s.close()
+    s.leaf("span", "", "Upscaling")
+    sultan.parts.tabs(mut s, "Upscaling")
+    for u in sultan.settings.upscalings() { sultan.parts.tab(mut s, u.label(), u == choice.upscaling, .Graphics(sultan.settings.Choice { upscaling: u, ..choice })) }
+    s.close()
+    if sultan.picture.can_gather() {
+        s.leaf("span", "", "Upscaler and edges")
+        sultan.parts.tabs(mut s, "Upscaler and edge smoothing")
+        for u in sultan.settings.upscalers() { sultan.parts.tab(mut s, u.label(), u == choice.upscaler, .Graphics(sultan.settings.Choice { upscaler: u, ..choice })) }
+        s.close()
+    }
+    s.close()
+    let part = sultan.number.round(100.0 / state.factor)
+    let size = if part == 100.0 { "map at full size" } else { "map drawn at ${sultan.number.plain(part)}% size and ${if temporal { "rebuilt" } else { "sharpened" }}" }
+    let edges = if temporal { ", with edges smoothed over several frames" } else { "" }
+    s.leaf("p", "", "Now: ${std.text.lower(state.detail.label())} quality, $size$edges. Automatic adjusts itself to keep the game smooth.")
+    s.close()
+}

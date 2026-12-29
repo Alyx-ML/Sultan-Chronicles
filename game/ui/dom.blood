@@ -1,0 +1,386 @@
+/// The page as a tree of elements. Every redraw writes the whole interface into a sheet; `draw` compares it with the one before
+/// and changes only what is different. An element that stays keeps its animations, its scroll position and its focus.
+namespace sultan.dom
+
+/// Elements are named by numbers, 0 is none. The page only passes these calls on, see public/glue.js.
+pub extern service Dom {
+    /// Puts a new element into `parent`, before another one or at the end where that is 0. An empty tag makes a text.
+    fn make(id: u32, parent: u32, before: u32, tag: [u8]) = "sc_dom_make"
+    /// The same for a whole piece of markup with one element at its top.
+    fn html(id: u32, parent: u32, before: u32, markup: [u8]) = "sc_dom_html"
+    fn swap(id: u32, markup: [u8]) = "sc_dom_swap"
+    fn place(id: u32, parent: u32, before: u32) = "sc_dom_place"
+    fn drop(id: u32) = "sc_dom_drop"
+    fn text(id: u32, text: [u8]) = "sc_dom_text"
+    /// `value` of an input goes to what is typed in it.
+    fn attr(id: u32, name: [u8], value: [u8]) = "sc_dom_attr"
+    fn unattr(id: u32, name: [u8]) = "sc_dom_unattr"
+    fn style(id: u32, name: [u8], value: [u8]) = "sc_dom_style"
+    /// Which events to report, as a sum of the numbers below.
+    fn listen(id: u32, kinds: u32) = "sc_dom_listen"
+    fn focus(id: u32) = "sc_dom_focus"
+    /// Notes what has the focus, and gives it back.
+    fn remember() = "sc_dom_remember"
+    fn give_back() = "sc_dom_give_back"
+    fn bounds(id: u32, mut left: f64, mut top: f64, mut right: f64, mut bottom: f64) = "sc_dom_bounds"
+    /// Left, top, right and bottom of every element that matches; returns how many there are.
+    fn find_bounds(selector: [u8], mut out: [f64]) -> u32 = "sc_dom_find_bounds"
+}
+
+pub const CLICK: u32 = 1
+pub const DOUBLE: u32 = 2
+pub const KEY: u32 = 4
+pub const INPUT: u32 = 8
+/// Also from inside. The number that comes along is 1 when the focus should be visible.
+pub const FOCUS: u32 = 16
+/// Also from inside. The number that comes along is 1 when the focus stays inside.
+pub const BLUR: u32 = 32
+pub const ENTER: u32 = 64
+pub const LEAVE: u32 = 128
+pub const MOVE: u32 = 256
+const HINT: u32 = 240
+
+const HTML: str = "#html"
+const HOLE: str = "#hole"
+
+@derive(Copy, Eq)
+pub enum Side { Bottom, Right, Top }
+
+/// An element and, after it in the list, everything in it.
+struct Node {
+    tag: str
+    key: str
+    /// Of a text, or the markup of a ready piece.
+    text: str
+    /// Its attributes.
+    from: u64
+    to: u64
+    /// Nodes in it, itself included.
+    size: u64
+    id: u32
+    kinds: u32
+    /// Somebody else writes this text after it was made.
+    loose: bool
+    /// Takes the focus when it appears.
+    focus: bool
+}
+
+struct Handler { node: u64, kind: u32, act: sultan.act.Act }
+/// An explanation that opens on this element.
+pub struct Hint { node: u64, pub name: str, pub side: Side, pub depth: u64 }
+struct Figure { node: u64, name: str }
+
+/// A piece of the page.
+pub struct Part {
+    nodes: Vec<Node>
+    attrs: Vec<(str, str)>
+    handlers: Vec<Handler>
+    hints: Vec<Hint>
+    figures: Vec<Figure>
+    open: Vec<u64>
+}
+
+priv fn Part.new() -> Part { Part { nodes: [], attrs: [], handlers: [], hints: [], figures: [], open: [] } }
+
+pub struct Sheet {
+    now: Part
+    /// Names of the explanations on the screen, the outermost first.
+    told: Vec<str>
+    /// How many explanations deep the writing is.
+    depth: u64
+    /// Pieces put aside while an explanation is written.
+    shelf: Vec<Part>
+    tips: Vec<Part>
+    seen: Vec<bool>
+    words: Vec<bool>
+}
+
+pub fn Sheet.new(told: Vec<str>) -> Sheet {
+    let s = Sheet { now: Part.new(), told: told.clone(), depth: 0, shelf: [], tips: [], seen: [], words: [] }
+    for _ in told {
+        s.tips.push(Part.new())
+        s.seen.push(false)
+        s.words.push(false)
+    }
+    s
+}
+
+// ---------- writing ----------
+
+priv fn Sheet.add(mut s: Sheet, tag: str, text: str) -> u64 {
+    let at = s.now.nodes.len()
+    let from = s.now.attrs.len()
+    s.now.nodes.push(Node { tag: tag.clone(), key: "", text: text.clone(), from, to: from, size: 1, id: 0, kinds: 0, loose: false, focus: false })
+    at
+}
+
+priv fn Sheet.top(s: Sheet) -> u64 { s.now.open[s.now.open.len() - 1] }
+
+/// Starts an element. Its attributes come next, then what is in it, then `close`.
+pub fn Sheet.open(mut s: Sheet, tag: str, class: str) {
+    let i = s.add(tag, "")
+    s.now.open.push(i)
+    if !class.is_empty() { s.attr("class", class) }
+}
+
+pub fn Sheet.close(mut s: Sheet) {
+    let i = s.top()
+    s.now.open.try_pop()
+    s.now.nodes[i].size = s.now.nodes.len() - i
+}
+
+pub fn Sheet.attr(mut s: Sheet, name: str, value: str) {
+    s.now.attrs.push((name.clone(), value.clone()))
+    let i = s.top()
+    s.now.nodes[i].to = s.now.attrs.len()
+}
+
+/// "true", or nothing at all.
+pub fn Sheet.flag(mut s: Sheet, name: str, on: bool) { if on { s.attr(name, "true") } }
+
+/// "true" or "false".
+pub fn Sheet.says(mut s: Sheet, name: str, on: bool) { s.attr(name, if on { "true" } else { "false" }) }
+
+/// How good or bad it is; an empty tone leaves it plain.
+pub fn Sheet.tone(mut s: Sheet, tone: str) { if !tone.is_empty() { s.attr("data-tone", tone) } }
+
+/// Names an element among its neighbours, so that it stays the same when they change places.
+pub fn Sheet.key(mut s: Sheet, key: str) {
+    let i = s.top()
+    s.now.nodes[i].key = key.clone()
+}
+
+/// The element takes the focus when it appears.
+pub fn Sheet.focus(mut s: Sheet) {
+    let i = s.top()
+    s.now.nodes[i].focus = true
+}
+
+pub fn Sheet.on(mut s: Sheet, kind: u32, move act: sultan.act.Act) {
+    let node = s.top()
+    s.now.nodes[node].kinds = s.now.nodes[node].kinds | kind
+    s.now.handlers.push(Handler { node, kind, act: move act })
+}
+
+pub fn Sheet.text(mut s: Sheet, text: str) { let _ = s.add("", text) }
+
+pub fn Sheet.html(mut s: Sheet, markup: str) { let _ = s.add(HTML, markup) }
+
+/// Holds the place of something that is not there now, so that the ones after it are not taken for it.
+pub fn Sheet.hole(mut s: Sheet) { let _ = s.add(HOLE, "") }
+
+/// An element with nothing but a text in it.
+pub fn Sheet.leaf(mut s: Sheet, tag: str, class: str, text: str) {
+    s.open(tag, class)
+    s.text(text)
+    s.close()
+}
+
+/// A text that runs to its new value by itself, see sultan.face.
+pub fn Sheet.figure(mut s: Sheet, name: str, text: str) {
+    s.open("span", "")
+    let node = s.add("", text)
+    s.now.nodes[node].loose = true
+    s.now.figures.push(Figure { node, name: name.clone() })
+    s.close()
+}
+
+/// Hangs an explanation on the open element. True if it is on the screen now: then its content has to follow between `begin` and `end`,
+/// before anything is put into the element.
+pub fn Sheet.tip(mut s: Sheet, name: str, side: Side) -> bool {
+    let node = s.top()
+    let depth = s.depth
+    s.now.nodes[node].kinds = s.now.nodes[node].kinds | HINT
+    s.now.hints.push(Hint { node, name: name.clone(), side, depth })
+    if depth >= s.told.len() || s.seen[depth] || s.told[depth] != name { return false }
+    s.seen[depth] = true
+    true
+}
+
+pub fn Sheet.begin(mut s: Sheet) {
+    s.shelf.push(std.mem.replace(mut s.now, Part.new()))
+    s.depth += 1
+}
+
+pub fn Sheet.end(mut s: Sheet) {
+    let .Some(outer) = s.shelf.try_pop() else { return }
+    s.depth -= 1
+    s.tips[s.depth] = std.mem.replace(mut s.now, move outer)
+}
+
+/// An explanation that is one line of text.
+pub fn Sheet.say(mut s: Sheet, name: str, side: Side, text: str) {
+    if !s.tip(name, side) { return }
+    s.begin()
+    s.text(text)
+    s.end()
+}
+
+/// The explanation being written has underlined words, so the pointer must be able to go into it.
+pub fn Sheet.has_words(mut s: Sheet) { if s.depth > 0 { s.words[s.depth - 1] = true } }
+
+/// What became of an explanation: whether its element is still there, whether it has content and underlined words.
+pub fn Sheet.is_seen(s: Sheet, depth: u64) -> bool { s.seen[depth] }
+pub fn Sheet.is_written(s: Sheet, depth: u64) -> bool { s.tips[depth].nodes.len() > 0 }
+pub fn Sheet.is_wordy(s: Sheet, depth: u64) -> bool { s.words[depth] }
+
+/// Puts the content of an explanation into the open element.
+pub fn Sheet.put_tip(mut s: Sheet, depth: u64) {
+    let part = std.mem.replace(mut s.tips[depth], Part.new())
+    let node = s.now.nodes.len()
+    let attr = s.now.attrs.len()
+    for n in move part.nodes { s.now.nodes.push(Node { from: n.from + attr, to: n.to + attr, ..n }) }
+    for a in move part.attrs { s.now.attrs.push(a) }
+    for h in move part.handlers { s.now.handlers.push(Handler { node: h.node + node, ..h }) }
+    for h in move part.hints { s.now.hints.push(Hint { node: h.node + node, ..h }) }
+    for f in move part.figures { s.now.figures.push(Figure { node: f.node + node, ..f }) }
+}
+
+// ---------- looking up ----------
+
+priv fn Sheet.where_is(s: Sheet, id: u32) -> Option<u64> { s.now.nodes.find_index({ n => n.id == id }) }
+
+/// What the player's doing means.
+pub fn Sheet.act_of(s: Sheet, id: u32, kind: u32) -> Option<sultan.act.Act> {
+    let .Some(node) = s.where_is(id) else { return .None }
+    for h in s.now.handlers { if h.node == node && h.kind == kind { return .Some(h.act.clone()) } }
+    .None
+}
+
+pub fn Sheet.hint_of(s: Sheet, id: u32) -> Option<Hint> {
+    let .Some(node) = s.where_is(id) else { return .None }
+    for h in s.now.hints { if h.node == node { return .Some(h.clone()) } }
+    .None
+}
+
+/// The text in which a figure runs, 0 if it is not on the page.
+pub fn Sheet.figure_of(s: Sheet, name: str) -> u32 {
+    for f in s.now.figures { if f.name == name { return s.now.nodes[f.node].id } }
+    0
+}
+
+/// Number of the element that has this key, 0 if there is none.
+pub fn Sheet.id_of(s: Sheet, key: str) -> u32 {
+    for n in s.now.nodes { if n.key == key { return n.id } }
+    0
+}
+
+// ---------- comparing ----------
+
+/// Brings the page from `last` to `next`. `ids` is the last number given to an element.
+pub fn draw(mut next: Sheet, last: Sheet, root: u32, mut ids: u32) needs { Dom } {
+    let wants: u32 = 0
+    let long = next.now.nodes.len()
+    merge(mut next.now, last.now, root, 0, long, 0, last.now.nodes.len(), mut ids, mut wants)
+    if wants != 0 { Dom.focus(wants) }
+}
+
+priv fn kids(p: Part, from: u64, to: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let i = from
+    while i < to {
+        out.push(i)
+        i += p.nodes[i].size
+    }
+    out
+}
+
+priv fn merge(mut next: Part, last: Part, parent: u32, from: u64, to: u64, last_from: u64, last_to: u64, mut ids: u32, mut wants: u32) needs { Dom } {
+    let now = kids(next, from, to)
+    let was = kids(last, last_from, last_to)
+    let used = Vec.filled(was.len(), false)
+    // the unnamed ones belong together by their order
+    let plain: Vec<u64> = []
+    for j in 0..was.len() { if last.nodes[was[j]].key.is_empty() { plain.push(j) } }
+    let count: u64 = 0
+    let guess: u64 = 0
+    let partner: Vec<Option<u64>> = []
+    for i in now {
+        let found: Option<u64> = .None
+        if next.nodes[i].key.is_empty() {
+            if count < plain.len() && last.nodes[was[plain[count]]].tag == next.nodes[i].tag { found = .Some(plain[count]) }
+            count += 1
+        } else {
+            for step in 0..was.len() {
+                let j = (guess + step) % was.len()
+                if !used[j] && last.nodes[was[j]].key == next.nodes[i].key && last.nodes[was[j]].tag == next.nodes[i].tag {
+                    found = .Some(j)
+                    guess = j + 1
+                    break
+                }
+            }
+        }
+        if found is .Some(j) { used[j] = true }
+        partner.push(found)
+    }
+    for j in 0..was.len() { if !used[j] && last.nodes[was[j]].tag != HOLE { Dom.drop(last.nodes[was[j]].id) } }
+
+    // only those that have fallen behind a neighbour are moved
+    let moved = Vec.filled(now.len(), false)
+    let furthest: u64 = 0
+    for k in 0..now.len() {
+        if partner[k] is .Some(j) { if j < furthest { moved[k] = true } else { furthest = j } }
+    }
+    let before: u32 = 0
+    let k = now.len()
+    while k > 0 {
+        k -= 1
+        let i = now[k]
+        match partner[k] {
+            .Some(j) => {
+                adopt(mut next, last, i, was[j], mut ids, mut wants)
+                if moved[k] && next.nodes[i].id != 0 { Dom.place(next.nodes[i].id, parent, before) }
+            }
+            .None => { create(mut next, i, parent, before, mut ids, mut wants) }
+        }
+        if next.nodes[i].id != 0 { before = next.nodes[i].id }
+    }
+}
+
+priv fn create(mut p: Part, i: u64, parent: u32, before: u32, mut ids: u32, mut wants: u32) needs { Dom } {
+    if p.nodes[i].tag == HOLE { return }
+    ids += 1
+    let id = ids
+    p.nodes[i].id = id
+    if p.nodes[i].tag == HTML {
+        Dom.html(id, parent, before, p.nodes[i].text)
+        return
+    }
+    Dom.make(id, parent, before, p.nodes[i].tag)
+    if p.nodes[i].tag.is_empty() {
+        Dom.text(id, p.nodes[i].text)
+        return
+    }
+    for a in p.nodes[i].from..p.nodes[i].to { Dom.attr(id, p.attrs[a].0, p.attrs[a].1) }
+    if p.nodes[i].kinds != 0 { Dom.listen(id, p.nodes[i].kinds) }
+    if p.nodes[i].focus { wants = id }
+    for kid in kids(p, i + 1, i + p.nodes[i].size) { create(mut p, kid, id, 0, mut ids, mut wants) }
+}
+
+/// The element stays and gets what is new about it.
+priv fn adopt(mut next: Part, last: Part, i: u64, j: u64, mut ids: u32, mut wants: u32) needs { Dom } {
+    let id = last.nodes[j].id
+    next.nodes[i].id = id
+    if next.nodes[i].tag == HOLE { return }
+    if next.nodes[i].tag == HTML {
+        if next.nodes[i].text != last.nodes[j].text { Dom.swap(id, next.nodes[i].text) }
+        return
+    }
+    if next.nodes[i].tag.is_empty() {
+        if !next.nodes[i].loose && next.nodes[i].text != last.nodes[j].text { Dom.text(id, next.nodes[i].text) }
+        return
+    }
+    for b in last.nodes[j].from..last.nodes[j].to {
+        let gone = true
+        for a in next.nodes[i].from..next.nodes[i].to { if next.attrs[a].0 == last.attrs[b].0 { gone = false } }
+        if gone { Dom.unattr(id, last.attrs[b].0) }
+    }
+    for a in next.nodes[i].from..next.nodes[i].to {
+        let same = false
+        for b in last.nodes[j].from..last.nodes[j].to { if next.attrs[a].0 == last.attrs[b].0 && next.attrs[a].1 == last.attrs[b].1 { same = true } }
+        // what the player typed may differ from what was written last time
+        if !same || next.attrs[a].0 == "value" { Dom.attr(id, next.attrs[a].0, next.attrs[a].1) }
+    }
+    if next.nodes[i].kinds != last.nodes[j].kinds { Dom.listen(id, next.nodes[i].kinds) }
+    merge(mut next, last, id, i + 1, i + next.nodes[i].size, j + 1, j + last.nodes[j].size, mut ids, mut wants)
+}

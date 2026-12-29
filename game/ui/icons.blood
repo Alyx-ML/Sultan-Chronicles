@@ -1,0 +1,41 @@
+/// Things of the world (crowns, coins, swords) are small rendered models; plain controls (close, arrows, check) are line glyphs
+/// on a 24-unit grid. Decorative by default; the control around an icon carries the label.
+namespace sultan.icons
+
+/// In the order of their cells in ui/icons.webp, eight to a row.
+const ART: [str; 36] = ["book", "ledger", "treaty", "swords", "shield", "helmet", "recruit", "crown", "coin", "people", "flag", "hourglass", "rings", "house", "castle", "tent", "gift", "trade", "eye", "compass", "map", "mountains", "hills", "forest", "jungle", "marsh", "plains", "star", "warning", "burst", "anchor", "menu", "spring", "summer", "autumn", "winter"]
+
+priv fn glyph(name: str) -> str {
+    match name {
+        "search" => "<circle cx=\"10.500\" cy=\"10.500\" r=\"6.500\"/><path d=\"m15.500 15.500 5 5\" fill=\"none\"/>",
+        "mute" => "<path d=\"M6 17V11a6 6 0 0 1 12 0v6l1.500 2h-15z\"/><path d=\"M10 21.500h4M4 3.500l16 17\" fill=\"none\"/>",
+        "play" => "<path d=\"M7 4.500v15l12-7.500z\"/>",
+        "pause" => "<path d=\"M6.500 5h3.500v14H6.500zM14 5h3.500v14H14z\"/>",
+        "split" => "<path d=\"M12 21v-7L5.500 7.500M12 14l6.500-6.500M5 12V7h5M14 7h5v5\" fill=\"none\"/>",
+        "merge" => "<path d=\"M5.500 3.500 12 10l6.500-6.500M12 10v10M7.500 16l4.500 4.500 4.500-4.500\" fill=\"none\"/>",
+        "stop" => "<path d=\"M6 6h12v12H6z\"/>",
+        "home" => "<path d=\"M13 4h6.500v16H13\" fill=\"none\"/><path d=\"M14 12H4M8 8l-4 4 4 4\" fill=\"none\"/>",
+        "pin" => "<path d=\"M12 21.500c4.300-5 6.500-8.700 6.500-11.700a6.500 6.500 0 0 0-13 0c0 3 2.200 6.700 6.500 11.700z\"/><circle cx=\"12\" cy=\"9.800\" r=\"2.200\" fill=\"none\"/>",
+        "close" => "<path d=\"m5.500 5.500 13 13M18.500 5.500l-13 13\" fill=\"none\"/>",
+        "down" => "<path d=\"m6 9.500 6 6 6-6\" fill=\"none\"/>",
+        "up" => "<path d=\"m6 14.500 6-6 6 6\" fill=\"none\"/>",
+        "check" => "<path d=\"m4.500 12.500 5 5 10-11\" fill=\"none\"/>",
+        "bars" => "<path d=\"M4 14h4v6.500H4zM10 9h4v11.500h-4zM16 4h4v16.500h-4z\"/>",
+        _ => "",
+    }
+}
+
+pub fn icon(mut s: sultan.dom.Sheet, name: str, size: f64) {
+    let n = sultan.number.plain(size)
+    if ART.find_index({ a => a == name }) is .Some(cell) {
+        let rows = std.f64.ceil(ART.len().to_f64() / 8.0) - 1.0
+        let x = sultan.number.plain((cell % 8).to_f64() / 7.0 * 100.0)
+        let y = sultan.number.plain((cell / 8).to_f64() / rows * 100.0)
+        s.open("i", "sc-art")
+        s.attr("aria-hidden", "true")
+        s.attr("style", "width: ${n}px; height: ${n}px; background-position: $x% $y%")
+        s.close()
+        return
+    }
+    s.html("<svg class=\"sc-icon\" width=\"$n\" height=\"$n\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">${glyph(name)}</svg>")
+}

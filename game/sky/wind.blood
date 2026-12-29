@@ -1,0 +1,4 @@
+/// The wind in flags and leaves, see the plugins `wind` and `flag25` of the shaders.
+namespace sultan.wind
+
+pub fn blow(mut s: sultan.stage.Stage, material: u64, seconds: f64) { s.materials[material].number("scWind", seconds) }

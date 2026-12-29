@@ -1,6 +1,6 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "sultan", "runtimeExecutable": "bun", "runtimeArgs": ["run", "dev"], "port": 3000 }
+    { "name": "sultan", "runtimeExecutable": "./build/sultan-server", "runtimeArgs": ["public", "3000"], "port": 3000 }
   ]
 }

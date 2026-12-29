@@ -1,0 +1,154 @@
+/// What the weather leaves on the ground: snow lies where it fell and thaws with the days, rain soaks the land until it
+/// dries. Everything on the map reads it from one small picture, see scSnow and scWet in the shaders.
+namespace sultan.climate
+
+/// Cells of the map on which snow and rain are kept, about 90 units wide.
+const WIDE: u64 = 192
+const DEEP: u64 = 144
+const CELLS: u64 = 27648
+/// Seconds between two looks at the sky.
+const BEAT: f64 = 0.2
+
+pub struct Climate {
+    /// Red: how warm a place is. Green: how high. Blue: how deep the snow lies. Alpha: how wet it is.
+    pub texture: u32
+    priv half_w: f64
+    priv half_h: f64
+    priv bytes: Vec<u8>
+    priv warm: Vec<f32>
+    priv high: Vec<f32>
+    priv snow: Vec<f32>
+    priv wet: Vec<f32>
+    priv day: Option<f64>
+    priv days: f64
+    priv seconds: f64
+}
+
+/// Something that stands on the map and tells of the climate: palms grow where it is warm, mountains gather the snow.
+@derive(Copy)
+pub struct Sign { pub x: f64, pub z: f64, pub palm: bool }
+
+pub fn Climate.new(relief: sultan.relief.Relief, signs: [Sign], half_w: f64, half_h: f64) -> Climate needs { sultan.gl.Gl } {
+    let none = Vec.with_capacity<f32>(CELLS)
+    for _ in 0..CELLS { none.push(0.0) }
+    let bytes = Vec.with_capacity<u8>(CELLS * 4)
+    for _ in 0..(CELLS * 4) { bytes.push(0) }
+    let texture = sultan.gl.Gl.texture(WIDE.to_u32(), DEEP.to_u32(), 0, sultan.gl.FORM_RGBA8)
+    sultan.gl.Gl.sampling(texture, sultan.gl.SMOOTH, 0, 1)
+    let c = Climate { texture, half_w, half_h, bytes: move bytes, warm: none.clone(), high: none.clone(), snow: none.clone(), wet: move none, day: .None, days: 0.0, seconds: 0.0 }
+    for s in signs {
+        for (i, near) in c.around(s.x, s.z, if s.palm { 900.0 } else { 380.0 }) {
+            if s.palm { c.warm[i] = least_one(c.warm[i].to_f64() + 0.6 * near) }
+            else { c.high[i] = least_one(c.high[i].to_f64() + 0.7 * near) }
+        }
+    }
+    for i in 0..CELLS {
+        let (x, z) = c.place(i)
+        c.high[i] = least_one(c.high[i].to_f64() + sultan.number.max(0.0, relief.height(x, z) - 30.0) / 160.0)
+    }
+    c.show()
+    c
+}
+
+priv fn least_one(x: f64) -> f32 { sultan.number.min(1.0, x).to_f32() }
+
+/// `day` is the day of the game with its part, `seconds` how long the weather went on since the last call (0 while the
+/// game is paused), `winter` runs from 0 to 1, and `cells` are the showers: place, reach and force, below 0 for snow.
+pub fn Climate.update(mut c: Climate, day: f64, seconds: f64, winter: f64, cells: [[f64; 4]]) needs { sultan.gl.Gl } {
+    let passed = match c.day {
+        .Some(before) => day - before
+        .None => -1.0
+    }
+    c.day = .Some(day)
+    // a new game, or a saved one: the snow lies as the season has it
+    if !(passed >= 0.0 && passed < 2.0) {
+        for i in 0..CELLS {
+            c.snow[i] = c.pack(i, winter).to_f32()
+            c.wet[i] = 0.0
+        }
+        c.days = 0.0
+        c.seconds = 0.0
+        c.show()
+        return
+    }
+    c.days += passed
+    c.seconds += seconds
+    if c.seconds < BEAT { return }
+    let days = c.days
+    let time = c.seconds
+    c.days = 0.0
+    c.seconds = 0.0
+
+    let mild = std.f64.pow(1.0 - winter, 1.5)
+    for i in 0..CELLS {
+        let snow = c.snow[i].to_f64()
+        snow = (snow - sultan.number.min(snow, days * (0.03 + 0.55 * mild) * (1.0 + c.warm[i].to_f64() - 0.4 * c.high[i].to_f64()))).to_f32().to_f64()
+        let pack = c.pack(i, winter)
+        if snow < pack { snow = sultan.number.min(pack, snow + days * 0.2).to_f32().to_f64() }
+        let wet = sultan.number.max(0.0, c.wet[i].to_f64() - time / 80.0 - days * 0.35)
+        // the ground is soft where snow is melting
+        if snow > 0.03 && mild > 0.05 { wet = sultan.number.max(wet, sultan.number.min(0.6, mild * 1.6)) }
+        c.snow[i] = snow.to_f32()
+        c.wet[i] = wet.to_f32()
+    }
+    for row1 in cells {
+        let x = row1[0]
+        let z = row1[1]
+        let reach = row1[2]
+        let force = row1[3]
+        if force == 0.0 { continue }
+        for (i, near) in c.around(x, z, reach) {
+            let falls = std.f64.abs(force) * sultan.number.min(1.0, near / 0.5)
+            if force < 0.0 { c.snow[i] = least_one(c.snow[i].to_f64() + falls * time / 26.0) }
+            else {
+                c.wet[i] = least_one(c.wet[i].to_f64() + falls * time / 9.0)
+                c.snow[i] = sultan.number.max(0.0, c.snow[i].to_f64() - falls * time / 90.0).to_f32()
+            }
+        }
+    }
+    c.show()
+}
+
+/// About how much of a place the snow covers, 0..1; the shaders have the patches too.
+pub fn Climate.snow_at(c: Climate, x: f64, z: f64) -> f64 {
+    let i = sultan.number.clamp(std.f64.floor((x / c.half_w / 2.0 + 0.5) * WIDE.to_f64()), 0.0, (WIDE - 1).to_f64()).to_u64()
+    let j = sultan.number.clamp(std.f64.floor((z / c.half_h / 2.0 + 0.5) * DEEP.to_f64()), 0.0, (DEEP - 1).to_f64()).to_u64()
+    sultan.number.clamp((c.snow[j * WIDE + i].to_f64() * 1.5 - 0.37) / 0.4, 0.0, 1.0)
+}
+
+/// Snow that lies in this season without any of it falling just now. The whole map has some, warm shores the least.
+priv fn Climate.pack(c: Climate, i: u64, winter: f64) -> f64 { sultan.number.clamp(winter * (0.84 + 0.5 * c.high[i].to_f64() - 0.35 * c.warm[i].to_f64()), 0.0, 1.0) }
+
+priv fn Climate.place(c: Climate, i: u64) -> (f64, f64) {
+    ((((i % WIDE).to_f64() + 0.5) / WIDE.to_f64() - 0.5) * 2.0 * c.half_w, (((i / WIDE).to_f64() + 0.5) / DEEP.to_f64() - 0.5) * 2.0 * c.half_h)
+}
+
+/// Every cell within reach, with 1 in the middle and 0 at the rim.
+priv fn Climate.around(c: Climate, x: f64, z: f64, reach: f64) -> Vec<(u64, f64)> {
+    let out = Vec.new<(u64, f64)>()
+    let cw = 2.0 * c.half_w / WIDE.to_f64()
+    let ch = 2.0 * c.half_h / DEEP.to_f64()
+    let ci = (x + c.half_w) / cw - 0.5
+    let cj = (z + c.half_h) / ch - 0.5
+    let j = sultan.number.max(0.0, std.f64.ceil(cj - reach / ch))
+    while j <= sultan.number.min((DEEP - 1).to_f64(), cj + reach / ch) {
+        let i = sultan.number.max(0.0, std.f64.ceil(ci - reach / cw))
+        while i <= sultan.number.min((WIDE - 1).to_f64(), ci + reach / cw) {
+            let far = sultan.number.hypot((i - ci) * cw, (j - cj) * ch) / reach
+            if far < 1.0 { out.push((j.to_u64() * WIDE + i.to_u64(), 1.0 - far)) }
+            i += 1.0
+        }
+        j += 1.0
+    }
+    out
+}
+
+priv fn Climate.show(mut c: Climate) needs { sultan.gl.Gl } {
+    for i in 0..CELLS {
+        c.bytes[i * 4] = (c.warm[i].to_f64() * 255.0).to_u8()
+        c.bytes[i * 4 + 1] = (c.high[i].to_f64() * 255.0).to_u8()
+        c.bytes[i * 4 + 2] = (c.snow[i].to_f64() * 255.0).to_u8()
+        c.bytes[i * 4 + 3] = (c.wet[i].to_f64() * 255.0).to_u8()
+    }
+    sultan.gl.Gl.fill_texture(c.texture, 0, WIDE.to_u32(), DEEP.to_u32(), c.bytes)
+}

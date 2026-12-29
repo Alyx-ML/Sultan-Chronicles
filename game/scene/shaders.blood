@@ -1,0 +1,130 @@
+/// The text of the shaders, put together from public/data/shaders.glsl. The browser's own preprocessor sorts out the
+/// conditions; what is left to do here is to say what is defined and to join in the code of the plugins.
+namespace sultan.shaders
+
+pub struct Library { priv parts: Map<str, str> }
+
+/// The file is split by lines that begin with `//@ ` and name what follows.
+pub fn Library.read(text: str) -> Library {
+    let parts = Map.new<str, str>()
+    let first = true
+    for piece in text.split("//@ ") {
+        // whatever stands before the first name is about the file itself
+        if first {
+            first = false
+            continue
+        }
+        let end = piece.find("\n") ?? piece.len()
+        let name = piece[0..end].trim().clone()
+        let body = if end < piece.len() { piece[(end + 1)..piece.len()].clone() } else { "" }
+        parts.insert(name, body)
+    }
+    Library { parts }
+}
+
+/// Adds a shader that is written while the game runs.
+pub fn Library.add(mut l: Library, name: str, move text: str) { l.parts.insert(name.clone(), move text) }
+
+pub fn Library.part(l: Library, name: str) -> str { l.parts.get_cloned(name) ?? "" }
+
+/// What a plugin adds to the standard material, in the order in which Babylon asks them.
+@derive(Copy, Eq, Hash, Show)
+pub enum Plugin { Fade, Ground, Season, Mountain, Shine, Wind, Flag, Band, March }
+
+pub const PLUGINS: [Plugin; 9] = [.Fade, .Ground, .Season, .Mountain, .Shine, .Wind, .Flag, .Band, .March]
+
+pub fn Plugin.bit(p: Plugin) -> u32 {
+    match p {
+        .Fade => 1
+        .Ground => 2
+        .Season => 4
+        .Shine => 8
+        .Wind => 16
+        .Flag => 32
+        .Band => 64
+        .March => 128
+        .Mountain => 256
+    }
+}
+
+pub fn Plugin.section(p: Plugin) -> str {
+    match p {
+        .Fade => "fade"
+        .Ground => "ground"
+        .Season => "season"
+        .Shine => "shine"
+        .Wind => "wind"
+        .Flag => "flag25"
+        .Band => "band"
+        .March => "march"
+        .Mountain => "mountain"
+    }
+}
+
+const VERTEX_POINTS: [str; 4] = ["CUSTOM_VERTEX_DEFINITIONS", "CUSTOM_VERTEX_MAIN_BEGIN", "CUSTOM_VERTEX_UPDATE_POSITION", "CUSTOM_VERTEX_MAIN_END"]
+const FRAGMENT_POINTS: [str; 4] = ["CUSTOM_FRAGMENT_DEFINITIONS", "CUSTOM_FRAGMENT_UPDATE_ALPHA", "CUSTOM_FRAGMENT_UPDATE_DIFFUSE", "CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR"]
+
+/// GLSL ES has no value for a word it does not know in `#if`, Babylon takes it for 0.
+const ZEROS: [str; 19] = [
+    "BUMPDIRECTUV", "DIFFUSEDIRECTUV", "DECALDIRECTUV", "PREPASS_MESH_BLEND_TAG_INDEX", "TONEMAPPING",
+    "SCENE_MRT_COUNT", "NUM_BONE_INFLUENCERS", "USE_EXACT_SRGB_CONVERSIONS", "TEXTURE_REPETITION_MODE",
+    "DETAIL_NORMALBLENDMETHOD", "CONDUCTOR_SPECULAR_MODEL", "CONDUCTOR_SPECULAR_MODEL_OPENPBR", "CLUSTLIGHT_BATCH", "AMBIENTDIRECTUV",
+    "OPACITYDIRECTUV", "EMISSIVEDIRECTUV", "LIGHTMAPDIRECTUV", "SPECULARDIRECTUV", "DETAILDIRECTUV",
+]
+
+/// A whole shader: version, precision, what is defined, then the body with the code of the plugins at its marks.
+pub fn Library.vertex(l: Library, name: str, defines: [str], plugins: u32) -> str { l.build("$name.vert", defines, plugins, true) }
+pub fn Library.fragment(l: Library, name: str, defines: [str], plugins: u32) -> str { l.build("$name.frag", defines, plugins, false) }
+
+priv fn Library.build(l: Library, section: str, defines: [str], plugins: u32, vertex: bool) -> str {
+    let out = "#version 300 es\n#define WEBGL2\nprecision highp float;\nprecision highp int;\n"
+    if !vertex { out.push("precision highp sampler2D;\nprecision highp samplerCube;\nprecision highp sampler3D;\nprecision highp sampler2DShadow;\nprecision highp sampler2DArray;\nprecision highp sampler2DArrayShadow;\n") }
+    for word in ZEROS {
+        // a define of the material goes first, and defining a word twice is an error
+        if !names(defines, word) { out.push("#define $word 0\n") }
+    }
+    for d in defines { out.push("#define $d\n") }
+    let body = l.part(section)
+    // the steps after the picture all share one that covers the screen
+    if vertex && body == "" { body = l.part("postprocess.vert") }
+    if plugins != 0 {
+        let side = if vertex { "vertex" } else { "fragment" }
+        body = joined(body, "ADDITIONAL_UBO_DECLARATION", l.gathered("", "ubo", plugins))
+        if vertex { for point in VERTEX_POINTS { body = joined(body, point, l.gathered("vertex", point, plugins)) } }
+        else { for point in FRAGMENT_POINTS { body = joined(body, point, l.gathered(side, point, plugins)) } }
+    }
+    out.push(body)
+    out
+}
+
+/// Whether one of the defines is this word, with or without a value.
+priv fn names(defines: [str], word: str) -> bool {
+    for d in defines { if d == word || (d.len() > word.len() && d.starts_with(word) && d[word.len()..(word.len() + 1)] == " ") { return true } }
+    false
+}
+
+/// The code that the plugins have for a mark, one below the other.
+priv fn Library.gathered(l: Library, side: str, point: str, plugins: u32) -> str {
+    let out = ""
+    for p in PLUGINS {
+        if plugins & p.bit() == 0 { continue }
+        let name = if side == "" { "${p.section()}.$point" } else { "${p.section()}.$side.$point" }
+        let code = l.part(name)
+        if code == "" { continue }
+        out.push(code)
+        out.push("\n")
+    }
+    out
+}
+
+/// Puts code in place of a mark. A mark is a whole line.
+priv fn joined(body: str, point: str, code: str) -> str {
+    if code == "" { return body.clone() }
+    let mark = "#define $point\n"
+    if !body.contains(mark) { return body.clone() }
+    let at = body.find(mark) ?? 0
+    let out = body[0..at].clone()
+    out.push(code)
+    out.push(body[(at + mark.len())..body.len()])
+    out
+}

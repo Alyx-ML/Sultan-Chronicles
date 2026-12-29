@@ -1,0 +1,64 @@
+/// The materials of the models: pictures shared by everything of a kind. All begin like the plain one of the scene.
+namespace sultan.paints
+
+pub struct Paints {
+    pub kit: u64
+    pub folk: u64
+    pub foliage: u64
+    pub herbs: u64
+    pub wild: u64
+    pub bare: u64
+    pub rock: u64
+}
+
+priv fn picture(file: str) -> u32 needs { sultan.gl.Gl } {
+    let t = sultan.gl.Gl.texture(1, 1, 0, sultan.gl.FORM_RGBA8)
+    sultan.gl.Gl.sampling(t, sultan.gl.DEEP, 0, 8)
+    sultan.gl.Gl.picture(t, "/models/$file.ktx2", 0)
+    t
+}
+
+priv fn made(plain: sultan.stage.Material, name: str, look: u32, bump: u32, cut: f64, culls: bool) -> sultan.stage.Material {
+    let m = plain.like(name)
+    m.diffuse = sultan.space.ONE
+    m.specular = sultan.space.ZERO
+    m.picture = look
+    m.bump = bump
+    m.cut = cut
+    m.culls = culls
+    m.plugins = sultan.shaders.Plugin.Fade.bit()
+    m
+}
+
+/// To be made before the seasons change the plain material.
+pub fn Paints.new(mut s: sultan.stage.Stage) -> Paints needs { sultan.gl.Gl } {
+    let plain = match s.material_named("SC_Props") {
+        .Some(i) => s.materials[i].clone()
+        .None => sultan.stage.Material.standard("SC_Props")
+    }
+    let leaves = picture("foliage")
+    let leaves_bump = picture("foliage-normal")
+    let kit = made(plain, "SC_Kit", picture("kit"), picture("kit-normal"), -1.0, true)
+    // people, beasts, ships and carts are seen from both sides, for sails and cloaks
+    let folk = made(plain, "SC_Folk", picture("folk"), picture("folk-normal"), -1.0, false)
+    // leaves are cut out of their pictures; bare twigs are faint from afar
+    let foliage = made(plain, "SC_Foliage", leaves, leaves_bump, 0.08, false)
+    let herbs = made(plain, "SC_Herbs", leaves, leaves_bump, 0.08, false)
+    // the seasons' shader cuts more exactly
+    let wild = made(plain, "SC_Wild", leaves, leaves_bump, 0.2, false)
+    let bare = made(plain, "SC_Bare", picture("winter"), 0, 0.2, false)
+    let rock = made(plain, "SC_Rock", picture("rock"), picture("rock-normal"), -1.0, true)
+    Paints {
+        kit: s.add_material(kit), folk: s.add_material(folk), foliage: s.add_material(foliage), herbs: s.add_material(herbs)
+        wild: s.add_material(wild), bare: s.add_material(bare), rock: s.add_material(rock)
+    }
+}
+
+/// Puts a finished model on the stage. Its points are not kept.
+pub fn build(move model: sultan.model.Sculpt, mut s: sultan.stage.Stage, name: str, material: u64) -> u64 needs { sultan.gl.Gl } {
+    let geometry = s.shape(model.shape, false)
+    let mesh = s.mesh(name, geometry, material)
+    s.meshes[mesh].always = true
+    s.meshes[mesh].casts = sultan.layout.solid(s.materials[material].name)
+    mesh
+}

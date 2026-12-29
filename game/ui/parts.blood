@@ -1,0 +1,327 @@
+/// Pieces the whole interface is put together from.
+namespace sultan.parts
+
+pub fn signed(n: f64, digits: u8) -> str {
+    let text = sultan.number.fixed(std.f64.abs(n), digits)
+    let nothing = true
+    for i in 0..text.len() { if text.byte(i) != '0' && text.byte(i) != '.' { nothing = false } }
+    if nothing { text } else if n > 0.0 { "+$text" } else { "−$text" }
+}
+
+pub fn plural(n: i64, one: str) -> str { if n == 1 { "1 $one" } else { "$n ${one}s" } }
+pub fn armies(n: i64) -> str { if n == 1 { "1 army" } else { "$n armies" } }
+
+pub fn tone_of(n: f64) -> str { if n > 0.0 { "good" } else if n < 0.0 { "bad" } else { "" } }
+
+/// A whole number, as `Math.round` makes it.
+pub fn whole(x: f64) -> str { sultan.number.plain(sultan.number.round(x)) }
+
+/// `Math.round(part * 100)` with its sign.
+pub fn percent(part: f64) -> str { "${whole(part * 100.0)}%" }
+
+pub fn realm_style(color: str) -> str { "--realm: ${if color.is_empty() { FALLBACK.clone() } else { color.clone() }}" }
+
+pub fn color_of(sim: sultan.sim.Sim, realm: i64) -> str { if realm >= 0 { sim.realms[realm.to_u64()].color.clone() } else { "" } }
+
+/// Compares names as a dictionary does: signs before digits before letters, small and large letters alike.
+pub fn by_name(a: str, b: str) -> Ordering {
+    let x: [u8] = a
+    let y: [u8] = b
+    let long = std.num.min(x.len(), y.len())
+    for i in 0..long {
+        let left = weight(x[i])
+        let right = weight(y[i])
+        if left != right { return left.cmp(right) }
+    }
+    if x.len() != y.len() { return x.len().cmp(y.len()) }
+    // small letters go first where nothing else differs
+    for i in 0..long { if x[i] != y[i] { return y[i].cmp(x[i]) } }
+    .Equal
+}
+
+priv fn weight(c: u8) -> u64 {
+    if c >= 'a' && c <= 'z' { return c.to_u64() + 400 }
+    if c >= 'A' && c <= 'Z' { return c.to_u64() + 432 }
+    if c >= '0' && c <= '9' { return c.to_u64() + 300 }
+    match c {
+        ' ' => 1,
+        '_' => 2,
+        '-' => 3,
+        ',' => 4,
+        ';' => 5,
+        ':' => 6,
+        '!' => 7,
+        '?' => 8,
+        '.' => 9,
+        '\'' => 10,
+        '"' => 11,
+        '(' => 12,
+        ')' => 13,
+        _ => c.to_u64() + 20,
+    }
+}
+
+// ---------- explanations ----------
+
+pub fn title(mut s: sultan.dom.Sheet, text: str) { s.leaf("strong", "sc-tip-title", text) }
+
+/// A heading and a paragraph.
+pub fn about(mut s: sultan.dom.Sheet, name: str, side: sultan.dom.Side, head: str, text: str) {
+    if !s.tip(name, side) { return }
+    s.begin()
+    title(mut s, head)
+    s.open("p", "")
+    prose(mut s, text)
+    s.close()
+    s.end()
+}
+
+/// Splits a text at the first `mark`, which goes away.
+priv fn cut(text: str, mark: str) -> Option<(str, str)> {
+    let at = try { text.find(mark)? } catch { NotFound {} => return .None }
+    .Some((text[0..at].clone(), text[(at + mark.len())..text.len()].clone()))
+}
+
+/// Text in which [fort] is an underlined word that explains itself, and [fort|a stronghold] the same under another name.
+pub fn prose(mut s: sultan.dom.Sheet, text: str) {
+    let rest = text.clone()
+    while cut(rest, "[") is .Some(found) {
+        if !found.0.is_empty() { s.text(found.0) }
+        let .Some(inner) = cut(found.1, "]") else { return }
+        match cut(inner.0, "|") {
+            .Some(word) => { term(mut s, word.0, word.1) }
+            .None => { term(mut s, inner.0, "") }
+        }
+        rest = inner.1.clone()
+    }
+    if !rest.is_empty() { s.text(rest) }
+}
+
+/// Words of the game that explain themselves wherever they are underlined. The figures are those of sim.blood.
+priv fn word(id: str) -> (str, str) {
+    match id {
+        "exhaustion" => ("War exhaustion", "How tired your people are of fighting. It grows by 0.4 a day at war and with the men lost in battle, and fades by 1.5 a day in peace. Half of it is taken off your daily [manpower]."),
+        "manpower" => ("Manpower", "Men ready to be called up. Every [regiment] takes 1,000 of them, and armies on friendly land refill from here. Provinces send more with [development] and cities."),
+        "regiment" => ("Regiment", "1,000 men. Training one costs 25 gold and a day, and its [upkeep] starts when it is ready."),
+        "upkeep" => ("Upkeep", "Gold paid every day: 0.9 for each 1,000 soldiers and 0.25 for each [fort]. With an empty treasury 8% of the soldiers desert each day."),
+        "morale" => ("Morale", "The will to fight. It falls with losses, and a side breaks and flees below 18%. Outside battle it returns by 3% an hour on friendly land and 1.2% elsewhere."),
+        "development" => ("Development", "How built up a province is, from 1 to 10. Each level adds 40 [manpower] and up to 0.35 gold a day; rough [terrain] lowers the gold."),
+        "fort" => ("Forts", "Up to three in a province. Each adds 25 hours of work to a [siege] and makes defenders 15% stronger."),
+        "siege" => ("Siege", "An army that stands unopposed on enemy land takes the province in time. More men work faster, up to 9,000. Every [fort], city and capital makes it longer."),
+        "terrain" => ("Terrain", "Hills, woods, marshes and mountains slow armies down and shield the defenders, but pay less tax. Roads make marching 60% faster."),
+        _ => ("Trade pact", "Adds 6% to the taxes of both realms for as long as it lasts."),
+    }
+}
+
+priv fn term(mut s: sultan.dom.Sheet, id: str, label: str) {
+    let entry = word(id)
+    s.has_words()
+    s.open("span", "sc-term")
+    about(mut s, "word:$id", .Top, entry.0, entry.1)
+    s.text(if label.is_empty() { std.text.lower(entry.0) } else { label.clone() })
+    s.close()
+}
+
+pub struct Row { pub label: str, pub value: str, pub tone: str }
+
+pub fn row(label: str, move value: str, tone: str) -> Row { Row { label: label.clone(), value: move value, tone: tone.clone() } }
+
+/// Label and figure pairs, the sum last.
+pub fn sums(mut s: sultan.dom.Sheet, rows: Vec<Row>, total: Option<Row>) {
+    s.open("dl", "sc-sums")
+    for r in rows {
+        s.open("div", "")
+        s.key(r.label)
+        s.leaf("dt", "", r.label)
+        s.open("dd", "")
+        s.tone(r.tone)
+        s.text(r.value)
+        s.close()
+        s.close()
+    }
+    if total is .Some(t) {
+        s.open("div", "sc-sums-total")
+        s.leaf("dt", "", t.label)
+        s.open("dd", "")
+        s.tone(t.tone)
+        s.text(t.value)
+        s.close()
+        s.close()
+    }
+    s.close()
+}
+
+/// A paragraph in the tone of bad news.
+pub fn trouble(mut s: sultan.dom.Sheet, text: str) {
+    s.open("p", "")
+    s.tone("bad")
+    s.text(text)
+    s.close()
+}
+
+pub fn empty(mut s: sultan.dom.Sheet, text: str) { s.leaf("p", "sc-empty", text) }
+
+// ---------- controls ----------
+
+/// Starts a plain button; its other attributes and what is on it follow, and `close`.
+pub fn press(mut s: sultan.dom.Sheet, class: str, move act: sultan.act.Act) {
+    s.open("button", class)
+    s.attr("type", "button")
+    s.on(sultan.dom.CLICK, move act)
+}
+
+/// The same for one that cannot be used right now if there is a reason. It stays focusable so that the reason can be read.
+pub fn press_if(mut s: sultan.dom.Sheet, class: str, reason: str, move act: sultan.act.Act) {
+    s.open("button", class)
+    s.attr("type", "button")
+    if reason.is_empty() { s.on(sultan.dom.CLICK, move act) } else { s.attr("aria-disabled", "true") }
+}
+
+pub struct Look { pub icon: str = "", pub tone: str = "", pub reason: str = "", pub tip: str = "", pub key: str = "" }
+
+/// `name` tells its explanation from the others.
+pub fn button(mut s: sultan.dom.Sheet, name: str, label: str, look: Look, move act: sultan.act.Act) {
+    press_if(mut s, "sc-button ", look.reason, move act)
+    if !look.key.is_empty() { s.key(look.key) }
+    s.tone(look.tone)
+    if s.tip(name, .Top) && !(look.reason.is_empty() && look.tip.is_empty()) {
+        s.begin()
+        if !look.tip.is_empty() { s.text(look.tip) }
+        if !look.reason.is_empty() { trouble(mut s, look.reason) }
+        s.end()
+    }
+    if !look.icon.is_empty() { sultan.icons.icon(mut s, look.icon, 18.0) }
+    s.leaf("span", "sc-button-text", label)
+    s.close()
+}
+
+/// `pressed` is "true", "false" or empty for a button that does not stay down.
+pub fn icon_button(mut s: sultan.dom.Sheet, name: str, icon: str, label: str, size: f64, pressed: str, move act: sultan.act.Act) {
+    press(mut s, "sc-icon-button", move act)
+    s.attr("aria-label", label)
+    if !pressed.is_empty() { s.attr("aria-pressed", pressed) }
+    s.say(name, .Bottom, label)
+    sultan.icons.icon(mut s, icon, size)
+    s.close()
+}
+
+/// Starts a row of tabs; each `tab` follows, and `close`.
+pub fn tabs(mut s: sultan.dom.Sheet, label: str) {
+    s.open("div", "sc-tabs")
+    s.attr("role", "group")
+    s.attr("aria-label", label)
+}
+
+pub fn tab(mut s: sultan.dom.Sheet, label: str, on: bool, move act: sultan.act.Act) {
+    press(mut s, "", move act)
+    s.key(label)
+    s.says("aria-pressed", on)
+    s.text(label)
+    s.close()
+}
+
+pub fn meter(mut s: sultan.dom.Sheet, value: f64, tone: str, label: str) {
+    let part = percent(sultan.number.clamp(value, 0.0, 1.0))
+    s.open("span", "sc-meter")
+    s.tone(tone)
+    s.attr("role", "img")
+    s.attr("aria-label", "$label: $part")
+    s.open("i", "")
+    s.attr("style", "width: $part")
+    s.close()
+    s.close()
+}
+
+/// Relations from −100 to +100, growing out of the middle.
+pub fn relation_bar(mut s: sultan.dom.Sheet, value: f64) {
+    let half = sultan.number.min(50.0, std.f64.abs(value) / 2.0)
+    let left = sultan.number.plain(if value < 0.0 { 50.0 - half } else { 50.0 })
+    s.open("span", "sc-relation")
+    s.tone(tone_of(value))
+    s.attr("role", "img")
+    s.attr("aria-label", "Relations ${signed(value, 0)}")
+    s.open("i", "")
+    s.attr("style", "left: $left%; width: ${sultan.number.plain(half)}%")
+    s.close()
+    s.close()
+}
+
+/// Starts a section with its heading; what is in it follows, and `close`.
+pub fn section(mut s: sultan.dom.Sheet, title: str, aside: str) {
+    s.open("section", "sc-section")
+    s.open("h3", "")
+    s.text(title)
+    if !aside.is_empty() { s.leaf("span", "", aside) }
+    s.close()
+}
+
+// ---------- banners ----------
+
+const BONE: str = "#efe6d0"
+const FALLBACK: str = "#7a6a58"
+
+priv fn fallen(gone: bool) -> str { if gone { " data-fallen=\"true\"" } else { "" } }
+
+/// `drawing` fills the banner; an empty one leaves it plain.
+pub fn banner(mut s: sultan.dom.Sheet, drawing: str, width: f64, gone: bool) {
+    let inner = if drawing.is_empty() { "<rect width=\"60\" height=\"40\" fill=\"$FALLBACK\"/>" } else { "<g>$drawing</g>" }
+    s.html("<svg class=\"sc-banner\"${fallen(gone)} width=\"${sultan.number.plain(width)}\" height=\"${sultan.number.plain(width * 2.0 / 3.0)}\" viewBox=\"0 0 60 40\" aria-hidden=\"true\">$inner<rect x=\".75\" y=\".75\" width=\"58.5\" height=\"38.5\" fill=\"none\" stroke=\"#000\" stroke-opacity=\".45\" stroke-width=\"1.5\"/></svg>")
+}
+
+pub fn realm_banner(mut s: sultan.dom.Sheet, sim: sultan.sim.Sim, realm: i64, width: f64) {
+    if realm < 0 {
+        banner(mut s, "", width, false)
+        return
+    }
+    banner(mut s, sultan.heraldry.banner_svg(sim.arms_of(realm)), width, !sim.realms[realm.to_u64()].alive)
+}
+
+/// The same with the realm's name to be read on it.
+pub fn named_banner(mut s: sultan.dom.Sheet, sim: sultan.sim.Sim, name: str, realm: i64, width: f64) {
+    s.open("span", "sc-banner-tip")
+    s.key("$realm")
+    s.say(name, .Top, sim.realm_name(realm))
+    realm_banner(mut s, sim, realm, width)
+    s.close()
+}
+
+/// The same arms on a long standard that ends in a pointed arch.
+pub fn standard(mut s: sultan.dom.Sheet, sim: sultan.sim.Sim, realm: i64, width: f64) {
+    let field = FALLBACK.clone()
+    let emblem = ""
+    let light = false
+    let gone = false
+    if realm >= 0 {
+        let arms = sim.arms_of(realm)
+        light = sultan.heraldry.luminance(arms.charge) < 0.25 // a dark emblem gets a light ground
+        emblem = "<g transform=\"translate(7 23) scale(1.1)\">${sultan.heraldry.emblem_svg(arms)}</g>"
+        field = arms.field.clone()
+        gone = !sim.realms[realm.to_u64()].alive
+    }
+    let ground = if light { BONE } else { "#1a0b0e" }
+    let cover = if light { "1" } else { "0.45" }
+    let out = "<svg class=\"sc-standard\"${fallen(gone)} width=\"${sultan.number.plain(width)}\" height=\"${sultan.number.plain(width * 1.5)}\" viewBox=\"0 0 80 120\" aria-hidden=\"true\">"
+    out.push("<path d=\"M3 2h74v82c0 12-9 14-19 17-9 3-15 8-18 17-3-9-9-14-18-17C12 98 3 96 3 84z\" fill=\"$field\" stroke=\"#d5a653\" stroke-width=\"2.5\"/>")
+    out.push("<path d=\"M8 7h64v76c0 9-7 10.5-16 13.5-8 2.7-13 6.5-16 12.5-3-6-8-9.8-16-12.5C15 93.5 8 92 8 83z\" fill=\"none\" stroke=\"#f0d596\" stroke-opacity=\".65\"/>")
+    out.push("<path d=\"M40 14c4 6 9 5 13 9 4 3 10 5 10 11 0 5 3 7 6 11-3 4-6 6-6 11 0 6-6 8-10 11-4 4-9 3-13 9-4-6-9-5-13-9-4-3-10-5-10-11 0-5-3-7-6-11 3-4 6-6 6-11 0-6 6-8 10-11 4-4 9-3 13-9z\" fill=\"$ground\" fill-opacity=\"$cover\" stroke=\"#d5a653\" stroke-width=\"1.3\"/>")
+    out.push(emblem)
+    out.push("<path d=\"M40 88l4 5-4 5-4-5z\" fill=\"#f0d596\"/></svg>")
+    s.html(out)
+}
+
+/// A pressed wax seal with the realm's emblem.
+pub fn wax(mut s: sultan.dom.Sheet, sim: sultan.sim.Sim, realm: i64) {
+    let edge = "M"
+    for i in 0..48u64 {
+        let x = i.to_f64()
+        let a = x / 48.0 * std.f64.PI * 2.0
+        let r = 30.0 + std.f64.sin(x * 2.1) * 0.9 + std.f64.cos(x * 0.8) * 0.9
+        if i > 0 { edge.push("L") }
+        edge.push("${sultan.number.fixed(32.0 + r * std.f64.cos(a), 1)} ${sultan.number.fixed(32.0 + r * std.f64.sin(a), 1)}")
+    }
+    let color = color_of(sim, realm)
+    if color.is_empty() { color = FALLBACK.clone() }
+    let arms = sim.arms_of(realm)
+    let emblem = sultan.heraldry.emblem_drawing(arms.emblem, BONE, BONE)
+    s.html("<svg class=\"sc-seal\" width=\"64\" height=\"64\" viewBox=\"0 0 64 64\" aria-hidden=\"true\"><path d=\"${edge}z\" fill=\"color-mix(in oklab, $color 80%, #5c1410)\"/><circle cx=\"32\" cy=\"32\" r=\"23\" fill=\"#000\" fill-opacity=\".16\" stroke=\"#fff\" stroke-opacity=\".28\"/><g transform=\"translate(5 14) scale(.9)\">$emblem</g></svg>")
+}

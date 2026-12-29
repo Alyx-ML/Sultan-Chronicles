@@ -1,0 +1,206 @@
+/// The light of the day, only for looks: a tint over the finished map, lamps in the towns and the open fires of the
+/// beacon towers. It follows the clock and stays gentle, because realm colours have to read at midnight too.
+namespace sultan.daylight
+
+/// How high the sun stands, as the sine of its angle, and what the map is multiplied by.
+const SKIES: [(f64, [f64; 3]); 5] = [
+    (-0.34, [0.53, 0.59, 0.77]),
+    (-0.14, [0.69, 0.66, 0.81]),
+    (0.0, [0.92, 0.74, 0.72]),
+    (0.14, [1.0, 0.88, 0.76]),
+    (0.34, [1.0, 1.0, 1.0]),
+]
+
+const LAMP: [f64; 3] = [1.0, 0.54, 0.17]
+/// Low winter sun: a cooler, slightly blue light over everything, but hardly darker.
+const WINTER: [f64; 3] = [0.89, 0.97, 1.06]
+const EMBER: [f64; 3] = [1.0, 0.4, 0.1]
+const FLAME: [f64; 3] = [1.0, 0.78, 0.35]
+
+pub fn ramp(v: f64, a: f64, b: f64) -> f64 { sultan.number.clamp((v - a) / (b - a), 0.0, 1.0) }
+
+/// A window that is lit at night: its middle, which way it faces, its breadth and height.
+@derive(Copy)
+pub struct Lamp { pub at: [f64; 3], pub yaw: f64, pub wide: f64, pub high: f64 }
+
+/// Buildings of one kind with their windows. `version` goes up whenever `places` change.
+pub struct LitGroup {
+    pub name: str
+    pub lamps: Vec<Lamp>
+    /// Reach and strength of the glow over it.
+    pub halo: [f64; 2]
+    pub places: Vec<f32>
+    pub version: u64
+}
+
+struct Lit { windows: u64, halo: u64, shown: Option<u64> }
+
+pub struct Daylight {
+    /// 0 by day, 1 in the dead of night, where the player looks.
+    pub dark: f64
+    /// How much of the morning mist lies in the valleys, from west to east.
+    pub haze: [f32; 9]
+    /// Tint and darkness from west to east.
+    pub day: [f32; 36]
+    /// How much of the course of the day shows: 0 while days go by too fast for it.
+    pub share: f64
+    priv veil: u64
+    priv veil_material: u64
+    priv windows: u64
+    priv halo: u64
+    priv fire: u64
+    priv lit: Vec<Lit>
+    priv fires: Option<u64>
+    priv towers: Vec<[f64; 3]>
+}
+
+/// `fire_at` is where the open fire burns on the tower of a port.
+pub fn Daylight.new(mut s: sultan.stage.Stage, groups: [LitGroup], fire_at: [f64; 3]) -> Daylight needs { sultan.gl.Gl } {
+    let v = sultan.stage.Material.own("SultanVeil", "sultanVeil")
+    v.blended = true
+    v.blend = sultan.gl.BLEND_MULTIPLY
+    v.culls = false
+    v.writes_depth = false
+    v.depth = sultan.gl.DEPTH_ALWAYS
+    let veil_material = s.add_material(move v)
+    let screen = sultan.shape.Shape.new()
+    for row54 in [[-1.0f64, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]] {
+        let x = row54[0]
+        let y = row54[1]
+        sultan.shape.push3(mut screen.positions, x, y, 0.0) }
+    screen.triangle(0, 1, 2)
+    screen.triangle(0, 2, 3)
+    let flat = s.shape(screen, false)
+    let veil = s.mesh("DaylightVeil", flat, veil_material)
+    s.meshes[veil].always = true
+    s.meshes[veil].alpha_index = 1010.0 // after everything on the map, before the lights
+
+    let w = sultan.glow.material("SultanWindows")
+    w.number("strength", 1.0)
+    let windows = s.add_material(move w)
+    let h = sultan.glow.material("SultanHalo")
+    h.depth = sultan.gl.DEPTH_ALWAYS
+    h.blend = sultan.gl.BLEND_PREMULTIPLIED
+    h.number("cover", 0.75)
+    let halo = s.add_material(move h)
+    let f = sultan.glow.material("SultanFire")
+    f.four("local", [1.0, 1.0, 0.0, 0.0])
+    f.number("strength", 1.0)
+    let fire = s.add_material(move f)
+
+    let lit = Vec.new<Lit>()
+    let towers = Vec.new<[f64; 3]>()
+    for g in groups {
+        let panes = sultan.glow.GlowShape.new()
+        for l in g.lamps {
+            let row53 = l.at
+            let x = row53[0]
+            let y = row53[1]
+            let z = row53[2]
+            let ux = std.f64.cos(l.yaw) * l.wide / 2.0
+            let uz = -std.f64.sin(l.yaw) * l.wide / 2.0
+            let half = l.high / 2.0
+            panes.fan(LAMP, [[x - ux, y - half, z - uz], [x + ux, y - half, z + uz], [x + ux, y + half, z + uz], [x - ux, y + half, z - uz]], [1.0f64, 1.0, 1.0, 1.0])
+        }
+        let ring = sultan.glow.GlowShape.new()
+        ring.disc(LAMP, [0.0, 30.0, 0.0], g.halo[0], g.halo[1])
+        lit.push(Lit { windows: panes.build(mut s, "Windows_${g.name}", windows, 1011.0), halo: ring.build(mut s, "Halo_${g.name}", halo, 1011.0), shown: .None })
+        if g.name == "Port" { for i in 0..(g.places.len() / 16) { towers.push(sultan.stage.taken(g.places, i * 16).point(fire_at)) } }
+    }
+    let fires: Option<u64> = .None
+    if towers.len() > 0 {
+        let shape = sultan.glow.GlowShape.new()
+        shape.disc(LAMP, [0.0, 2.0, 0.0], 85.0, 0.6)
+        let outline: [[f64; 2]; 7] = [[-4.5, 0.0], [-5.0, 5.0], [-2.0, 12.0], [0.6, 19.0], [2.2, 11.0], [5.0, 5.0], [4.5, 0.0]]
+        for k in 0..3u64 {
+            let cos = std.f64.cos(k.to_f64() * 1.047)
+            let sin = std.f64.sin(k.to_f64() * 1.047)
+            for (hue, size) in [(EMBER, 1.0f64), (FLAME, 0.6)] {
+                let points: Vec<[f64; 3]> = [[0.0, 3.0, 0.0]]
+                for row55 in outline {
+                    let a = row55[0]
+                    let y = row55[1]
+                    points.push([a * cos * size, y * size, a * sin * size]) }
+                shape.fan(hue, points, [0.8f64, 0.3, 0.3, 0.25, 0.0, 0.25, 0.3, 0.3])
+            }
+        }
+        fires = .Some(shape.build(mut s, "BeaconFires", fire, 1012.0))
+    }
+    Daylight { dark: 0.0, haze: [0.0; 9], day: [1.0; 36], share: 0.0, veil, veil_material, windows, halo, fire, lit: move lit, fires, towers: move towers }
+}
+
+priv fn dark_of(up: f64, share: f64) -> f64 { (1.0 - ramp(up, -0.3, 0.06)) * share }
+
+/// `steady` keeps plain daylight: at high speed the days would flicker past. `winter` runs from 0 to 1. The camera's place
+/// counts because the glow over a town is fainter close by, where the windows show. `date` is the day of the game.
+pub fn Daylight.update(mut d: Daylight, mut s: sultan.stage.Stage, groups: [LitGroup], dt: f64, hour: f64, time: f64, steady: bool, winter: f64, date: f64) needs { sultan.gl.Gl } {
+    let eye = s.eye.place
+    let wanted = if steady { 0.0 } else { 1.0 }
+    d.share += (wanted - d.share) * sultan.number.min(1.0, dt * 0.0015)
+    let share = d.share
+    let least = 1.0
+    let most = 0.0
+    let moonless = 1.0 - sultan.sun.moonlight(date)
+    for k in 0..sultan.sun.COLUMNS {
+        let here = sultan.sun.local_hour(hour, sultan.sun.column_x(k))
+        let up = sultan.sun.sun_at(here, date)[1]
+        let i = 1u64
+        while i < SKIES.len() - 1 && SKIES[i].0 < up { i += 1 }
+        let (h0, a) = SKIES[i - 1]
+        let (h1, b) = SKIES[i]
+        let t = ramp(up, h0, h1)
+        let dark = dark_of(up, share)
+        for c in 0..3u64 {
+            let tint = sultan.number.min(1.0, (1.0 + (a[c] + (b[c] - a[c]) * t - 1.0) * share) * (1.0 + (WINTER[c] - 1.0) * winter * (1.0 - 0.8 * dark))) * (1.0 - 0.2 * moonless * dark)
+            d.day[k * 4 + c] = tint.to_f32()
+            least = sultan.number.min(least, tint)
+        }
+        d.day[k * 4 + 3] = dark.to_f32()
+        most = sultan.number.max(most, dark)
+        d.haze[k] = (if here < 12.0 { ramp(up, -0.18, 0.06) * (1.0 - ramp(up, 0.2, 0.42)) * share } else { 0.0 }).to_f32()
+    }
+    for m in [d.veil_material, d.windows, d.halo, d.fire] { s.materials[m].set("day", d.day) }
+    let back = s.eye.sight().inverse()
+    s.materials[d.veil_material].set("back", back.m)
+    s.materials[d.veil_material].vector("eye", eye)
+    s.meshes[d.veil].enabled = least < 0.995
+    d.dark = dark_of(sultan.sun.sun_at(sultan.sun.local_hour(hour, eye[0]), date)[1], share)
+
+    // on short grey winter days lamps and hearths burn from morning on
+    let lit = most > 0.01 || winter > 0.01
+    for i in 0..d.lit.len() {
+        let some = groups[i].places.len() > 0
+        let fresh = match d.lit[i].shown {
+            .Some(v) => v == groups[i].version
+            .None => false
+        }
+        let both = [d.lit[i].windows, d.lit[i].halo]
+        if !fresh && some { for m in both { s.crowd(m, groups[i].places.clone(), [], false) } }
+        d.lit[i].shown = .Some(groups[i].version)
+        for m in both { s.meshes[m].enabled = lit && some }
+    }
+    s.materials[d.windows].four("local", [1.0, 0.95, 0.76 * winter, 1.0])
+    s.materials[d.halo].four("local", [1.0, 0.5, winter * (0.3 + 0.6 * ramp(eye[1], 400.0, 2600.0)), 0.7])
+    s.materials[d.halo].number("strength", 1.0 + 0.04 * std.f64.sin(time * 2.1))
+    let .Some(fires) = d.fires else { return }
+    s.meshes[fires].enabled = most > 0.01
+    if most <= 0.01 { return }
+    let places = Vec.with_capacity<f32>(d.towers.len() * 16)
+    for k in 0..d.towers.len() {
+        // every fire flickers in its own time
+        let t = time + k.to_f64() * 7.3
+        let flicker = std.f64.sin(t * 7.1) * 0.5 + std.f64.sin(t * 11.7 + 1.0) * 0.3 + std.f64.sin(t * 17.3 + 2.0) * 0.2
+        let turn = sultan.space.turn_of(k.to_f64() * 1.9, 0.08 * std.f64.sin(t * 3.3), 0.1 * std.f64.sin(t * 2.3))
+        let at = sultan.space.compose([1.0 + 0.05 * flicker, 1.0 + 0.2 * flicker, 1.0 + 0.05 * flicker], turn, d.towers[k])
+        for x in at.m { places.push(x) }
+    }
+    s.crowd(fires, move places, [], true)
+}
+
+/// 0 by day, 1 in the dead of night, at a place on the map.
+pub fn Daylight.dark_at(d: Daylight, x: f64) -> f64 {
+    let at = sultan.number.clamp(x / (sultan.relief.HALF_W * 2.0) + 0.5, 0.0, 1.0) * (sultan.sun.COLUMNS - 1).to_f64()
+    let i = sultan.number.min((sultan.sun.COLUMNS - 2).to_f64(), std.f64.floor(at))
+    let k = i.to_u64()
+    sultan.number.lerp(d.day[k * 4 + 3].to_f64(), d.day[k * 4 + 7].to_f64(), at - i)
+}

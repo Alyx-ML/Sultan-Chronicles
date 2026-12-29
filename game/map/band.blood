@@ -1,0 +1,132 @@
+/// Close up, a realm's colour is a band along its borders and the land inside keeps its own colours; from high up the
+/// colour fills the whole realm. The band follows the borders as they move.
+namespace sultan.band
+
+const WIDE: u64 = 448
+const HIGH: u64 = 336
+const CELL: f64 = 17900.0 / 448.0
+/// Distance to the border that the brightest point of the picture stands for.
+const FARTHEST: f64 = CELL * 16.0
+/// The band is narrower along the coast, where there is no neighbour: as if the border lay two cells out at sea.
+const OFFSHORE: f64 = 4.0
+const NOBODY: i64 = -1
+const SEA: i64 = -2
+
+pub struct RealmBand { pub texture: u32, provinces: Vec<i64>, materials: Vec<u64> }
+
+/// `provinces` are the numbers of the provinces and their shapes in the layout, already laid over the land.
+pub fn RealmBand.new(l: sultan.layout.Layout, count: u64, mut s: sultan.stage.Stage, move materials: Vec<u64>) -> RealmBand needs { sultan.gl.Gl } {
+    let texture = sultan.gl.Gl.texture(WIDE.to_u32(), HIGH.to_u32(), 0, sultan.gl.FORM_R8)
+    sultan.gl.Gl.sampling(texture, sultan.gl.SMOOTH, 0, 1)
+    for m in materials {
+        s.materials[m].plugins = s.materials[m].plugins | sultan.shaders.Plugin.Band.bit()
+        s.materials[m].sample("rbDistance", texture)
+        s.materials[m].pair("rbShape", 200.0, 1.0)
+    }
+    RealmBand { texture, provinces: raster(l, count), materials: move materials }
+}
+
+/// Called with the camera's height above the map: how far the band reaches inland, and how much of the colour is left behind it.
+pub fn RealmBand.see(b: RealmBand, mut s: sultan.stage.Stage, height: f64) {
+    let t = sultan.number.clamp((height - 3200.0) / 7300.0, 0.0, 1.0)
+    for m in b.materials { s.materials[m].pair("rbShape", 150.0 + 420.0 * t, 0.05 + 0.95 * t * t * (3.0 - 2.0 * t)) }
+}
+
+/// Measures the distance to the borders again after a province changed hands.
+pub fn RealmBand.refresh(b: RealmBand, sim: sultan.sim.Sim) needs { sultan.gl.Gl } {
+    let owners = Vec.with_capacity<i64>(WIDE * HIGH)
+    for p in b.provinces { owners.push(if p == SEA { SEA } else if p >= 0 { sim.provinces[p.to_u64()].controller } else { NOBODY }) }
+    let field = Vec.filled(WIDE * HIGH, 1000000000.0f64)
+    for y in 0..HIGH {
+        for x in 0..WIDE {
+            let i = y * WIDE + x
+            let own = owners[i]
+            if own == SEA { continue }
+            for j in [if x > 0 { i - 1 } else { i }, if x + 1 < WIDE { i + 1 } else { i }, if y > 0 { i - WIDE } else { i }, if y + 1 < HIGH { i + WIDE } else { i }] {
+                if owners[j] != own { field[i] = sultan.number.min(field[i], if owners[j] == SEA { OFFSHORE } else { 0.0 }) }
+            }
+        }
+    }
+    for x in 0..WIDE { nearest(mut field, x, WIDE, HIGH) }
+    for y in 0..HIGH { nearest(mut field, y * WIDE, 1, WIDE) }
+    let bytes = Vec.with_capacity<u8>(WIDE * HIGH)
+    for d in field { bytes.push(sultan.number.min(255.0, std.f64.sqrt(d) * CELL * 255.0 / FARTHEST).to_u8()) }
+    sultan.gl.Gl.fill_texture(b.texture, 0, WIDE.to_u32(), HIGH.to_u32(), bytes)
+}
+
+priv fn meet(f: Vec<f64>, q: u64, p: u64) -> f64 {
+    let a = q.to_f64()
+    let b = p.to_f64()
+    (f[q] + a * a - f[p] - b * b) / (2.0 * a - 2.0 * b)
+}
+
+/// Squared distances along one line, after Felzenszwalb and Huttenlocher.
+priv fn nearest(mut field: Vec<f64>, from: u64, step: u64, n: u64) {
+    let f = Vec.with_capacity<f64>(n)
+    for i in 0..n { f.push(field[from + i * step]) }
+    let hull = Vec.filled(n, 0u64)
+    let bounds = Vec.filled(n + 1, sultan.number.INFINITY)
+    bounds[0] = -sultan.number.INFINITY
+    let k = 0u64
+    for q in 1..n {
+        let s = meet(f, q, hull[k])
+        while s <= bounds[k] {
+            k -= 1
+            s = meet(f, q, hull[k])
+        }
+        k += 1
+        hull[k] = q
+        bounds[k] = s
+        bounds[k + 1] = sultan.number.INFINITY
+    }
+    k = 0
+    for q in 0..n {
+        while bounds[k + 1] < q.to_f64() { k += 1 }
+        let d = q.to_f64() - hull[k].to_f64()
+        field[from + q * step] = d * d + f[hull[k]]
+    }
+}
+
+/// Which province lies under the middle of every cell, from the south-west corner.
+priv fn raster(l: sultan.layout.Layout, count: u64) -> Vec<i64> {
+    let out = Vec.filled(WIDE * HIGH, SEA)
+    let tall = sultan.relief.HALF_H * 2.0 / HIGH.to_f64()
+    for id in 0..count {
+        let .Some(at) = l.find("Province_$id") else { continue }
+        let place = l.things[at].at
+        let shape = l.shapes[l.things[at].shape]
+        for t in 0..(shape.indices.len() / 3) {
+            let p: [[f64; 2]; 3] = [[0.0; 2]; 3]
+            for k in 0..3u64 {
+                let i = shape.indices[t * 3 + k].to_u64()
+                p[k] = [(shape.positions[i * 3].to_f64() + place[0] + sultan.relief.HALF_W) / CELL - 0.5, (shape.positions[i * 3 + 2].to_f64() + place[2] + sultan.relief.HALF_H) / tall - 0.5]
+            }
+            let row2 = p[0]
+            let ax = row2[0]
+            let ay = row2[1]
+            let row3 = p[1]
+            let bx = row3[0]
+            let by = row3[1]
+            let row4 = p[2]
+            let cx = row4[0]
+            let cy = row4[1]
+            let area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+            if area == 0.0 { continue }
+            let v = sultan.number.max(0.0, std.f64.ceil(sultan.number.min(ay, sultan.number.min(by, cy))))
+            let v_end = sultan.number.min(HIGH.to_f64() - 1.0, sultan.number.max(ay, sultan.number.max(by, cy)))
+            let u_start = sultan.number.max(0.0, std.f64.ceil(sultan.number.min(ax, sultan.number.min(bx, cx))))
+            let u_end = sultan.number.min(WIDE.to_f64() - 1.0, sultan.number.max(ax, sultan.number.max(bx, cx)))
+            while v <= v_end {
+                let u = u_start
+                while u <= u_end {
+                    let b = ((u - ax) * (cy - ay) - (v - ay) * (cx - ax)) / area
+                    let c = ((bx - ax) * (v - ay) - (by - ay) * (u - ax)) / area
+                    if b >= -0.000001 && c >= -0.000001 && b + c <= 1.000001 { out[v.to_u64() * WIDE + u.to_u64()] = id.to_i64() }
+                    u += 1.0
+                }
+                v += 1.0
+            }
+        }
+    }
+    out
+}

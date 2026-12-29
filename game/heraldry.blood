@@ -1,0 +1,406 @@
+/// Arms of the Sultans: a pattern in two colours and one emblem, as plain SVG on a 60 x 40 field.
+/// Shared by the interface and the map.
+namespace sultan.heraldry
+
+@derive(Eq)
+pub struct Arms {
+    pub pattern: u64
+    pub emblem: u64
+    /// The realm's own colour, also used on the map.
+    pub field: str
+    pub second: str
+    pub charge: str
+}
+
+/// Who rules a realm and under which banner, as the player made them.
+@derive(Eq)
+pub struct Identity {
+    pub ruler: str
+    pub title: str
+    pub land: str
+    pub arms: Arms
+}
+
+/// A colour with the name the player reads.
+@derive(Eq)
+pub struct Swatch { pub name: str, pub color: str }
+
+@derive(Copy, Eq)
+pub enum Ground { Field, Second, Both }
+
+pub const BONE: str = "#efe6d0"
+pub const BRASS: str = "#ddb765"
+pub const INK: str = "#2b2622"
+
+pub const PATTERNS: u64 = 8
+pub const EMBLEMS: u64 = 12
+pub const RULER_LENGTH: u64 = 26
+pub const LAND_LENGTH: u64 = 16
+
+const RAISED: str = "translate(30 14.5) scale(.8) translate(-30 -20)"
+const NARROW: str = "translate(30 20) scale(.8) translate(-30 -20)"
+
+pub const TITLES: [str; 6] = ["Sultan", "Sultana", "Emir", "Emira", "Shah", "Khan"]
+
+const HIM: [str; 12] = ["Orhan", "Farid", "Tariq", "Yusuf", "Rashid", "Selim", "Idris", "Karim", "Malik", "Nasir", "Zafar", "Hakim"]
+const HER: [str; 12] = ["Layla", "Amina", "Zaynab", "Soraya", "Yasmin", "Nadira", "Samira", "Farah", "Jamila", "Rania", "Halima", "Safiya"]
+const EPITHETS: [str; 12] = [
+    "the Bold", "the Patient", "the Magnificent", "the Unbothered", "the Lucky", "the Fairly Wise",
+    "the Early Riser", "the Well-Rested", "the Lion", "the Generous", "the Punctual", "the Unlikely",
+]
+
+// ---------- patterns ----------
+
+pub fn pattern_name(i: u64) -> str {
+    match i {
+        0 => "Hoist",
+        1 => "Sea bars",
+        2 => "Quarters",
+        3 => "Chevron",
+        4 => "Uprights",
+        5 => "Diagonal",
+        6 => "Waterline",
+        _ => "Border",
+    }
+}
+
+/// What lies behind the emblem.
+pub fn pattern_ground(i: u64) -> Ground {
+    match i {
+        2 => .Both,
+        5 => .Both,
+        4 => .Second,
+        7 => .Second,
+        _ => .Field,
+    }
+}
+
+priv fn whole(c: str) -> str { "<path d='M0 0h60v40H0z' fill='$c'/>" }
+
+pub fn pattern_svg(i: u64, a: str, b: str) -> str {
+    match i {
+        0 => "${whole(a)}<path d='M0 0h17v40H0z' fill='$b'/>",
+        1 => "${whole(a)}<path d='M0 29h60v3H0zM0 34h60v3H0z' fill='$b'/>",
+        2 => "${whole(a)}<path d='M0 0h30v20H0zM30 20h30v20H30z' fill='$b'/>",
+        3 => "${whole(a)}<path d='M0 0l22 20L0 40z' fill='$b'/>",
+        4 => "${whole(b)}<path d='M0 0h17v40H0zM43 0h17v40H43z' fill='$a'/>",
+        5 => "${whole(a)}<path d='M0 40 60 0v40z' fill='$b'/>",
+        6 => "${whole(a)}<path d='M0 30h60v10H0z' fill='$b'/>",
+        _ => "${whole(b)}<path d='M0 0h60v40H0zM5 5v30h50V5z' fill='$a' fill-rule='evenodd'/>",
+    }
+}
+
+/// Moves the emblem clear of the pattern, or fits it into the room that is left. The one a pattern was drawn for already fits.
+priv fn placed(pattern: u64, emblem: u64) -> str {
+    match pattern {
+        0 => "translate(9) ",
+        3 => "translate(8) ",
+        1 => if emblem != 1 { RAISED.clone() } else { "" },
+        4 => if emblem != 4 { NARROW.clone() } else { "" },
+        6 => if emblem != 6 { RAISED.clone() } else { "" },
+        _ => "",
+    }
+}
+
+// ---------- emblems ----------
+
+pub fn emblem_name(i: u64) -> str {
+    match i {
+        0 => "Tower",
+        1 => "Anchor",
+        2 => "Crown",
+        3 => "Peak",
+        4 => "Bell",
+        5 => "Axe",
+        6 => "Ship",
+        7 => "Broom",
+        8 => "Crescent",
+        9 => "Star",
+        10 => "Scimitar",
+        _ => "Key",
+    }
+}
+
+/// The eight-pointed star, sixteen points around 30,20.
+priv fn star() -> str {
+    let out = ""
+    for i in 0..16u64 {
+        let r = if i % 2 == 1 { 9.6 } else { 12.5 }
+        let a = i.to_f64() * std.f64.PI / 8.0
+        if i > 0 { out.push("L") }
+        out.push_f64(30.0 + r * std.f64.sin(a), 2)
+        out.push(" ")
+        out.push_f64(20.0 - r * std.f64.cos(a), 2)
+    }
+    out
+}
+
+/// Emblems stand upright around 30,20. The ship's hull has a colour of its own.
+pub fn emblem_drawing(i: u64, c: str, hull: str) -> str {
+    match i {
+        0 => "<path d='M22 32V13h4v3h4v-3h4v3h4v-3h4v19h-7v-6a3 3 0 0 0-6 0v6z' transform='translate(-2)' fill='$c'/>",
+        1 => "<g fill='none' stroke='$c' stroke-width='2.6'><circle cx='30' cy='6.5' r='2.5'/><path d='M30 9v16M25 12.5h10M20.500 17c.5 5 4 8 9.500 8.500 5.500-.5 9-3.500 9.500-8.500'/></g>",
+        2 => "<path d='M17 13l7 6 6-10 6 10 7-6-3 13H20zM20 28h20v3H20z' fill='$c'/>",
+        3 => "<path d='M16 31 29 9l6 10 3-4 9 16z' fill='$c'/>",
+        4 => "<path d='M30 8c-5.500 0-7 4-7 9 0 5-1.500 6.500-3 9h20c-1.500-2.500-3-4-3-9 0-5-1.500-9-7-9zM27 28h6a3 3 0 0 1-6 0z' fill='$c'/>",
+        5 => "<path d='M28.500 7h3v26h-3zM31.500 9c5 0 9 2 10.500 7-1.500 5-5.500 6-10.500 6z' fill='$c'/>",
+        6 => "<path d='M17 27h28l-4 7H22z' fill='$hull'/><path d='M30 6v18H18.500C24 19 27.500 13 30 6zM32 9c5 4 8 9 9 15h-9z' fill='$c'/>",
+        7 => "<path d='M29 9h2.500v11H29zM25 20h10.500v3H25zM24 24h12.500L39 32H21.500z' fill='$c'/>",
+        8 => "<path d='M37 9.500A12 12 0 1 0 37 30.500A10.600 10.600 0 0 1 37 9.500z' fill='$c'/>",
+        9 => "<path d='M${star()}zM30 16a4 4 0 1 0 0 8 4 4 0 0 0 0-8z' fill='$c' fill-rule='evenodd'/>",
+        10 => "<path d='M22 26C31 25 39 18 40 5c5 12-1 24-14 25zM19 23.500l8.500 8.500-2 2L17 25.500zM20.500 29l2.500 2.500-5 5-2.500-2.500z' fill='$c'/>",
+        _ => "<path d='M30 6a6 6 0 0 0-1.500 11.800V34h3v-2.500H36v-3h-4.500V26h5.500v-3h-5.500v-5.200A6 6 0 0 0 30 6zM30 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z' fill='$c' fill-rule='evenodd'/>",
+    }
+}
+
+// ---------- the arms of the atlas ----------
+
+/// The arms each Sultan bears in the atlas, on a field of their own colour.
+pub fn atlas_arms(realm: i64, color: str) -> Arms {
+    let own = if realm >= 0 && realm < 8 { realm.to_u64() } else { 0 }
+    let second = match own {
+        2 => "#523268",
+        3 => INK.clone(),
+        5 => "#1f2a1c",
+        _ => BONE.clone(),
+    }
+    let charge = match own {
+        1 => BRASS.clone(),
+        2 => BRASS.clone(),
+        4 => color.clone(),
+        7 => color.clone(),
+        _ => BONE.clone(),
+    }
+    Arms { pattern: own, emblem: own, field: color.clone(), second, charge }
+}
+
+pub fn field_svg(a: Arms) -> str { pattern_svg(a.pattern, a.field, a.second) }
+
+/// The emblem alone, upright around 30,20.
+pub fn emblem_svg(a: Arms) -> str { emblem_drawing(a.emblem, a.charge, a.charge) }
+
+pub fn banner_svg(a: Arms) -> str {
+    let hull = if a.pattern == 6 && luminance(a.second) > 0.3 { "#3a2530" } else { a.charge.clone() }
+    let emblem = emblem_drawing(a.emblem, a.charge, hull)
+    "${field_svg(a)}<g transform='${placed(a.pattern, a.emblem)}'>$emblem</g>"
+}
+
+// ---------- colours ----------
+
+priv fn swatch(name: str, color: str) -> Swatch { Swatch { name: name.clone(), color: color.clone() } }
+
+/// Colours a new realm can take; those too close to a living neighbour's are left out.
+priv fn fields() -> Vec<Swatch> {
+    [
+        swatch("Ruby", "#962a23"), swatch("Teal", "#176a76"), swatch("Violet", "#724690"), swatch("Amber", "#ad591c"),
+        swatch("Blue", "#3459a2"), swatch("Green", "#427136"), swatch("Rose", "#93385e"), swatch("Slate", "#435566"),
+        swatch("Gold", "#a8841c"), swatch("Coral", "#c4614e"), swatch("Jade", "#2f8f6b"), swatch("Lavender", "#8b7cc4"),
+        swatch("Sky", "#4f94bd"), swatch("Olive", "#75762c"), swatch("Chestnut", "#613825"), swatch("Ink", "#2c2a33"),
+        swatch("Navy", "#262f66"), swatch("Plum", "#4d1f42"), swatch("Sand", "#a88d66"),
+    ]
+}
+
+/// The value of a pair of hexadecimal digits in "#rrggbb"; `i` is 0 for red, 1 for green, 2 for blue.
+pub fn channel(hex: str, i: u64) -> i64 {
+    let d: [u8] = hex
+    let from = 1 + i * 2
+    if d.len() < from + 2 { return 0 }
+    digit(d[from]) * 16 + digit(d[from + 1])
+}
+
+priv fn digit(c: u8) -> i64 {
+    if c >= '0' && c <= '9' {
+        (c - '0').to_i64()
+    } else if c >= 'a' && c <= 'f' {
+        (c - 'a').to_i64() + 10
+    } else if c >= 'A' && c <= 'F' {
+        (c - 'A').to_i64() + 10
+    } else {
+        0
+    }
+}
+
+/// "#rrggbb" from three values, which are rounded as the browser rounds.
+pub fn hex_of(r: f64, g: f64, b: f64) -> str {
+    let out = "#"
+    for v in [r, g, b] {
+        out.push_hex_u64(sultan.number.clamp(sultan.number.round(v), 0.0, 255.0).to_u64(), 2)
+    }
+    out
+}
+
+priv fn linear_light(hex: str, i: u64) -> f64 {
+    let v = channel(hex, i).to_f64() / 255.0
+    if v <= 0.04045 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) }
+}
+
+pub fn luminance(hex: str) -> f64 {
+    0.2126 * linear_light(hex, 0) + 0.7152 * linear_light(hex, 1) + 0.0722 * linear_light(hex, 2)
+}
+
+priv fn contrast(a: str, b: str) -> f64 {
+    let x = luminance(a)
+    let y = luminance(b)
+    (sultan.number.max(x, y) + 0.05) / (sultan.number.min(x, y) + 0.05)
+}
+
+priv fn oklab(hex: str) -> (f64, f64, f64) {
+    let r = linear_light(hex, 0)
+    let g = linear_light(hex, 1)
+    let b = linear_light(hex, 2)
+    let l = std.f64.cbrt(0.4122 * r + 0.5363 * g + 0.0515 * b)
+    let m = std.f64.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b)
+    let s = std.f64.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b)
+    (0.2105 * l + 0.7936 * m - 0.0041 * s, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s)
+}
+
+/// How different two colours look: 0 is the same, black to white is 1.
+pub fn color_distance(a: str, b: str) -> f64 {
+    let p = oklab(a)
+    let q = oklab(b)
+    let x = p.0 - q.0
+    let y = p.1 - q.1
+    let z = p.2 - q.2
+    std.f64.sqrt(x * x + y * y + z * z)
+}
+
+priv fn shade_of(hex: str) -> str {
+    hex_of(channel(hex, 0).to_f64() * 0.62, channel(hex, 1).to_f64() * 0.62, channel(hex, 2).to_f64() * 0.62)
+}
+
+/// Field colours that cannot be taken for one of the rivals' on the map.
+pub fn field_choices(own: str, rivals: Vec<str>) -> Vec<Swatch> {
+    let out: Vec<Swatch> = []
+    for s in fields() {
+        if s.color == own || rivals.all({ r => color_distance(s.color, r) > 0.075 }) { out.push(s.clone()) }
+    }
+    out
+}
+
+pub fn second_choices(a: Arms) -> Vec<Swatch> {
+    let dark = shade_of(a.field)
+    let all: Vec<Swatch> = [
+        swatch("Bone", BONE), swatch("Brass", BRASS), swatch("Ink", INK), swatch("Wine", "#6b1c28"),
+        swatch("Navy", "#22335c"), swatch("Forest", "#264231"), swatch("Sky", "#8fb4c6"), swatch("Darker shade", dark),
+    ]
+    let out: Vec<Swatch> = []
+    for s in all {
+        if color_distance(s.color, a.field) > 0.1 { out.push(s.clone()) }
+    }
+    out
+}
+
+pub fn charge_choices(a: Arms) -> Vec<Swatch> {
+    let behind: Vec<str> = match pattern_ground(a.pattern) {
+        .Both => [a.field.clone(), a.second.clone()],
+        .Field => [a.field.clone()],
+        .Second => [a.second.clone()],
+    }
+    let all: Vec<Swatch> = [swatch("Bone", BONE), swatch("Brass", BRASS), swatch("Ink", INK), swatch("Realm colour", a.field)]
+    let out: Vec<Swatch> = []
+    let best: u64 = 0
+    let most: f64 = -1.0
+    for i in 0..all.len() {
+        let clear = sultan.number.INFINITY
+        for b in behind { clear = sultan.number.min(clear, contrast(all[i].color, b)) }
+        if clear >= 1.9 { out.push(all[i].clone()) }
+        if clear > most {
+            most = clear
+            best = i
+        }
+    }
+    if out.is_empty() { out.push(all[best].clone()) }
+    out
+}
+
+priv fn has(list: Vec<Swatch>, color: str) -> bool { list.any({ s => s.color == color }) }
+
+/// Moves colours that no longer work after a change. `was` is the field before it, if the field was what changed.
+pub fn settle(move a: Arms, was: Option<str>) -> Arms {
+    let next = a
+    if was is .Some(old) {
+        if next.charge == old { next.charge = next.field.clone() }
+        if next.second == shade_of(old) { next.second = shade_of(next.field) }
+    }
+    if !has(second_choices(next), next.second) {
+        next.second = if color_distance(BONE, next.field) > 0.1 { BONE.clone() } else { INK.clone() }
+    }
+    let charges = charge_choices(next)
+    if !has(charges, next.charge) { next.charge = charges[0].color.clone() }
+    next
+}
+
+/// The place in a list of `n` that a random number from 0 to 1 falls on.
+pub fn pick(n: u64, roll: f64) -> u64 { std.num.min(std.f64.floor(roll * n.to_f64()).to_u64(), n - 1) }
+
+/// `rolls` are five random numbers from 0 to 1.
+pub fn random_arms(own: str, rivals: Vec<str>, rolls: [f64]) -> Arms {
+    let choices = field_choices(own, rivals)
+    let base = Arms {
+        pattern: pick(PATTERNS, rolls[0]),
+        emblem: pick(EMBLEMS, rolls[1]),
+        field: choices[pick(choices.len(), rolls[2])].color.clone(),
+        second: BONE.clone(),
+        charge: BONE.clone(),
+    }
+    let seconds = second_choices(base)
+    base.second = seconds[pick(seconds.len(), rolls[3])].color.clone()
+    let charges = charge_choices(base)
+    base.charge = charges[pick(charges.len(), rolls[4])].color.clone()
+    base
+}
+
+/// A title and a name for it, from three random numbers.
+pub fn random_ruler(rolls: [f64]) -> (str, str) {
+    let title = TITLES[pick(6, rolls[0])].clone()
+    let i = pick(12, rolls[1])
+    let name = if title == "Sultana" || title == "Emira" { HER[i].clone() } else { HIM[i].clone() }
+    let epithet = EPITHETS[pick(12, rolls[2])].clone()
+    (title, "$name $epithet")
+}
+
+priv fn valid_color(c: str) -> bool {
+    let d: [u8] = c
+    if d.len() != 7 || d[0] != '#' { return false }
+    for i in 1..7u64 {
+        if !std.text.is_ascii_hexdigit(d[i]) { return false }
+    }
+    true
+}
+
+/// Stored arms are drawn into the page, so anything but known shapes and plain colours is refused.
+pub fn valid_arms(a: Arms) -> bool {
+    a.pattern < PATTERNS && a.emblem < EMBLEMS && valid_color(a.field) && valid_color(a.second) && valid_color(a.charge)
+}
+
+pub fn valid_identity(i: Identity) -> bool {
+    for t in TITLES {
+        if i.title == t { return valid_arms(i.arms) }
+    }
+    false
+}
+
+/// Takes "Sultan of " and the like out of a text, to shorten it.
+pub fn without_titles(text: str) -> str {
+    let out = ""
+    let d: [u8] = text
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < d.len() {
+        let long: u64 = 0
+        if i == 0 || !(std.text.is_ascii_alnum(d[i - 1]) || d[i - 1] == '_') {
+            for t in TITLES {
+                if long == 0 && text.matches_at(i, "$t of ") { long = t.len() + 4 }
+            }
+        }
+        if long > 0 {
+            out.push(text[from..i])
+            i += long
+            from = i
+        } else {
+            i += 1
+        }
+    }
+    out.push(text[from..d.len()])
+    out
+}

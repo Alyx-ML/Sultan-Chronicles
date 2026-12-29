@@ -1,0 +1,52 @@
+/// The points and triangles of a mesh, as the graphics card takes them.
+namespace sultan.shape
+
+pub struct Shape {
+    pub positions: Vec<f32>
+    pub normals: Vec<f32>
+    /// Four numbers to a point, or none at all.
+    pub colors: Vec<f32>
+    pub uvs: Vec<f32>
+    pub indices: Vec<u32>
+}
+
+pub fn Shape.new() -> Shape { Shape { positions: [], normals: [], colors: [], uvs: [], indices: [] } }
+
+pub fn Shape.points(s: Shape) -> u64 { s.positions.len() / 3 }
+
+pub fn push2(mut v: Vec<f32>, a: f64, b: f64) {
+    v.push(a.to_f32())
+    v.push(b.to_f32())
+}
+
+pub fn push3(mut v: Vec<f32>, a: f64, b: f64, c: f64) {
+    push2(mut v, a, b)
+    v.push(c.to_f32())
+}
+
+pub fn push4(mut v: Vec<f32>, a: f64, b: f64, c: f64, d: f64) {
+    push2(mut v, a, b)
+    push2(mut v, c, d)
+}
+
+pub fn Shape.triangle(mut s: Shape, a: u64, b: u64, c: u64) {
+    s.indices.push(a.to_u32())
+    s.indices.push(b.to_u32())
+    s.indices.push(c.to_u32())
+}
+
+/// Works out the normals from the triangles, each counting alike wherever it meets a point.
+pub fn Shape.find_normals(mut s: Shape) {
+    let sums = Vec.filled(s.positions.len(), 0.0f64)
+    for t in 0..(s.indices.len() / 3) {
+        let p: [[f64; 3]; 3] = [[0.0; 3]; 3]
+        for k in 0..3u64 { for c in 0..3u64 { p[k][c] = s.positions[s.indices[t * 3 + k].to_u64() * 3 + c].to_f64() } }
+        let n = sultan.space.unit(sultan.space.cross(sultan.space.minus(p[0], p[1]), sultan.space.minus(p[2], p[1])))
+        for k in 0..3u64 { for c in 0..3u64 { sums[s.indices[t * 3 + k].to_u64() * 3 + c] = sums[s.indices[t * 3 + k].to_u64() * 3 + c] + n[c] } }
+    }
+    s.normals.clear()
+    for i in 0..(sums.len() / 3) {
+        let n = sultan.space.unit([sums[i * 3], sums[i * 3 + 1], sums[i * 3 + 2]])
+        push3(mut s.normals, n[0], n[1], n[2])
+    }
+}

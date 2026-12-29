@@ -1,0 +1,91 @@
+/// Everything the player can do in the interface.
+namespace sultan.act
+
+@derive(Copy, Eq)
+pub enum Step { Realm, Ruler, Banner }
+
+pub enum Act {
+    /// Opens a panel, or closes it if it is open.
+    Panel(sultan.state.PanelId)
+    /// Opens a panel and leaves it open.
+    Show(sultan.state.PanelId)
+    ClosePanel
+    /// Opens a realm in the diplomacy panel.
+    Diplomacy(i64)
+    /// The same after going to its capital, unless it is the player's own.
+    Court(i64)
+    /// Folds a realm in the diplomacy panel open or shut.
+    Unfold(i64)
+    Find
+    Menu
+    Pause
+    Speed(u64)
+    GoTo(i64)
+    Capital(i64)
+    /// Province, and army or -1.
+    Visit(i64, i64)
+    Army(i64)
+    /// Selects an army without moving the view.
+    ArmyHere(i64)
+    Province(i64)
+    Clear
+    MapMode(sultan.tints.MapMode)
+    Outliner
+    Feed
+    /// Folds a group of the outliner.
+    Group(str)
+    /// An alert, and what it is about.
+    Dismiss(str, str)
+    Mute(str)
+    Unmute
+    Pin(i64)
+    Build(i64, sultan.sim.BuildKind)
+    /// The same with the sound of coins.
+    Buy(i64, sultan.sim.BuildKind)
+    Halt(i64)
+    Split(i64)
+    Merge(i64)
+    Disband(i64)
+    Gift(i64)
+    Break(i64)
+    War(i64)
+    Propose(i64, sultan.sim.Pact)
+    Peace(i64, sultan.sim.Terms)
+    Barracks
+    /// Table, column, and whether the largest come first when it is a new column.
+    Sort(u64, u64, bool)
+    LedgerTab(u64)
+    ChronicleTab(u64)
+
+    Resume
+    Preview(i64)
+    Begin(i64)
+    Step(Step)
+    Ruler
+    Land
+    Title(str)
+    Pattern(u64)
+    Emblem(u64)
+    Field(str)
+    Second(str)
+    Charge(str)
+    Surprise
+    Start
+    /// A field of the form has been left.
+    Left
+    FormKey
+
+    FindText
+    FindKey
+    FindBlur
+    FindAt(u64)
+    FindGo(u64)
+
+    Answer(u64)
+    Graphics(sultan.settings.Choice)
+    Volume(sultan.settings.Volume)
+    Scale(sultan.settings.Scale)
+
+    /// The pointer is in an explanation.
+    Inside(u64)
+}

@@ -1,0 +1,275 @@
+/// Each Sultan's name lettered across their land, bent along its shape the way an atlas does it.
+namespace sultan.names
+
+/// Well above the borders (17): the letters bend over the hills in larger steps than the land does.
+const NAME_Y: f64 = 34.0
+/// Camera heights between which the names fade in; closer than that the city tags take over.
+const NEAR: f64 = 4200.0
+const FAR: f64 = 5600.0
+
+struct Plate { mesh: u64, material: u64, texture: u32, key: str, angle: f64, over: bool, used: bool }
+
+pub struct Names { plates: Vec<Plate>, fonts: bool }
+
+/// Middle, direction, size and curvature of a stretch of land, in atlas pixels.
+struct Form { x: f64, y: f64, angle: f64, length: f64, breadth: f64, bend: f64 }
+
+pub fn Names.new(realms: u64) -> Names { Names { plates: [Plate { mesh: 0, material: 0, texture: 0, key: "", angle: 0.0, over: false, used: false } for _ in 0..realms], fonts: false } }
+
+/// The realm's largest stretch of connected land.
+pub fn largest_land(sim: sultan.sim.Sim, realm: i64) -> Vec<i64> {
+    let left = [p.owner == realm for p in sim.provinces]
+    let best = Vec.new<i64>()
+    let most = 0.0
+    for first in 0..left.len() {
+        if !left[first] { continue }
+        left[first] = false
+        let land: Vec<i64> = [first.to_i64()]
+        let i = 0u64
+        while i < land.len() {
+            for n in sim.world.provinces[land[i].to_u64()].n {
+                if left[n.to_u64()] {
+                    left[n.to_u64()] = false
+                    land.push(n)
+                }
+            }
+            i += 1
+        }
+        let size = 0.0
+        for id in land { size += sim.world.provinces[id.to_u64()].area }
+        if size > most {
+            best = move land
+            most = size
+        }
+    }
+    best
+}
+
+/// The province closest to the middle of a realm's largest stretch of land.
+pub fn middle_of(sim: sultan.sim.Sim, realm: i64) -> Option<i64> {
+    let land = largest_land(sim, realm)
+    if land.len() == 0 { return .None }
+    let form = form_of(sim, land)
+    let best = land[0]
+    let least = sultan.number.INFINITY
+    for id in land {
+        let p = sim.world.provinces[id.to_u64()]
+        let far = sultan.number.hypot(p.x - form.x, p.y - form.y)
+        if far < least {
+            best = id
+            least = far
+        }
+    }
+    .Some(best)
+}
+
+priv fn form_of(sim: sultan.sim.Sim, land: Vec<i64>) -> Form {
+    let spots = [[sim.world.provinces[id.to_u64()].x, sim.world.provinces[id.to_u64()].y, sim.world.provinces[id.to_u64()].area] for id in land]
+    let area = 0.0
+    let x = 0.0
+    let y = 0.0
+    for p in spots {
+        area += p[2]
+        x += p[0] * p[2]
+        y += p[1] * p[2]
+    }
+    x /= area
+    y /= area
+    let xx = 0.0
+    let yy = 0.0
+    let xy = 0.0
+    for p in spots {
+        xx += ((p[0] - x) * (p[0] - x) + p[2] / 12.0) * p[2]
+        yy += ((p[1] - y) * (p[1] - y) + p[2] / 12.0) * p[2]
+        xy += (p[0] - x) * (p[1] - y) * p[2]
+    }
+    // along the longer axis, but never so steep that the name is hard to read
+    let angle = sultan.number.clamp(0.5 * std.f64.atan2(2.0 * xy / area, xx / area - yy / area), -0.7, 0.7)
+    let cos = std.f64.cos(angle)
+    let sin = std.f64.sin(angle)
+    let low = sultan.number.INFINITY
+    let high = -sultan.number.INFINITY
+    let m2 = 0.0
+    let wide = 0.0
+    for p in spots {
+        let along = (p[0] - x) * cos + (p[1] - y) * sin
+        let across = (p[1] - y) * cos - (p[0] - x) * sin
+        let half = std.f64.sqrt(p[2]) / 2.0
+        low = sultan.number.min(low, along - half)
+        high = sultan.number.max(high, along + half)
+        m2 += along * along * p[2]
+        wide += (across * across + p[2] / 12.0) * p[2]
+    }
+    m2 /= area
+    if m2 == 0.0 { m2 = 1.0 }
+    let m4 = 0.0
+    let slant = 0.0
+    for p in spots {
+        let along = (p[0] - x) * cos + (p[1] - y) * sin
+        let across = (p[1] - y) * cos - (p[0] - x) * sin
+        m4 += (along * along - m2) * (along * along - m2) * p[2]
+        slant += (along * along - m2) * across * p[2]
+    }
+    // least squares of the land's middle line against the square of the way along it
+    let curve = if land.len() > 3 && m4 != 0.0 { (slant / area) / (m4 / area) } else { 0.0 }
+    Form { x, y, angle, length: high - low, breadth: std.f64.sqrt(12.0 * wide / area), bend: -curve / 4.0 }
+}
+
+/// The letters of a word, one by one.
+priv fn letters_of(word: str) -> Vec<str> {
+    let bytes: [u8] = word
+    let out = Vec.new<str>()
+    let from = 0u64
+    for i in 1..(bytes.len() + 1) {
+        // the bytes after the first of a letter begin with the bits 10
+        if i < bytes.len() && bytes[i] >= 128 && bytes[i] < 192 { continue }
+        if i > from { out.push(word[from..i].clone()) }
+        from = i
+    }
+    out
+}
+
+/// Moves the names after land has changed hands.
+pub fn Names.refresh(mut n: Names, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, sim: sultan.sim.Sim) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    for r in 0..n.plates.len() {
+        let land = largest_land(sim, r.to_i64())
+        let sorted = land.clone()
+        sorted.sort()
+        let key = "${sim.realms[r].land}:"
+        for id in sorted { key.push("$id,") }
+        if n.plates[r].key == key { continue }
+        n.plates[r].key = move key
+        if n.plates[r].used {
+            s.meshes[n.plates[r].mesh].enabled = false
+            sultan.gl.Gl.drop_texture(n.plates[r].texture)
+            let geometry = s.meshes[n.plates[r].mesh].geometry
+            s.drop_shape(geometry)
+        }
+        if land.len() == 0 {
+            // the mesh waits for the realm to come back
+            n.plates[r].texture = 0
+            n.plates[r].used = false
+            continue
+        }
+        n.letter(mut s, relief, sim, r, land)
+    }
+}
+
+/// Letters drawn before the web font arrived would keep the fallback face.
+pub fn Names.watch_fonts(mut n: Names, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, sim: sultan.sim.Sim) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    if n.fonts || sultan.pen.Pen.fonts_ready() == 0 { return }
+    n.fonts = true
+    for i in 0..n.plates.len() { n.plates[i].key = "" }
+    n.refresh(mut s, relief, sim)
+}
+
+/// `only` keeps a single realm's name, for the title screen; -1 shows all.
+pub fn Names.show(mut n: Names, mut s: sultan.stage.Stage, height: f64, only: i64, turn: f64) {
+    let visibility = sultan.number.clamp((height - NEAR) / (FAR - NEAR), 0.0, 1.0)
+    for r in 0..n.plates.len() {
+        if !n.plates[r].used { continue }
+        let mesh = n.plates[r].mesh
+        s.meshes[mesh].enabled = visibility > 0.0 && (only < 0 || only == r.to_i64())
+        s.meshes[mesh].visibility = visibility
+        // seen from the other side the letters would stand on their heads
+        let over = std.f64.cos(n.plates[r].angle - turn) < -0.05
+        if over == n.plates[r].over { continue }
+        n.plates[r].over = over
+        let m = n.plates[r].material
+        s.materials[m].turned = over
+        s.materials[m].touch()
+    }
+}
+
+priv fn Names.letter(mut n: Names, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, sim: sultan.sim.Sim, r: u64, land: Vec<i64>) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    let form = form_of(sim, land)
+    let letters = letters_of(std.text.upper(sim.short_name(r.to_i64())))
+    let ruler = sultan.pen.Pen.canvas(4, 4)
+    sultan.pen.Pen.font(ruler, "700 100px ${sultan.pen.NAMES}")
+    let natural = Vec.new<f64>()
+    let sum = 0.0
+    for c in letters {
+        let wide = sultan.pen.Pen.measure(ruler, c) / 100.0
+        natural.push(wide)
+        sum += wide
+    }
+    sultan.pen.Pen.drop_canvas(ruler)
+    let gaps = letters.len().to_f64() - 1.0
+    // as tall as the land allows, then spaced out to fill its length; small realms get a readable minimum
+    let size = sultan.number.max(34.0, sultan.number.min(150.0, sultan.number.min(form.length * 0.6 / sum, form.breadth * 0.33)))
+    let gap = if letters.len() > 1 { sultan.number.max(size * 0.06, sultan.number.min(size * 1.1, (form.length * 0.72 - sum * size) / gaps)) } else { 0.0 }
+    let width = sum * size + gap * gaps
+    // how far the middle leaves the straight line
+    let sag = sultan.number.clamp(form.bend * width, -0.16, 0.16) * width
+    let w = width + size
+    let h = size * 1.7 + std.f64.abs(sag) * 1.2
+
+    let px = sultan.number.min(3.0, 2048.0 / w)
+    let wide = sultan.number.round(w * px).to_u32()
+    let high = sultan.number.round(h * px).to_u32()
+    let ink = sultan.pen.Pen.canvas(wide, high)
+    sultan.pen.Pen.scale(ink, px, px)
+    sultan.pen.Pen.move_by(ink, w / 2.0, h / 2.0)
+    sultan.pen.Pen.font(ink, "700 ${sultan.number.plain(size)}px ${sultan.pen.NAMES}")
+    sultan.pen.Pen.place_text(ink, 1)
+    let at = -width / 2.0
+    for i in 0..letters.len() {
+        let middle = at + natural[i] * size / 2.0
+        let t = 2.0 * middle / width
+        sultan.pen.Pen.save(ink)
+        sultan.pen.Pen.move_by(ink, middle, sag * (0.5 - t * t))
+        sultan.pen.Pen.turn(ink, std.f64.atan(-4.0 * sag * t / width))
+        sultan.pen.Pen.text(ink, letters[i], 0.0, 0.0, "rgba(250, 236, 204, 0.78)", "rgba(24, 9, 11, 0.32)", size * 0.09, 1)
+        sultan.pen.Pen.restore(ink)
+        at += natural[i] * size + gap
+    }
+    let texture = sultan.gl.Gl.texture(wide, high, 0, sultan.gl.FORM_RGBA8)
+    sultan.pen.Pen.to_texture(ink, texture)
+    sultan.gl.Gl.sampling(texture, sultan.gl.DEEP, 0, 8)
+    sultan.pen.Pen.drop_canvas(ink)
+
+    // a sheet of small squares that bends over the hills
+    let scale = sultan.sim.MAP_SCALE
+    let columns = std.f64.ceil(w * scale / 70.0).to_u64()
+    let rows = std.f64.ceil(h * scale / 70.0).to_u64()
+    let shape = sultan.shape.Shape.new()
+    for row in 0..(rows + 1) {
+        for column in 0..(columns + 1) {
+            let u = column.to_f64() / columns.to_f64()
+            let v = (rows - row).to_f64() / rows.to_f64()
+            sultan.shape.push3(mut shape.positions, u * w * scale - w * scale / 2.0, 0.0, v * h * scale - h * scale / 2.0)
+            sultan.shape.push3(mut shape.normals, 0.0, 1.0, 0.0)
+            sultan.shape.push2(mut shape.uvs, u, v)
+            if row < rows && column < columns {
+                let a = column + row * (columns + 1)
+                shape.triangle(a + 1 + columns + 1, a + 1, a)
+                shape.triangle(a + columns + 1, a + 1 + columns + 1, a)
+            }
+        }
+    }
+    let x = (form.x - sim.world.width / 2.0) * scale
+    let z = (sim.world.height / 2.0 - form.y) * scale
+    relief.lift(mut shape.positions, x, z, form.angle)
+    let geometry = s.shape(shape, false)
+    if n.plates[r].mesh == 0 {
+        let m = sultan.stage.Material.fresh("RealmName_$r")
+        m.unlit = true
+        m.emissive = sultan.space.ONE
+        m.writes_depth = false
+        m.culls = false
+        m.see_through = true
+        n.plates[r].material = s.add_material(move m)
+        n.plates[r].mesh = s.mesh("RealmName_$r", geometry, n.plates[r].material)
+        s.meshes[n.plates[r].mesh].alpha_index = 999.0
+    } else { s.swap_shape(n.plates[r].mesh, geometry) }
+    let mesh = n.plates[r].mesh
+    s.materials[n.plates[r].material].picture = texture
+    s.materials[n.plates[r].material].turned = false
+    s.materials[n.plates[r].material].touch()
+    s.meshes[mesh].enabled = true
+    s.meshes[mesh].world = sultan.space.standing([x, NAME_Y, z], form.angle, 1.0)
+    n.plates[r].texture = texture
+    n.plates[r].angle = form.angle
+    n.plates[r].over = false
+    n.plates[r].used = true
+}

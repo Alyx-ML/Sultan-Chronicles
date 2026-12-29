@@ -1,0 +1,461 @@
+/// What the player's and everyone else's decisions look like on the map: armies under their flags, battles, sieges and building sites.
+namespace sultan.campaign
+
+const FOOT: f64 = 14.0
+/// Days until grass has grown over a battlefield.
+const HEALING: f64 = 60.0
+const SCARS: u64 = 24
+const FLAG_W: f64 = 30.0
+const FLAG_H: f64 = 22.0
+
+/// What the sky does to the armies. `hours` is the time of the game, with the part of the current one.
+@derive(Copy)
+pub struct Sky { pub hours: f64, pub dark: f64, pub winter: f64 }
+
+struct Colours { crowd: sultan.throng.Throng, material: u64, key: str, picture: u32, coming: u32 }
+
+/// `fields` tells how far around the fields were burnt, 0 after a battle; `since` the hour of the game in which it was.
+struct Scar { mesh: u64, x: f64, z: f64, fields: f64, since: i64 }
+
+struct Gun { x: f64, y: f64, z: f64, yaw: f64, size: f64, seed: f64 }
+
+pub struct Campaign {
+    standing: u64
+    marching: u64
+    colours: Vec<Colours>
+    torches: sultan.march.Torches
+    prints: sultan.march.Footprints
+    volleys: sultan.smoke.Smoke
+    burning: sultan.smoke.Smoke
+    flashes: sultan.throng.Throng
+    flames: sultan.throng.Throng
+    tents: sultan.throng.Throng
+    trenches: sultan.throng.Throng
+    guns: sultan.throng.Throng
+    sites: sultan.throng.Throng
+    scorched: u64
+    scars: Vec<Scar>
+    /// Meshes of healed ground, to be used again.
+    spare: Vec<u64>
+    battles: Vec<i64>
+    sieges: Vec<i64>
+    plots: Map<i64, (f64, f64)>
+    /// Place, reach and freshness of the fields that sieges have burnt, for the ground of the country.
+    pub burnt: [f32; 32]
+    time: f64
+    beat: f64
+    hour: i64
+    low: bool
+    still: bool
+}
+
+/// The same number for the same place in every game.
+priv fn chance(a: f64, b: f64) -> f64 { sultan.heading.fract(std.f64.sin(a * 12.9898 + b * 78.233) * 43758.5453) }
+
+priv fn folk(mut s: sultan.stage.Stage, paints: sultan.paints.Paints, more: u32) -> u64 {
+    // armies keep their realm's colour whatever the weather; the name lets them cast shadows
+    let m = s.materials[paints.folk].like("SC_Folk")
+    m.culls = false
+    m.plugins = m.plugins | sultan.shaders.Plugin.Shine.bit() | more
+    s.add_material(move m)
+}
+
+/// Hangs from its upper edge.
+priv fn cloth() -> sultan.shape.Shape {
+    let shape = sultan.shape.Shape.new()
+    for i in 0..19u64 {
+        for v in 0..2u64 {
+            let t = i.to_f64() / 18.0
+            sultan.shape.push3(mut shape.positions, -1.0 + t * FLAG_W, -v.to_f64() * FLAG_H, 0.0)
+            sultan.shape.push3(mut shape.normals, 0.0, 1.0, 0.0)
+            sultan.shape.push2(mut shape.uvs, t, 1.0 - v.to_f64())
+            if i > 0 && v > 0 {
+                shape.triangle(i * 2 - 2, i * 2, i * 2 - 1)
+                shape.triangle(i * 2, i * 2 + 1, i * 2 - 1)
+            }
+        }
+    }
+    shape
+}
+
+/// To be made before the seasons change the materials and before the models are shaded, and followed by muster().
+pub fn Campaign.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints, world: sultan.world.World, still: bool) -> Campaign needs { sultan.gl.Gl } {
+    let standing = folk(mut s, paints, 0)
+    let marching = folk(mut s, paints, sultan.shaders.Plugin.March.bit())
+    s.materials[marching].number("scBeat", 0.0)
+
+    let colours = Vec.new<Colours>()
+    for realm in world.realms {
+        let name = "ArmyFlag_${realm.id}"
+        let m = sultan.stage.Material.fresh(name)
+        m.unlit = true
+        m.emissive = sultan.space.ONE
+        m.culls = false
+        m.writes_depth = false
+        m.see_through = true
+        m.plugins = sultan.shaders.Plugin.Flag.bit()
+        m.defines.push("SCFLAG 29.0")
+        let material = s.add_material(move m)
+        let geometry = s.shape(cloth(), false)
+        let mesh = s.mesh(name, geometry, material)
+        s.meshes[mesh].alpha_index = 1004.0 // over the sheet and the smoke
+        colours.push(Colours { crowd: sultan.throng.Throng.of(mut s, mesh), material, key: "", picture: 0, coming: 0 })
+    }
+
+    let volleys = sultan.smoke.Smoke.new(mut s, "BattleSmoke", 400, sultan.smoke.Look { rise: 44.0, size: 46.0, rate: 0.16, young: [0.95, 0.94, 0.9], old: [0.76, 0.76, 0.76], density: 0.62, wind: [55.0, 24.0], puffs: 6 })
+    let burning = sultan.smoke.Smoke.new(mut s, "BurningSmoke", 120, sultan.smoke.Look { rise: 170.0, size: 48.0, rate: 0.12, young: [0.16, 0.14, 0.13], old: [0.42, 0.41, 0.41], density: 0.62, wind: [80.0, 34.0], puffs: 9 })
+    let glow = sultan.glow.material("SultanMuzzles")
+    glow.number("strength", 0.9)
+    let glow_at = s.add_material(move glow)
+    let fire = sultan.glow.material("SultanBurning")
+    fire.number("strength", 0.85)
+    let fire_at = s.add_material(move fire)
+    let flash = sultan.glow.GlowShape.new()
+    flash.disc([1.0, 0.72, 0.34], [0.0, 1.0, 0.0], 34.0, 0.7)
+    for k in 0..3u64 {
+        let cos = std.f64.cos(k.to_f64() * 1.047)
+        let sin = std.f64.sin(k.to_f64() * 1.047)
+        flash.fan([1.0, 0.86, 0.5], [[0.0, 5.0, 4.0], [-2.6 * cos, 5.0 - 2.6 * sin, 5.0], [0.0, 5.0, 24.0], [2.6 * cos, 5.0 + 2.6 * sin, 5.0]], [1.0, 0.7, 0.0, 0.7])
+    }
+    let flash_mesh = flash.build(mut s, "CannonFlashes", glow_at, 1011.0)
+    let flame = sultan.glow.GlowShape.new()
+    flame.disc([1.0, 0.5, 0.18], [0.0, 2.0, 0.0], 46.0, 0.5)
+    sultan.march.fire(mut flame, [1.0, 0.36, 0.08], [1.0, 0.76, 0.3], 4.0, [[-6.0, 0.0], [-7.0, 7.0], [-3.0, 15.0], [0.6, 25.0], [3.0, 14.0], [6.5, 7.0], [6.0, 0.0]], [0.9, 0.4, 0.4, 0.3, 0.0, 0.3, 0.4, 0.4])
+    let flame_mesh = flame.build(mut s, "BurningHouses", fire_at, 1012.0)
+
+    let flashes = sultan.throng.Throng.of(mut s, flash_mesh)
+    let flames = sultan.throng.Throng.of(mut s, flame_mesh)
+    let torches = sultan.march.Torches.new(mut s, kit, paints)
+    let prints = sultan.march.Footprints.new(mut s)
+    let tents = sultan.throng.Throng.new(sultan.model.tents(kit), mut s, "SiegeTents", paints.kit)
+    let trenches = sultan.throng.Throng.new(sultan.model.trench(kit), mut s, "SiegeTrenches", paints.kit)
+    let gun = sultan.model.Sculpt.new(kit, .Buildings)
+    sultan.model.cannon(mut gun)
+    let guns = sultan.throng.Throng.new(move gun, mut s, "SiegeGuns", paints.kit)
+    let sites = sultan.throng.Throng.new(sultan.model.scaffold(kit), mut s, "BuildingSites", paints.kit)
+
+    let scorched = sultan.stage.Material.fresh("SC_Scorched")
+    scorched.unlit = true
+    scorched.emissive = sultan.space.ONE
+    scorched.culls = false
+    scorched.writes_depth = false
+    let scorched_at = s.add_material(move scorched)
+    Campaign {
+        standing, marching, colours, torches, prints, volleys, burning, flashes, flames, tents, trenches, guns, sites
+        scorched: scorched_at, scars: [], spare: [], battles: [], sieges: [], plots: Map.new<i64, (f64, f64)>(), burnt: [0.0f32; 32]
+        time: 0.0, beat: 0.0, hour: 0, low: false, still
+    }
+}
+
+/// The models of the soldiers of one realm: standing, and strung out into a column.
+pub struct Uniforms { pub line: u64, pub column: u64, pub color: str }
+
+/// Makes the soldiers of a realm, before the seasons change the materials.
+pub fn Campaign.muster(c: Campaign, mut s: sultan.stage.Stage, kit: sultan.model.Kit, color: str) -> Uniforms needs { sultan.gl.Gl } {
+    let line = dyed(kit, color, false)
+    let column = dyed(kit, color, true)
+    Uniforms { line: s.shape(line.shape, true), column: s.shape(column.shape, true), color: color.clone() }
+}
+
+/// A company in the colour of its realm, standing in line or marching.
+pub fn dyed(kit: sultan.model.Kit, color: str, marching: bool) -> sultan.model.Sculpt {
+    let c = sultan.tints.parsed(color)
+    sultan.model.company(kit, sultan.model.rgb(c[0], c[1], c[2]), marching)
+}
+
+/// The material of an army that stands or marches.
+pub fn Campaign.wear(c: Campaign, marching: bool) -> u64 { if marching { c.marching } else { c.standing } }
+
+pub fn Campaign.set_detail(mut c: Campaign, detail: sultan.settings.Detail) { c.low = detail == .Low }
+
+/// Another game has begun.
+pub fn Campaign.forget(mut c: Campaign, mut s: sultan.stage.Stage) needs { sultan.gl.Gl } {
+    c.prints.clear(s)
+    c.battles.clear()
+    c.sieges.clear()
+    c.plots.clear()
+    while c.scars.len() > 0 { c.heal(mut s, 0) }
+}
+
+/// Takes a scar off the map and keeps its mesh for the next.
+priv fn Campaign.heal(mut c: Campaign, mut s: sultan.stage.Stage, at: u64) needs { sultan.gl.Gl } {
+    let .Some(old) = c.scars.try_remove(at) else { return }
+    s.meshes[old.mesh].enabled = false
+    let geometry = s.meshes[old.mesh].geometry
+    s.drop_shape(geometry)
+    c.spare.push(old.mesh)
+}
+
+/// `flowing` is false while the game is paused: columns then stand still, but smoke still drifts.
+pub fn Campaign.update(mut c: Campaign, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, towns: sultan.settlements.Towns, air: sultan.atmosphere.Atmosphere, mut flags: sultan.flags.Flags, sim: sultan.sim.Sim, dt: f64, posts: Vec<sultan.march.Post>, height: f64, flowing: bool, sky: Sky) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    let step = if c.still { 0.0 } else { dt / 1000.0 }
+    c.time += step
+    if flowing { c.beat += step }
+    s.materials[c.marching].number("scBeat", c.beat)
+    // steel shines in the sun that the clouds let through
+    s.materials[c.marching].four("scSun", air.air.cloud_sun)
+    s.materials[c.standing].four("scSun", air.air.cloud_sun)
+    for i in 0..c.colours.len() { sultan.wind.blow(mut s, c.colours[i].material, c.time) }
+    if sim.hour < c.hour { c.forget(mut s) }
+    c.hour = sim.hour
+
+    c.fly(mut s, mut flags, sim, posts)
+    c.torches.update(mut s, relief, c.time, posts, sky.dark, sky.winter)
+    c.prints.update(mut s, relief, air, sky.hours, posts, height)
+    let grown = sultan.number.clamp(height / 2600.0, 1.0, 4.2)
+    let close = sultan.number.clamp((13000.0 - height) / 3000.0, 0.0, 1.0)
+    let volleys = Vec.new<sultan.smoke.Spot>()
+    let burning = Vec.new<sultan.smoke.Spot>()
+    let guns = Vec.new<Gun>()
+    c.flashes.begin()
+    c.flames.begin()
+    c.tents.begin()
+    c.trenches.begin()
+    c.guns.begin()
+    c.sites.begin()
+
+    for id in sim.battles { c.fight(relief, id, sim, grown, mut volleys, mut guns) }
+    for p in sim.provinces {
+        if p.siege is .Some(siege) { c.besiege(relief, towns, sim.world, p.id, siege.progress / sultan.number.max(1.0, siege.needed), sultan.number.min(1.8, grown), mut volleys, mut burning, mut guns) }
+        let work = p.queue.any({ q => q.kind != .Regiment })
+        if work && height < 9000.0 {
+            let (x, z) = match c.plots.get_cloned(p.id) {
+                .Some(known) => known
+                .None => {
+                    let found = towns.plot(relief, sim, p.id)
+                    c.plots.insert(p.id, found)
+                    found
+                }
+            }
+            c.sites.add(x, FOOT + relief.height(x, z), z, 0.35, 1.25 * sultan.number.min(1.4, grown))
+        } else if !work { let _ = c.plots.remove(p.id) }
+    }
+    if !c.still {
+        for gun in guns {
+            // every gun in its own time, seconds apart
+            let every = 3.4 + gun.seed * 3.0
+            let t = sultan.heading.fract(c.time / every + gun.seed * 7.0) * every
+            if t < 0.16 { c.flashes.add(gun.x, gun.y, gun.z, gun.yaw, gun.size * (1.0 - t * 3.0)) }
+        }
+    }
+    c.flashes.end(mut s)
+    c.flames.end(mut s)
+    c.tents.end(mut s)
+    c.trenches.end(mut s)
+    c.guns.end(mut s)
+    c.sites.end(mut s)
+    // burnt fields smoke for some days
+    for scar in c.scars {
+        if scar.fields == 0.0 || sim.hour - scar.since >= 24 * 6 { continue }
+        for i in 0..5u64 {
+            let a = chance(scar.x, i.to_f64()) * 6.28
+            let r = scar.fields * (0.35 + 0.5 * chance(i.to_f64(), scar.z))
+            let x = scar.x + std.f64.cos(a) * r
+            let z = scar.z + std.f64.sin(a) * r
+            let land = relief.height(x, z)
+            if land > 0.8 { burning.push(sultan.smoke.Spot { x, y: FOOT + land, z, power: 0.5, seed: chance(i.to_f64() + 7.0, scar.x) }) }
+        }
+    }
+    c.volleys.set(mut s, volleys)
+    c.burning.set(mut s, burning)
+    c.volleys.update(mut s, c.time, height, close * (if c.low { 0.8 } else { 1.0 }))
+    c.burning.update(mut s, c.time, height, close)
+
+    // where the fighting is over the ground stays burnt for a while
+    let fought = sim.battles.clone()
+    let held = [p.id for p in sim.provinces if p.siege is .Some(_)]
+    for i in 0..c.battles.len() {
+        let id = c.battles[i]
+        if fought.contains(id) { continue }
+        let (x, z) = field(sim.world, id)
+        c.scorch(mut s, relief, x, z, 150.0, 0.0)
+    }
+    for i in 0..c.sieges.len() {
+        let id = c.sieges[i]
+        if held.contains(id) { continue }
+        let seat = towns.seat(sim.world, id)
+        c.scorch(mut s, relief, seat.x + 20.0, seat.z - seat.reach - 55.0, 85.0, seat.reach + 420.0)
+    }
+    c.battles = move fought
+    c.sieges = move held
+    let i = 0u64
+    while i < c.scars.len() {
+        let age = (sim.hour - c.scars[i].since).to_f64() / 24.0 / HEALING
+        if age >= 1.0 {
+            c.heal(mut s, i)
+            continue
+        }
+        s.meshes[c.scars[i].mesh].visibility = std.f64.pow(1.0 - age, 0.8)
+        i += 1
+    }
+    c.burnt = [0.0f32; 32]
+    let burnt = [j for j in 0..c.scars.len() if c.scars[j].fields > 0.0]
+    let first = if burnt.len() > sultan.country.BURNT { burnt.len() - sultan.country.BURNT } else { 0 }
+    for k in first..burnt.len() {
+        let scar = c.scars[burnt[k]]
+        let at = (k - first) * 4
+        c.burnt[at] = scar.x.to_f32()
+        c.burnt[at + 1] = scar.z.to_f32()
+        c.burnt[at + 2] = scar.fields.to_f32()
+        c.burnt[at + 3] = sultan.number.max(0.0, 1.0 - (sim.hour - scar.since).to_f64() / 24.0 / HEALING).to_f32()
+    }
+}
+
+priv fn field(world: sultan.world.World, province: i64) -> (f64, f64) {
+    let p = world.provinces[province.to_u64()]
+    ((p.lx - world.width / 2.0) * sultan.sim.MAP_SCALE, (world.height / 2.0 - p.ly) * sultan.sim.MAP_SCALE)
+}
+
+/// Every army carries the flag of its realm.
+priv fn Campaign.fly(mut c: Campaign, mut s: sultan.stage.Stage, mut flags: sultan.flags.Flags, sim: sultan.sim.Sim, posts: Vec<sultan.march.Post>) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    for id in 0..c.colours.len() {
+        let key = if id < sim.realms.len() { sultan.flags.key(sim, id.to_i64()) } else { "" }
+        if key != "" && key != c.colours[id].key {
+            if flags.address(sim, id.to_i64()) is .Some(url) {
+                if c.colours[id].coming != 0 { sultan.gl.Gl.drop_texture(c.colours[id].coming) }
+                let picture = sultan.gl.Gl.texture(240, 176, 0, sultan.gl.FORM_RGBA8)
+                sultan.gl.Gl.picture(picture, url, 1)
+                c.colours[id].coming = picture
+                c.colours[id].key = move key
+            }
+        }
+        let coming = c.colours[id].coming
+        if coming != 0 && sultan.gl.Gl.picture_state(coming) != 0 {
+            if c.colours[id].picture != 0 { sultan.gl.Gl.drop_texture(c.colours[id].picture) }
+            c.colours[id].picture = coming
+            c.colours[id].coming = 0
+            let m = c.colours[id].material
+            s.materials[m].picture = coming
+            s.materials[m].touch()
+        }
+        c.colours[id].crowd.begin()
+        if c.colours[id].picture != 0 {
+            for post in posts {
+                if post.realm != id.to_i64() || !post.shown { continue }
+                let roll = 0.03 * std.f64.sin(c.time * 2.3 + post.z)
+                let yaw = 0.05 * std.f64.sin(c.time * 1.7 + post.x)
+                if post.afloat {
+                    c.colours[id].crowd.lean(post.x, post.y + 84.0 * post.scale, post.z, yaw, post.scale, roll, 0.5)
+                    continue
+                }
+                let row6 = if post.marching { sultan.model.POLE_COLUMN } else { sultan.model.POLE_LINE }
+                let x = row6[0]
+                let z = row6[2]
+                let foot = z + 2.0
+                let sin = std.f64.sin(post.yaw)
+                let cos = std.f64.cos(post.yaw)
+                // faces the player and leans back a little, so that it reads from above
+                c.colours[id].crowd.lean(post.x + (x * cos + foot * sin) * post.scale, post.y + (sultan.model.POLE_TOP - 0.5) * post.scale, post.z + (foot * cos - x * sin) * post.scale, yaw, post.scale, roll, 0.5)
+            }
+        }
+        c.colours[id].crowd.end(mut s)
+    }
+}
+
+/// Banks of musket smoke between the lines, and guns on both wings.
+priv fn Campaign.fight(c: Campaign, relief: sultan.relief.Relief, id: i64, sim: sultan.sim.Sim, grown: f64, mut volleys: Vec<sultan.smoke.Spot>, mut guns: Vec<Gun>) {
+    let (x, z) = field(sim.world, id)
+    let own = id.to_f64()
+    let here = sultan.number.max(2.0, sim.armies.count({ a => a.province == id && a.in_battle }).to_f64())
+    let wide = 95.0 * (here - 1.0) * grown
+    for k in 0..(if c.low { 6u64 } else { 14 }) {
+        let i = k.to_f64()
+        let px = x + wide * chance(own, i) + (chance(i, own) - 0.5) * 50.0 * grown
+        let pz = z + (chance(own + 5.0, i) - 0.5) * 105.0 * grown
+        volleys.push(sultan.smoke.Spot { x: px, y: FOOT + 9.0 * grown + relief.height(px, pz), z: pz, power: 0.62 * grown, seed: chance(i + 3.0, own) })
+    }
+    for k in 0..6u64 {
+        let i = k.to_f64()
+        let odd = k % 2 == 1
+        let px = x + (if odd { wide } else { 0.0 }) + (if odd { 1.0 } else { -1.0 }) * (18.0 + 30.0 * chance(i, own)) * grown
+        let pz = z + (chance(own, i + 20.0) - 0.5) * 90.0 * grown
+        guns.push(Gun { x: px, y: FOOT + 5.0 * grown + relief.height(px, pz), z: pz, yaw: if odd { -std.f64.PI / 2.0 } else { std.f64.PI / 2.0 }, size: 0.8 * grown, seed: chance(own + i, 9.0) })
+    }
+}
+
+/// Trenches and batteries around the place, tents behind them, and more fires inside as the walls give way.
+priv fn Campaign.besiege(mut c: Campaign, relief: sultan.relief.Relief, towns: sultan.settlements.Towns, world: sultan.world.World, id: i64, progress: f64, grown: f64, mut volleys: Vec<sultan.smoke.Spot>, mut burning: Vec<sultan.smoke.Spot>, mut guns: Vec<Gun>) {
+    let seat = towns.seat(world, id)
+    let own = id.to_f64()
+    let ring = seat.reach + 34.0 + 14.0 * grown
+    let parts = sultan.number.max(9.0, sultan.number.round(ring * std.f64.PI * 2.0 / (54.0 * grown)))
+    for k in 0..parts.to_u64() {
+        let i = k.to_f64()
+        let a = (i + 0.5) / parts * std.f64.PI * 2.0
+        let sin = std.f64.sin(a)
+        let cos = std.f64.cos(a)
+        let tx = seat.x + sin * ring
+        let tz = seat.z + cos * ring
+        let land = relief.height(tx, tz)
+        if land <= 0.8 { continue }
+        c.trenches.add(tx, FOOT + 3.0 + land, tz, a + std.f64.PI, grown)
+        if k % 3 == 0 {
+            let gx = seat.x + sin * (ring + 13.0 * grown)
+            let gz = seat.z + cos * (ring + 13.0 * grown)
+            let y = FOOT + 3.0 + relief.height(gx, gz)
+            c.guns.add(gx, y, gz, a + std.f64.PI, 1.25 * grown)
+            guns.push(Gun { x: gx - sin * 8.0 * grown, y: y + 1.0, z: gz - cos * 8.0 * grown, yaw: a + std.f64.PI, size: 0.85 * grown, seed: chance(own, i) })
+            volleys.push(sultan.smoke.Spot { x: gx - sin * 12.0 * grown, y: y + 5.0, z: gz - cos * 12.0 * grown, power: 0.42 * grown, seed: chance(own + 1.0, i) })
+        } else {
+            let far = ring + (34.0 + 14.0 * chance(i, own)) * grown
+            let cx = seat.x + sin * far
+            let cz = seat.z + cos * far
+            let there = relief.height(cx, cz)
+            if there > 0.8 { c.tents.add(cx, FOOT + 3.0 + there, cz, chance(own, i) * 0.8 - 0.4, grown) }
+        }
+    }
+    let fires = 1 + sultan.number.round(sultan.number.min(1.0, progress) * 4.0).to_u64()
+    for k in 0..fires {
+        let i = k.to_f64()
+        let a = chance(own, i + 40.0) * 6.28
+        let r = seat.reach * (0.25 + 0.5 * chance(i, own + 40.0))
+        let fx = seat.x + std.f64.sin(a) * r
+        let fz = seat.z + std.f64.cos(a) * r
+        let y = FOOT + 14.0 + relief.height(fx, fz)
+        let flicker = 1.0 + 0.12 * std.f64.sin(c.time * 7.0 + i * 5.0) + 0.08 * std.f64.sin(c.time * 12.0 + i)
+        c.flames.lean(fx, y, fz, i * 1.3, 0.9 * flicker, 0.06 * std.f64.sin(c.time * 3.0 + i), 0.0)
+        burning.push(sultan.smoke.Spot { x: fx, y: y + 9.0, z: fz, power: 0.8, seed: chance(i, own) })
+    }
+}
+
+/// Burnt and trampled ground that follows the slopes.
+priv fn Campaign.scorch(mut c: Campaign, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, x: f64, z: f64, reach: f64, fields: f64) needs { sultan.gl.Gl } {
+    if c.scars.len() >= SCARS { c.heal(mut s, 0) }
+    let rings = 9u64
+    let sides = 30u64
+    let shape = sultan.shape.Shape.new()
+    for r in 0..(rings + 1) {
+        for i in 0..(sides + 1) {
+            let k = (i % sides).to_f64()
+            let a = k / sides.to_f64() * std.f64.PI * 2.0
+            let t = r.to_f64() / rings.to_f64()
+            let far = reach * t * (0.78 + 0.16 * std.f64.sin(a * 3.0 + x) + 0.1 * std.f64.sin(a * 7.0 + z))
+            let px = std.f64.cos(a) * far
+            let pz = std.f64.sin(a) * far * 0.8
+            let land = relief.height(x + px, z + pz)
+            sultan.shape.push3(mut shape.positions, px, land + 19.0, pz)
+            sultan.shape.push3(mut shape.normals, 0.0, 1.0, 0.0)
+            let patch = chance(r.to_f64() * 3.1 + x, k)
+            let ash = if patch > 0.86 { 0.34 } else { 0.1 + patch * 0.1 }
+            sultan.shape.push4(mut shape.colors, ash * 1.12, ash * 0.92, ash * 0.76, if land < 0.5 || r == rings { 0.0 } else { (0.44 + 0.4 * chance(k, r.to_f64() + z)) * sultan.number.min(1.0, (1.0 - t) * 2.4) })
+            if r > 0 && i > 0 {
+                let at = r * (sides + 1) + i
+                shape.triangle(at, at - 1, at - sides - 1)
+                shape.triangle(at - 1, at - sides - 2, at - sides - 1)
+            }
+        }
+    }
+    let geometry = s.shape(shape, false)
+    let mesh = match c.spare.try_pop() {
+        .Some(old) => {
+            s.swap_shape(old, geometry)
+            old
+        }
+        .None => s.mesh("Scorched", geometry, c.scorched)
+    }
+    s.meshes[mesh].enabled = true
+    s.meshes[mesh].world = sultan.space.moved(x, 0.0, z)
+    s.meshes[mesh].vertex_alpha = true
+    s.meshes[mesh].alpha_index = 1001.0 // on the ground, over the sheet
+    c.scars.push(Scar { mesh, x, z, fields, since: c.hour })
+}

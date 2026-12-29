@@ -1,0 +1,51 @@
+/// The browser's drawing canvas: lettering, and pictures written as SVG. Canvases and images are named by numbers, 0 is none.
+/// The page only passes these calls on, see public/glue.js.
+namespace sultan.pen
+
+pub extern service Pen {
+    fn canvas(wide: u32, high: u32) -> u32 = "sc_canvas"
+    fn drop_canvas(canvas: u32) = "sc_drop_canvas"
+    /// The sheet between the map and the interface, brought to this size.
+    fn overlay(wide: u32, high: u32) -> u32 = "sc_overlay"
+    fn wipe(canvas: u32) = "sc_wipe"
+    /// Starts to load a picture: the address of a file, or a drawing that begins with "<svg".
+    fn image(source: [u8]) -> u32 = "sc_image"
+    fn drop_image(image: u32) = "sc_drop_image"
+    /// 0 on its way, 1 there, 2 failed.
+    fn image_state(image: u32) -> u32 = "sc_image_state"
+
+    fn save(canvas: u32) = "sc_pen_save"
+    fn restore(canvas: u32) = "sc_pen_restore"
+    fn scale(canvas: u32, x: f64, y: f64) = "sc_pen_scale"
+    fn move_by(canvas: u32, x: f64, y: f64) = "sc_pen_move"
+    fn turn(canvas: u32, angle: f64) = "sc_pen_turn"
+    fn alpha(canvas: u32, alpha: f64) = "sc_pen_alpha"
+
+    fn font(canvas: u32, font: [u8]) = "sc_pen_font"
+    fn measure(canvas: u32, text: [u8]) -> f64 = "sc_pen_measure"
+    /// How letters of the font in use sit in their line: the height over the base line, and of the whole line.
+    fn line(canvas: u32, mut ascent: f64, mut height: f64) = "sc_pen_line"
+    /// `middle` 1 writes around the point, 0 from it to the right on the base line.
+    fn place_text(canvas: u32, middle: u32) = "sc_pen_place_text"
+    /// The outline first, if it is wider than 0, then the letters. `round` tells how its corners are.
+    fn text(canvas: u32, text: [u8], x: f64, y: f64, color: [u8], outline: [u8], wide: f64, round: u32) = "sc_pen_text"
+    fn fill(canvas: u32, x: f64, y: f64, wide: f64, high: f64, color: [u8]) = "sc_pen_fill"
+    fn draw(canvas: u32, image: u32, x: f64, y: f64, wide: f64, high: f64) = "sc_pen_draw"
+    /// Part of a picture.
+    fn draw_part(canvas: u32, image: u32, from_x: f64, from_y: f64, from_wide: f64, from_high: f64, x: f64, y: f64, wide: f64, high: f64) = "sc_pen_draw_part"
+
+    /// Four bytes to a pixel, from the top left.
+    fn read(canvas: u32, wide: u32, high: u32, mut out: [u8]) = "sc_pen_read"
+    fn write(canvas: u32, wide: u32, high: u32, bytes: [u8]) = "sc_pen_write"
+    /// Hands the canvas to the graphics card, turned over, with its smaller copies.
+    fn to_texture(canvas: u32, texture: u32) = "sc_pen_to_texture"
+    /// Keeps the canvas as a picture file under a name that `src` attributes and Gl.picture understand: "pen:NAME".
+    fn publish(canvas: u32, name: [u8]) = "sc_pen_publish"
+    fn unpublish(name: [u8]) = "sc_pen_unpublish"
+    /// 1 as soon as the fonts of the page are there.
+    fn fonts_ready() -> u32 = "sc_fonts_ready"
+}
+
+/// The two faces, with what stands in for them.
+pub const NAMES: str = "\"Aref Ruqaa\", \"Aref Ruqaa Fallback\", Georgia, serif"
+pub const FIGURES: str = "\"Fira Sans\", \"Fira Sans Fallback\", Helvetica, Arial, sans-serif"

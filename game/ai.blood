@@ -1,0 +1,531 @@
+/// Computer-controlled Sultans. Armies are re-evaluated every few hours, the economy and diplomacy once a day.
+/// Every realm except the player's runs through here. They know what the player could know as well, and pay for everything.
+namespace sultan.ai
+
+/// A war in preparation: the troops gather at the border before it is declared.
+@derive(Copy)
+struct Plan {
+    target: i64
+    /// Province where the troops gather.
+    rally: i64
+    /// Hour at which the plan is given up.
+    until: i64
+}
+
+/// What a realm at war knows about the map. Strengths are those of `Army.power`.
+struct Front {
+    /// Provinces its armies may enter.
+    open: Vec<bool>
+    /// Enemies in each province, and enemies marching to it.
+    foe: Vec<f64>
+    coming: Vec<f64>
+    /// The strongest enemy host one short march away.
+    near: Vec<f64>
+    /// Friends in each province, and own armies already sent there.
+    help: Vec<f64>
+    sent: Vec<f64>
+}
+
+pub struct RealmAi {
+    priv plans: Map<i64, Plan>
+    /// Armies that rest until they are fit again.
+    priv resting: Set<i64>
+}
+
+/// An army only seeks battle when it is this much stronger than it needs to be.
+const MARGIN: f64 = 1.15
+/// How much weaker than that it may turn out to be before it gives up what it has begun.
+const TRUST: f64 = 1.4
+/// Marches shorter than this let a host fall upon a neighbour before he can leave, in hours.
+const SHORT_MARCH: f64 = 16.0
+
+const REASONS: [str; 6] = ["Border dispute", "Insult to the throne", "Ancient claim", "Trade rivalry", "Holy duty", "Grudge of 1609"]
+
+priv fn at(id: i64) -> u64 { id.to_u64() }
+
+pub fn RealmAi.new() -> RealmAi { RealmAi { plans: Map.new(), resting: Set.new() } }
+
+pub fn RealmAi.update(mut ai: RealmAi, mut sim: sultan.sim.Sim) {
+    for r in 0..sim.realms.len().to_i64() {
+        if !sim.realms[at(r)].alive || r == sim.player { continue }
+        if (sim.hour + r) % 3 == 0 { armies(mut ai, mut sim, r) }
+        if (sim.hour + r * 3) % 24 == 0 {
+            economy(mut sim, r)
+            diplomacy(mut ai, mut sim, r)
+        }
+    }
+}
+
+priv fn armies(mut ai: RealmAi, mut sim: sultan.sim.Sim, realm: i64) {
+    // merge idle stacks sharing a province
+    let own: Vec<i64> = [a.id for a in sim.armies if a.realm == realm]
+    for id in own {
+        let .Some(i) = sim.army_at(id) else { continue }
+        if sim.armies[i].path.is_empty() && !sim.armies[i].in_battle && !sim.armies[i].retreating { let _ = sim.merge(id) }
+    }
+    let enemies: Vec<i64> = [r.id for r in sim.realms if r.alive && sim.hostile(realm, r.id)]
+    let mine: Vec<i64> = [a.id for a in sim.armies if a.realm == realm && !a.in_battle && !a.retreating]
+    if mine.is_empty() { return }
+    if enemies.is_empty() { garrison(ai, mut sim, realm, mine) } else { campaign(mut ai, mut sim, realm, enemies, move mine) }
+}
+
+/// In peace the troops rest where they stand, unless a war is being prepared. Marching costs them their recovery.
+priv fn garrison(ai: RealmAi, mut sim: sultan.sim.Sim, realm: i64, mine: Vec<i64>) {
+    let plan = ai.plans.get_cloned(realm)
+    for id in mine {
+        let .Some(i) = sim.army_at(id) else { continue }
+        let abroad = sim.provinces[at(sim.armies[i].province)].owner != realm
+        if plan is .Some(p) {
+            // the goal of an army without a path is where it stands
+            if sim.armies[i].goal() == p.rally { continue }
+            if sim.order(id, p.rally, []) { continue }
+        }
+        if abroad && sim.armies[i].path.is_empty() {
+            let home = sim.capital_of(realm)
+            let _ = sim.order(id, home, [])
+        }
+    }
+}
+
+/// Hours of marching from a province to every other. `open` and `detour` may be empty.
+priv fn hours_from(sim: sultan.sim.Sim, realm: i64, from: i64, open: [bool], detour: [f64]) -> Vec<f64> {
+    let n = sim.provinces.len()
+    let out = Vec.filled<f64>(n, sultan.number.INFINITY)
+    let done = Vec.filled<bool>(n, false)
+    out[at(from)] = 0.0
+    loop {
+        let u: i64 = -1
+        let least = sultan.number.INFINITY
+        for i in 0..n {
+            if !done[i] && out[i] < least {
+                u = i.to_i64()
+                least = out[i]
+            }
+        }
+        if u < 0 { break }
+        done[at(u)] = true
+        let extra = if detour.is_empty() { 0.0 } else { detour[at(u)] }
+        for v in sim.around(u) {
+            if done[at(v)] { continue }
+            if !(if open.is_empty() { sim.can_enter(realm, v) } else { open[at(v)] }) { continue }
+            let h = least + sim.edge_hours(u, v) + extra
+            if h < out[at(v)] { out[at(v)] = h }
+        }
+    }
+    out
+}
+
+priv fn survey(sim: sultan.sim.Sim, realm: i64, enemies: Vec<i64>) -> Front {
+    let n = sim.provinces.len()
+    let front = Front {
+        open: [sim.can_enter(realm, p.id) for p in sim.provinces],
+        foe: Vec.filled<f64>(n, 0.0),
+        coming: Vec.filled<f64>(n, 0.0),
+        near: Vec.filled<f64>(n, 0.0),
+        help: Vec.filled<f64>(n, 0.0),
+        sent: Vec.filled<f64>(n, 0.0),
+    }
+    for b in sim.armies {
+        let power = b.power()
+        if enemies.contains(b.realm) {
+            // a beaten army is no danger until it has rallied
+            if b.retreating { power *= 0.4 }
+            front.foe[at(b.province)] += power
+            if !b.path.is_empty() && !b.retreating { front.coming[at(b.goal())] += power }
+        } else if b.realm != realm && !b.retreating && sim.friendly(realm, b.realm) {
+            front.help[at(b.goal())] += power
+        } else if b.realm == realm && b.in_battle {
+            front.help[at(b.province)] += power
+        }
+    }
+    for u in 0..n {
+        if front.foe[u] == 0.0 { continue }
+        for v in sim.around(u.to_i64()) {
+            if sim.edge_hours(u.to_i64(), v) < SHORT_MARCH { front.near[at(v)] = sultan.number.max(front.near[at(v)], front.foe[u]) }
+        }
+    }
+    front
+}
+
+/// Strength it takes to beat `foe` in a province. Losses fall with the ground, so its worth grows with the root of it.
+priv fn needed(sim: sultan.sim.Sim, realm: i64, pid: i64, foe: f64) -> f64 {
+    let holder = sim.provinces[at(pid)].controller
+    let ground = std.f64.sqrt(sim.ground(pid))
+    if sim.friendly(realm, holder) { return foe / ground * MARGIN }
+    foe * (if sim.hostile(realm, holder) { ground } else { 1.0 }) * MARGIN
+}
+
+priv fn worth(sim: sultan.sim.Sim, pid: i64) -> f64 {
+    let p = sim.provinces[at(pid)]
+    let d = sim.world.provinces[at(pid)]
+    let seat = p.controller >= 0 && sim.realms[at(p.controller)].capital == pid
+    (d.cities * 3).to_f64() + d.ports.to_f64() + p.dev.to_f64() * 0.4 + (if seat { 9.0 } else { 0.0 })
+}
+
+/// War: every army takes the most useful thing it can win, and those that can win nothing join the main host.
+priv fn campaign(mut ai: RealmAi, mut sim: sultan.sim.Sim, realm: i64, enemies: Vec<i64>, move mine: Vec<i64>) {
+    let n = sim.provinces.len()
+    let front = survey(sim, realm, enemies)
+    let strongest: f64 = 0.0
+    for f in front.foe { strongest = sultan.number.max(strongest, f) }
+    let ranked: Vec<(f64, i64)> = []
+    for id in mine {
+        if sim.army_at(id) is .Some(i) { ranked.push((sim.armies[i].power(), id)) }
+    }
+    ranked.sort_by { a, b => sultan.number.falling(a.0, b.0) }
+    let host = ranked[0].1
+    let queue: Vec<i64> = [r.1 for r in ranked]
+    let count = queue.len()
+    let head: u64 = 0
+    while head < queue.len() {
+        let id = queue[head]
+        head += 1
+        let .Some(i) = sim.army_at(id) else { continue }
+        let power = sim.armies[i].power()
+        let goal = sim.armies[i].goal()
+        // on the road it keeps to its orders until the next province, unless a stronger enemy stands ahead
+        if !sim.armies[i].path.is_empty() && sim.armies[i].progress > 0.0 {
+            let clear = true
+            for pid in [sim.armies[i].path[0], goal] {
+                let k = at(pid)
+                if !(needed(sim, realm, pid, front.foe[k]) <= (power + front.help[k] + front.sent[k]) * TRUST) { clear = false }
+            }
+            if clear {
+                front.sent[at(goal)] += power
+                continue
+            }
+        }
+        // marching through a stronger enemy means fighting him
+        let detour = Vec.filled<f64>(n, 0.0)
+        for k in 0..n {
+            if front.foe[k] != 0.0 && needed(sim, realm, k.to_i64(), front.foe[k]) > power { detour[k] = 90.0 }
+        }
+        let hours = hours_from(sim, realm, sim.armies[i].province, front.open, detour)
+
+        if sim.armies[i].morale < 0.5 || sim.armies[i].men < sim.armies[i].max * 0.3 {
+            let _ = ai.resting.insert(id)
+        } else if sim.armies[i].morale > 0.85 {
+            let _ = ai.resting.remove(id)
+        }
+        let target = if ai.resting.contains(id) { -1 } else { objective(sim, realm, sim.armies[i], power, front, hours, goal) }
+        if target < 0 { target = refuge(sim, realm, id, power, front, hours, host, goal) }
+        if target < 0 { continue }
+        let t = at(target)
+        front.sent[t] += power
+        if target != goal { let _ = sim.order(id, target, detour) }
+
+        // a host with nothing to fear sends out half its men to take more land at once
+        if sim.armies[i].men >= 4.0 * sultan.sim.REGIMENT && sim.armies[i].province == target && front.foe[t] == 0.0 && front.near[t] == 0.0 && sim.armies[i].power() > strongest * 1.7 && count < 7 && sim.hostile(realm, sim.provinces[t].controller) {
+            if sim.split(id) is .Some(other) {
+                count += 1
+                queue.push(other)
+            }
+        }
+    }
+}
+
+priv fn objective(sim: sultan.sim.Sim, realm: i64, a: sultan.sim.Army, power: f64, front: Front, hours: Vec<f64>, goal: i64) -> i64 {
+    let best: i64 = -1
+    let most = -sultan.number.INFINITY
+    for p in sim.provinces {
+        let pid = p.id
+        let k = at(pid)
+        if hours[k] > 200.0 { continue }
+        let ours = sim.friendly(realm, p.controller)
+        let trust = if pid == goal { TRUST } else { 1.0 }
+        let foe = if ours { front.foe[k] + front.coming[k] } else { front.foe[k] }
+        let along = front.help[k] + front.sent[k]
+        let score: f64 = 0.0
+        if foe > 0.0 {
+            let need = needed(sim, realm, pid, foe)
+            if (power + along) * trust < need { continue }
+            // enough of us are there already
+            if along > need * (if pid == goal { 2.0 } else { 1.3 }) { continue }
+            score = 10.0 + sultan.number.min(10.0, foe / power * 12.0) + (if ours { 8.0 + worth(sim, pid) } else { 0.0 }) + (if ours && p.siege is .Some(_) { 4.0 } else { 0.0 })
+        } else if sim.hostile(realm, p.controller) {
+            let pace = sultan.number.min(3.0, std.f64.sqrt(a.men / sultan.sim.REGIMENT))
+            let left = (10 + p.forts * 25 + sim.world.provinces[k].cities * 6).to_f64()
+            if p.siege is .Some(siege) && siege.realm == realm && a.province == pid { left = siege.needed - siege.progress }
+            score = 8.0 + worth(sim, pid) + (if p.owner == realm { 5.0 } else { 0.0 }) - left / pace / 8.0
+            if front.sent[k] != 0.0 { score -= 9.0 }
+        } else {
+            continue
+        }
+        // someone stronger stands ready to fall upon us there
+        if front.near[k] > foe && needed(sim, realm, pid, front.near[k]) > (power + along) * MARGIN * trust { score -= 14.0 }
+        score -= hours[k] / 8.0
+        if pid == goal { score += 6.0 } // no dithering
+        if score > most {
+            best = pid
+            most = score
+        }
+    }
+    if most > -6.0 { best } else { -1 }
+}
+
+priv fn danger(sim: sultan.sim.Sim, realm: i64, front: Front, pid: i64) -> f64 {
+    let k = at(pid)
+    needed(sim, realm, pid, sultan.number.max(front.foe[k] + front.coming[k], front.near[k])) / MARGIN
+}
+
+/// Where an army goes that can win nothing by itself: to the main host, or if it is the host, to ground it can hold.
+priv fn refuge(sim: sultan.sim.Sim, realm: i64, id: i64, power: f64, front: Front, hours: Vec<f64>, host: i64, goal: i64) -> i64 {
+    if host != id && sim.army_at(host) is .Some(h) {
+        let rally = sim.armies[h].goal()
+        let trust = if rally == goal { TRUST } else { 1.0 }
+        if hours[at(rally)] < 150.0 && danger(sim, realm, front, rally) < (power + sim.armies[h].power()) * trust { return rally }
+    }
+    let best: i64 = -1
+    let most = -sultan.number.INFINITY
+    for p in sim.provinces {
+        let k = at(p.id)
+        if hours[k] > 90.0 || front.foe[k] != 0.0 || !sim.friendly(realm, p.controller) { continue }
+        let risk = danger(sim, realm, front, p.id) / (power + front.help[k] + front.sent[k])
+        let score = -hours[k] / 10.0 - sultan.number.max(0.0, risk - 0.9) * 25.0 + sim.ground(p.id) * 3.0 + worth(sim, p.id) * 0.3 + (if p.id == goal { 6.0 } else { 0.0 })
+        if score > most {
+            best = p.id
+            most = score
+        }
+    }
+    best
+}
+
+priv fn economy(mut sim: sultan.sim.Sim, realm: i64) {
+    let r = at(realm)
+    let owned: Vec<i64> = [p.id for p in sim.provinces if p.owner == realm && p.controller == realm]
+    if owned.is_empty() { return }
+    let queued: u64 = 0
+    for p in sim.provinces { queued += p.queue.count({ q => q.realm == realm && q.kind == .Regiment }) }
+    let desired = (1500.0 + sim.owned_count(realm).to_f64() * 520.0) * (if sim.at_war(realm) { 1.5 } else { 1.0 }) + sultan.number.max(0.0, sim.realms[r].gold - 400.0) * 20.0
+    let net = sim.income(realm).net
+    for round in 0..6u64 {
+        let planned = sim.realm_men(realm) + queued.to_f64() * sultan.sim.REGIMENT + round.to_f64() * sultan.sim.REGIMENT
+        if !(planned < desired && sim.realms[r].gold > sultan.sim.REGIMENT_GOLD + 10.0 && sim.realms[r].manpower > sultan.sim.REGIMENT && net > 0.5) { break }
+        let spot: i64 = -1
+        let most: f64 = 0.0
+        for pid in owned {
+            if !sim.can_build(realm, pid, .Regiment).is_empty() { continue }
+            let score = border_score(sim, realm, pid)
+            if spot < 0 || score > most {
+                spot = pid
+                most = score
+            }
+        }
+        if spot < 0 { break }
+        let _ = sim.build(realm, spot, .Regiment)
+    }
+    if sim.realms[r].gold > 140.0 {
+        let border: Vec<i64> = []
+        for pid in owned {
+            if border_score(sim, realm, pid) > 0.0 && sim.can_build(realm, pid, .Fort).is_empty() && sim.provinces[at(pid)].forts < 2 { border.push(pid) }
+        }
+        if !border.is_empty() && sim.rand() < 0.4 {
+            let k = std.f64.floor(sim.rand() * border.len().to_f64()).to_u64()
+            let _ = sim.build(realm, border[k], .Fort)
+        } else {
+            let dev: Vec<(f64, i64)> = []
+            for pid in owned {
+                if !sim.can_build(realm, pid, .Develop).is_empty() { continue }
+                dev.push((sim.world.provinces[at(pid)].cities.to_f64() + sim.provinces[at(pid)].dev.to_f64() * 0.2, pid))
+            }
+            dev.sort_by { a, b => sultan.number.falling(a.0, b.0) }
+            let most = 1 + std.f64.floor(sim.realms[r].gold / 300.0).to_u64()
+            for i in 0..std.num.min(most, dev.len()) { let _ = sim.build(realm, dev[i].1, .Develop) }
+        }
+    }
+    if sim.realms[r].gold > 90.0 {
+        for pid in 0..sim.provinces.len().to_i64() {
+            if sim.provinces[at(pid)].owner < 0 && sim.can_build(realm, pid, .Colonize).is_empty() {
+                let _ = sim.build(realm, pid, .Colonize)
+                break
+            }
+        }
+    }
+}
+
+priv fn border_score(sim: sultan.sim.Sim, realm: i64, pid: i64) -> f64 {
+    let s: f64 = 0.0
+    for n in sim.around(pid) {
+        let o = sim.provinces[at(n)].controller
+        if o == realm { continue }
+        s += if sim.hostile(realm, o) { 3.0 } else if o >= 0 && !sim.allied(realm, o) { 1.0 } else { 0.0 }
+    }
+    s + (if sim.world.provinces[at(pid)].cities > 0 { 0.5 } else { 0.0 })
+}
+
+/// Realms whose land touches this one's, in the order in which they are found.
+priv fn neighbours(sim: sultan.sim.Sim, realm: i64) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for p in sim.provinces {
+        if p.owner != realm { continue }
+        for n in sim.around(p.id) {
+            let o = sim.provinces[at(n)].owner
+            if o >= 0 && o != realm && !out.contains(o) { out.push(o) }
+        }
+    }
+    out
+}
+
+priv fn diplomacy(mut ai: RealmAi, mut sim: sultan.sim.Sim, realm: i64) {
+    // peace
+    let before = sim.wars.clone()
+    for old in before {
+        let w = match sim.war_at(old.id) {
+            .Some(i) => sim.wars[i].clone(),
+            .None => old.clone(),
+        }
+        if w.leader_a != realm && w.leader_d != realm { continue }
+        let attacks = w.leader_a == realm
+        let score = if attacks { w.score } else { -w.score }
+        let other = if attacks { w.leader_d } else { w.leader_a }
+        let length = sim.hour - w.start
+        let kind: Option<sultan.sim.Terms> = if score >= 40.0 || (score >= 20.0 && length > 12 * 24) {
+            .Some(.Demands)
+        } else if score <= -50.0 || (score <= -25.0 && sim.realms[at(realm)].exhaustion > 30.0) {
+            .Some(.Surrender)
+        } else if length > 24 * 24 && std.f64.abs(score) < 20.0 {
+            .Some(.White)
+        } else {
+            .None
+        }
+        let .Some(terms) = kind else { continue }
+        if other == sim.player {
+            if !sim.offers.any({ o => o.war == w.id }) { sim.offers.push(sultan.sim.Offer { war: w.id, from: realm, to: other, kind: terms }) }
+            continue
+        }
+        if sim.peace_acceptance(w, realm, terms) {
+            let winner: Option<sultan.sim.Side> = match terms {
+                .White => .None,
+                .Demands => if attacks { .Some(.Attackers) } else { .Some(.Defenders) },
+                .Surrender => if attacks { .Some(.Defenders) } else { .Some(.Attackers) },
+            }
+            sim.make_peace(w.id, terms, winner)
+        }
+    }
+
+    // join allies' defensive wars that started while we were busy
+    for i in 0..sim.wars.len() {
+        if sim.wars[i].has(realm) { continue }
+        let id = sim.wars[i].id
+        if sim.allied(realm, sim.wars[i].leader_d) && !sim.allied(realm, sim.wars[i].leader_a) { sim.join_war(realm, id, .Defenders) }
+    }
+
+    ambition(mut ai, mut sim, realm)
+
+    // alliances between friendly AIs facing a common threat
+    for o in 0..sim.realms.len().to_i64() {
+        if !sim.realms[at(o)].alive || o == realm || o == sim.player || sim.allied(realm, o) || sim.hostile(realm, o) { continue }
+        if sim.relation(realm, o) > 55.0 && sim.rand() < 0.08 {
+            sim.pacts.insert(sultan.sim.pair_key(realm, o), .Alliance)
+            let text = "${sim.realms[at(realm)].name} and ${sim.realms[at(o)].name} formed an alliance."
+            sim.add_log(text, .Info, -1)
+        }
+    }
+}
+
+/// Chooses whom to attack, gathers the troops at his border and declares war once they stand there.
+priv fn ambition(mut ai: RealmAi, mut sim: sultan.sim.Sim, realm: i64) {
+    let r = at(realm)
+    if sim.at_war(realm) || sim.realms[r].exhaustion > 25.0 {
+        let _ = ai.plans.remove(realm)
+        return
+    }
+    if ai.plans.get_cloned(realm) is .Some(plan) {
+        let gathered: f64 = 0.0
+        for a in sim.armies {
+            if a.realm == realm && a.province == plan.rally { gathered += a.men }
+        }
+        if odds(sim, realm, plan.target) < 1.15 || sim.hour > plan.until || !sim.can_declare_war(realm, plan.target).is_empty() || sim.provinces[at(plan.rally)].controller != realm {
+            let _ = ai.plans.remove(realm)
+        } else if gathered > sim.realm_men(realm) * 0.75 {
+            let _ = ai.plans.remove(realm)
+            let why = REASONS[std.f64.floor(sim.rand() * 6.0).to_u64()].clone()
+            let name = "$why (${sim.realms[r].land} vs ${sim.realms[at(plan.target)].land})"
+            let war = sim.declare_war(realm, plan.target, name)
+            if war is .Some(_) && plan.target == sim.player {
+                let text = "${sim.realms[r].name} has declared war on you!"
+                sim.add_log(text, .Bad, -1)
+            }
+        }
+        return
+    }
+    if sim.hour - sim.realms[r].last_war < 12 * 24 || sim.rand() > 0.22 { return }
+    let best: i64 = -1
+    let most: f64 = 0.0
+    for o in neighbours(sim, realm) {
+        if !sim.can_declare_war(realm, o).is_empty() || sim.relation(realm, o) >= 15.0 { continue }
+        let chance = odds(sim, realm, o)
+        if chance < 1.3 { continue }
+        let gain: i64 = 0
+        for p in sim.provinces {
+            if p.owner == o { gain += 1 + sim.world.provinces[at(p.id)].cities * 2 }
+        }
+        let score = sultan.number.min(chance, 3.0) * (1.0 + std.num.min(gain, 30).to_f64() / 15.0)
+        if score > most {
+            best = o
+            most = score
+        }
+    }
+    if best < 0 { return }
+    let gather = rally(mut sim, realm, best)
+    if gather >= 0 { ai.plans.insert(realm, Plan { target: best, rally: gather, until: sim.hour + 20 * 24 }) }
+}
+
+/// Own strength against that of a victim with everyone who would come to his aid, less what a third neighbour ties down.
+priv fn odds(sim: sultan.sim.Sim, realm: i64, target: i64) -> f64 {
+    let friends: f64 = 0.0
+    let helpers: f64 = 0.0
+    let lurking: f64 = 0.0
+    let around = neighbours(sim, realm)
+    for x in sim.realms {
+        if !x.alive || x.id == realm || x.id == target { continue }
+        let ours = sim.allied(realm, x.id)
+        let theirs = sim.allied(target, x.id)
+        let men = sim.realm_men(x.id)
+        if x.id != sim.player && ours && !theirs && sim.relation(realm, x.id) > 30.0 { friends += men }
+        if theirs && !ours { helpers += men }
+        if around.contains(x.id) && sim.pact(realm, x.id) is .None && sim.relation(realm, x.id) < -10.0 && sim.truce_until(realm, x.id) < sim.hour && !sim.at_war(x.id) { lurking = sultan.number.max(lurking, men) }
+    }
+    let ours = sim.realm_men(realm) + friends * 0.5
+    // a victim who is already fighting cannot turn all his troops on us
+    let theirs = sim.realm_men(target) * (if sim.at_war(target) { 0.65 } else { 1.0 }) + helpers * 0.85
+    let bound = sim.pact(realm, target) is .Some(.NonAggression)
+    (ours - lurking * 0.2) / sultan.number.max(500.0, theirs) * (if bound { 0.6 } else { 1.0 })
+}
+
+/// Own province at the border from which the victim's capital is reached soonest.
+priv fn rally(mut sim: sultan.sim.Sim, realm: i64, target: i64) -> i64 {
+    let seat = at(sim.capital_of(target))
+    let own = sim.capital_of(realm)
+    let home = hours_from(sim, realm, own, [], [])
+    let best: i64 = -1
+    let least = sultan.number.INFINITY
+    for p in sim.provinces {
+        let k = at(p.id)
+        if p.owner != realm || p.controller != realm || home[k] == sultan.number.INFINITY { continue }
+        let d = sim.world.provinces[k]
+        let land = d.n.any({ n => sim.provinces[at(n)].owner == target })
+        if !land && !d.sea.any({ n => sim.provinces[at(n)].owner == target }) { continue }
+        let goal = sim.world.provinces[seat]
+        let far = sultan.number.hypot(d.x - goal.x, d.y - goal.y) / 8.0 + home[k] * 0.4 + (if land { 0.0 } else { 12.0 })
+        if far < least {
+            best = p.id
+            least = far
+        }
+    }
+    best
+}
+
+// ---------- how an AI realm answers the player's proposals ----------
+
+pub fn accepts_alliance(sim: sultan.sim.Sim, ai: i64, player: i64) -> bool {
+    sim.relation(ai, player) >= 40.0 && !sim.hostile(ai, player) && !sim.realms.any({ r => r.alive && sim.allied(ai, r.id) && sim.hostile(player, r.id) })
+}
+
+pub fn accepts_non_aggression(sim: sultan.sim.Sim, ai: i64, player: i64) -> bool {
+    sim.relation(ai, player) >= 10.0 && !sim.hostile(ai, player)
+}
+
+pub fn accepts_trade(sim: sultan.sim.Sim, ai: i64, player: i64) -> bool {
+    sim.relation(ai, player) >= 0.0 && !sim.hostile(ai, player)
+}

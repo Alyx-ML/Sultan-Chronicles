@@ -1,0 +1,226 @@
+/// Making a ruler: after the realm come the name and the banner. The map and the dossier show every change at once.
+namespace sultan.creator
+
+priv fn at(id: i64) -> u64 { id.to_u64() }
+
+/// Without spaces around it, and with single ones inside.
+pub fn tidy(text: str) -> str { std.text.join([w.clone() for w in text.split(" ") if !w.is_empty()], " ") }
+
+/// Colours of the other living Sultans, which a new banner must not be mistaken for.
+pub fn rival_colors(sim: sultan.sim.Sim, realm: i64) -> Vec<str> { [r.color.clone() for r in sim.realms if r.alive && r.id != realm] }
+
+/// What the player had made fits another realm too, except for its land and a colour a neighbour already has.
+pub fn draft_for(sim: sultan.sim.Sim, realm: i64, move before: Option<sultan.heraldry.Identity>, old_ruler: str) -> sultan.heraldry.Identity {
+    let color = sim.world.realms[at(realm)].color.clone()
+    let atlas_land = sultan.sim.land_of(sim.world.realms[at(realm)].name)
+    let own: Option<sultan.heraldry.Identity> = if before is .Some(_) { before } else { sultan.save.read_ruler(old_ruler) }
+    let out = sultan.heraldry.Identity { ruler: "", title: "Sultan", land: atlas_land, arms: sultan.heraldry.atlas_arms(realm, color) }
+    if own is .Some(was) {
+        out.ruler = was.ruler.clone()
+        out.title = was.title.clone()
+        out.arms = was.arms.clone()
+        let land = std.text.lower(tidy(was.land))
+        let taken = false
+        for r in sim.world.realms { if std.text.lower(sultan.sim.land_of(r.name)) == land { taken = true } }
+        if !land.is_empty() && !taken { out.land = was.land.clone() }
+    }
+    let free = sultan.heraldry.field_choices(color, rival_colors(sim, realm)).any({ c => c.color == out.arms.field })
+    if !free {
+        let old = out.arms.field.clone()
+        out.arms = sultan.heraldry.settle(sultan.heraldry.Arms { field: color, ..out.arms.clone() }, .Some(old))
+    }
+    out
+}
+
+/// Why the ruler cannot be used yet, or nothing.
+pub fn problem_of(g: sultan.game.Game, d: sultan.heraldry.Identity) -> str {
+    if tidy(d.ruler).is_empty() { return "Your ruler needs a name." }
+    let land = std.text.lower(tidy(d.land))
+    if land.is_empty() { return "Your realm needs a name." }
+    for r in g.sim.realms {
+        if r.id != g.preview && std.text.lower(r.land) == land { return "${r.name} already rules a realm with that name." }
+    }
+    ""
+}
+
+/// The ruler as the game takes it.
+pub fn finished(d: sultan.heraldry.Identity) -> sultan.heraldry.Identity {
+    sultan.heraldry.Identity { ruler: tidy(d.ruler), land: tidy(d.land), ..d.clone() }
+}
+
+/// The realm wears the new name and banner while they are being made.
+pub fn wear(mut g: sultan.game.Game, f: sultan.face.Face) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    let .Some(d) = f.draft else { return }
+    let worn = finished(d)
+    if worn.land.is_empty() { worn.land = " " }
+    let realm = g.preview
+    g.dress(realm, .Some(worn))
+}
+
+priv fn step_button(mut s: sultan.dom.Sheet, f: sultan.face.Face, step: sultan.act.Step, number: str, label: str, closed: bool) {
+    s.open("li", "")
+    if closed {
+        s.open("button", "")
+        s.attr("type", "button")
+    } else { sultan.parts.press(mut s, "", .Step(step)) }
+    if step == f.step { s.attr("aria-current", "step") }
+    s.flag("aria-disabled", closed)
+    s.leaf("b", "", number)
+    s.text(label)
+    s.close()
+    s.close()
+}
+
+pub fn creator(mut s: sultan.dom.Sheet, g: sultan.game.Game, f: sultan.face.Face) {
+    let .Some(draft) = f.draft else { return }
+    let problem = problem_of(g, draft)
+    s.open("section", "sc-panel sc-creator")
+    s.key("creator")
+    s.attr("aria-label", "Create your ruler")
+    s.attr("style", sultan.parts.realm_style(draft.arms.field))
+    s.open("header", "")
+    s.leaf("h1", "", "Create your ruler")
+    s.open("ol", "sc-steps")
+    step_button(mut s, f, .Realm, "1", "Realm", false)
+    step_button(mut s, f, .Ruler, "2", "Ruler", false)
+    step_button(mut s, f, .Banner, "3", "Banner", !problem.is_empty())
+    s.close()
+    s.close()
+    let naming = f.step == .Ruler
+    if naming { ruler_step(mut s, f, draft, problem) } else { banner_step(mut s, g, draft.arms) }
+    s.open("footer", "")
+    sultan.parts.button(mut s, "back", "Back", sultan.parts.Look { tone: "plain" }, .Step(if naming { .Realm } else { .Ruler }))
+    sultan.parts.button(mut s, "surprise", "Surprise me", sultan.parts.Look {}, .Surprise)
+    if naming {
+        sultan.parts.button(mut s, "next", "Next: banner", sultan.parts.Look { tone: "primary", reason: problem }, .Step(.Banner))
+    } else {
+        sultan.parts.button(mut s, "start", "Start game", sultan.parts.Look { tone: "primary", reason: problem }, .Start)
+    }
+    s.close()
+    s.close()
+}
+
+/// A line to type into. `focus` gives it the focus when it appears.
+priv fn input(mut s: sultan.dom.Sheet, value: str, most: u64, placeholder: str, focus: bool, move act: sultan.act.Act) {
+    s.open("input", "")
+    s.attr("type", "text")
+    s.attr("value", value)
+    s.attr("maxlength", "$most")
+    if !placeholder.is_empty() { s.attr("placeholder", placeholder) }
+    s.attr("autocomplete", "off")
+    s.attr("spellcheck", "false")
+    s.on(sultan.dom.INPUT, move act)
+    s.on(sultan.dom.KEY, .FormKey)
+    s.on(sultan.dom.BLUR, .Left)
+    if focus { s.focus() }
+    s.close()
+}
+
+priv fn ruler_step(mut s: sultan.dom.Sheet, f: sultan.face.Face, draft: sultan.heraldry.Identity, problem: str) {
+    s.open("div", "sc-scroll sc-panel-body")
+    s.key("ruler")
+    s.open("label", "sc-field")
+    s.leaf("span", "", "Name of your ruler")
+    input(mut s, draft.ruler, sultan.heraldry.RULER_LENGTH, "Zaynab the Bold", true, .Ruler)
+    s.close()
+    s.open("div", "sc-field")
+    s.open("span", "")
+    s.attr("id", "sc-title-choice")
+    s.text("Title")
+    s.close()
+    s.open("div", "sc-options")
+    s.attr("role", "group")
+    s.attr("aria-labelledby", "sc-title-choice")
+    for t in sultan.heraldry.TITLES {
+        sultan.parts.press(mut s, "", .Title(t.clone()))
+        s.key(t)
+        s.says("aria-pressed", t == draft.title)
+        s.text(t)
+        s.close()
+    }
+    s.close()
+    s.close()
+    s.open("label", "sc-field")
+    s.leaf("span", "", "Name of your realm")
+    input(mut s, draft.land, sultan.heraldry.LAND_LENGTH, "", false, .Land)
+    s.leaf("small", "", "Written across your land on the map.")
+    s.close()
+    s.open("p", "sc-field-problem")
+    s.attr("role", "status")
+    s.tone("bad")
+    if f.left || !draft.ruler.is_empty() { s.text(problem) }
+    s.close()
+    s.close()
+}
+
+/// Starts one of the designs to choose from; its picture follows, and `close`.
+priv fn choice(mut s: sultan.dom.Sheet, label: str, on: bool, move act: sultan.act.Act) {
+    sultan.parts.press(mut s, "", move act)
+    s.key(label)
+    s.attr("aria-label", label)
+    s.says("aria-pressed", on)
+    s.say("design:$label", .Top, label)
+}
+
+priv fn designs(mut s: sultan.dom.Sheet, columns: str) {
+    s.open("div", "sc-designs")
+    s.attr("data-columns", columns)
+}
+
+@derive(Copy, Eq)
+enum Part { Field, Second, Charge }
+
+priv fn swatches(mut s: sultan.dom.Sheet, label: str, value: str, options: Vec<sultan.heraldry.Swatch>, part: Part) {
+    s.open("div", "sc-swatches")
+    s.attr("role", "group")
+    s.attr("aria-label", "$label colour")
+    s.leaf("span", "", label)
+    s.open("div", "")
+    for o in options {
+        let color = o.color.clone()
+        sultan.parts.press(mut s, "", match part {
+            .Field => .Field(color),
+            .Second => .Second(color),
+            .Charge => .Charge(color),
+        })
+        s.key(o.name)
+        s.attr("aria-label", o.name)
+        s.says("aria-pressed", o.color == value)
+        s.attr("style", "background: ${o.color}")
+        s.say("swatch:$label:${o.name}", .Top, o.name)
+        s.close()
+    }
+    s.close()
+    s.close()
+}
+
+priv fn banner_step(mut s: sultan.dom.Sheet, g: sultan.game.Game, arms: sultan.heraldry.Arms) {
+    s.open("div", "sc-scroll sc-panel-body")
+    s.key("banner")
+    sultan.parts.section(mut s, "Pattern", sultan.heraldry.pattern_name(arms.pattern))
+    designs(mut s, "4")
+    for i in 0..sultan.heraldry.PATTERNS {
+        choice(mut s, sultan.heraldry.pattern_name(i), i == arms.pattern, .Pattern(i))
+        sultan.parts.banner(mut s, sultan.heraldry.field_svg(sultan.heraldry.Arms { pattern: i, ..arms.clone() }), 58.0, false)
+        s.close()
+    }
+    s.close()
+    s.close()
+    sultan.parts.section(mut s, "Emblem", sultan.heraldry.emblem_name(arms.emblem))
+    designs(mut s, "6")
+    for i in 0..sultan.heraldry.EMBLEMS {
+        choice(mut s, sultan.heraldry.emblem_name(i), i == arms.emblem, .Emblem(i))
+        s.html("<svg width=\"36\" height=\"36\" viewBox=\"10 0 40 40\" aria-hidden=\"true\"><g>${sultan.heraldry.emblem_drawing(i, "currentColor", "currentColor")}</g></svg>")
+        s.close()
+    }
+    s.close()
+    s.close()
+    sultan.parts.section(mut s, "Colours", "")
+    let own = g.sim.world.realms[at(g.preview)].color.clone()
+    swatches(mut s, "Realm", arms.field, sultan.heraldry.field_choices(own, rival_colors(g.sim, g.preview)), .Field)
+    swatches(mut s, "Pattern", arms.second, sultan.heraldry.second_choices(arms), .Second)
+    swatches(mut s, "Emblem", arms.charge, sultan.heraldry.charge_choices(arms), .Charge)
+    s.leaf("p", "sc-note", "Only colours that stand out from your rivals are offered.")
+    s.close()
+    s.close()
+}

@@ -1,0 +1,586 @@
+/// The six screens that slide in from the left.
+namespace sultan.panels
+
+priv fn at(id: i64) -> u64 { id.to_u64() }
+
+pub fn title_of(panel: sultan.state.PanelId) -> str {
+    match panel {
+        .Realm => "Realm",
+        .Armies => "Armies",
+        .Diplomacy => "Diplomacy",
+        .Wars => "Wars",
+        .Ledger => "Ledger",
+        .Chronicle => "Chronicle",
+    }
+}
+
+pub fn side_panel(mut s: sultan.dom.Sheet, mut g: sultan.game.Game, f: sultan.face.Face, panel: sultan.state.PanelId) needs { sultan.page.Page } {
+    let me = g.sim.player
+    let title = title_of(panel)
+    s.open("section", "sc-panel sc-side")
+    s.key("panel:$title")
+    s.flag("data-wide", panel == .Ledger)
+    s.flag("data-paper", panel == .Ledger || panel == .Chronicle)
+    s.attr("style", sultan.parts.realm_style(g.sim.realms[at(me)].color))
+    s.attr("aria-label", title)
+    s.open("header", "sc-panel-head")
+    s.leaf("h2", "sc-cartouche", if panel == .Realm { g.sim.realms[at(me)].name.clone() } else { title.clone() })
+    sultan.parts.icon_button(mut s, "close-panel", "close", "Close (Esc)", 18.0, "", .ClosePanel)
+    s.close()
+    match panel {
+        .Realm => { realm_panel(mut s, mut g) }
+        .Armies => { armies_panel(mut s, mut g, f) }
+        .Diplomacy => { diplomacy_panel(mut s, g) }
+        .Wars => { wars_panel(mut s, g) }
+        .Ledger => { ledger_panel(mut s, g, f) }
+        .Chronicle => { chronicle_panel(mut s, g, f) }
+    }
+    s.close()
+}
+
+// ---------- realm ----------
+
+priv fn realm_panel(mut s: sultan.dom.Sheet, mut g: sultan.game.Game) {
+    let id = g.sim.player
+    let seat = g.sim.capital_of(id)
+    let sim = g.sim
+    let me = sim.realms[at(id)]
+    let income = sim.income(id)
+    s.open("div", "sc-scroll sc-panel-body")
+    if me.ruler is .Some(ruler) {
+        s.open("p", "sc-hero")
+        sultan.icons.icon(mut s, "crown", 26.0)
+        s.open("span", "")
+        s.leaf("strong", "", ruler)
+        s.text("${me.name}, ruling from ${sim.world.provinces[at(seat)].name}")
+        s.close()
+        s.close()
+    }
+
+    s.open("section", "sc-section")
+    s.open("h3", "")
+    s.text("Daily balance")
+    s.open("span", "")
+    s.open("b", "")
+    s.tone(sultan.parts.tone_of(income.net))
+    s.text("${sultan.parts.signed(income.net, 1)} gold")
+    s.close()
+    s.close()
+    s.close()
+    sultan.parts.sums(mut s, sultan.hud.balance_rows(income, "Taxes from provinces"), .Some(sultan.parts.row("In the treasury", "${sultan.number.plain(std.f64.floor(me.gold))} gold", "")))
+    s.close()
+
+    let goal = sim.provinces_to_win()
+    sultan.parts.section(mut s, "Path to victory", "$goal provinces win the game")
+    s.open("ol", "sc-race")
+    let rivals = [(r.id, sim.owned_count(r.id)) for r in sim.realms if r.alive]
+    rivals.sort_by({ a, b => b.1.cmp(a.1) })
+    for r in rivals {
+        s.open("li", "")
+        s.key("${r.0}")
+        s.flag("data-me", r.0 == id)
+        sultan.parts.realm_banner(mut s, sim, r.0, 24.0)
+        s.leaf("span", "", sim.short_name(r.0))
+        s.open("i", "")
+        s.attr("style", "${sultan.parts.realm_style(sultan.parts.color_of(sim, r.0))}; width: ${sultan.number.plain(r.1.to_f64() / goal.to_f64() * 100.0)}%")
+        s.close()
+        s.leaf("b", "", "${r.1}")
+        s.close()
+    }
+    s.close()
+    s.close()
+
+    let works = [p.id for p in sim.provinces if p.queue.any({ q => q.realm == id })]
+    sultan.parts.section(mut s, "Under construction", if works.len() > 0 { "${works.len()}" } else { "" })
+    if works.len() == 0 { sultan.parts.empty(mut s, "Nothing is being built. Select one of your provinces on the map to recruit, develop or fortify it.") }
+    for pid in works {
+        let place: u64 = 0
+        for q in sim.provinces[at(pid)].queue {
+            if q.realm != id { continue }
+            sultan.parts.press(mut s, "sc-line", .GoTo(pid))
+            s.key("$pid-$place")
+            sultan.icons.icon(mut s, sultan.hud.build_icon(q.kind), 22.0)
+            s.leaf("span", "", "${sultan.hud.build_label(q.kind)}, ${sim.world.provinces[at(pid)].name}")
+            s.leaf("b", "", if place > 0 { "waiting" } else { sultan.sim.fmt_span(q.hours.to_f64(), false) })
+            sultan.parts.meter(mut s, sultan.hud.progress(q), "progress", "Progress")
+            s.close()
+            place += 1
+        }
+    }
+    s.close()
+
+    for h in sim.world.heroes {
+        if h.realm != id { continue }
+        sultan.parts.section(mut s, "Hero of the realm", "")
+        s.key(h.name)
+        s.open("p", "sc-hero")
+        sultan.icons.icon(mut s, "star", 26.0)
+        s.open("span", "")
+        s.leaf("strong", "", h.name)
+        s.text("${h.lore}. Leads your main army and adds 20% to its combat strength.")
+        s.close()
+        s.close()
+        s.close()
+    }
+
+    sultan.parts.section(mut s, "Richest provinces", "gold a day")
+    let richest = [(p.id, sim.province_income(p.id)) for p in sim.provinces if p.owner == id]
+    richest.sort_by({ a, b => sultan.number.falling(a.1, b.1) })
+    for r in richest[0..std.num.min(richest.len(), 5)] {
+        let pid = r.0
+        sultan.parts.press(mut s, "sc-line", .GoTo(pid))
+        s.key("$pid")
+        sultan.icons.icon(mut s, if pid == me.capital { "crown" } else { std.text.lower(sim.world.provinces[at(pid)].kind().label()) }, 20.0)
+        s.open("span", "")
+        s.text(sim.world.provinces[at(pid)].name)
+        if pid == me.capital { s.leaf("small", "", " Capital") }
+        s.close()
+        s.leaf("b", "", sultan.number.fixed(r.1, 1))
+        s.close()
+    }
+    s.close()
+    s.close()
+}
+
+// ---------- armies ----------
+
+priv fn note(mut s: sultan.dom.Sheet, tone: str, text: str) {
+    s.open("i", "")
+    s.tone(tone)
+    s.close()
+    s.text(text)
+}
+
+priv fn armies_panel(mut s: sultan.dom.Sheet, mut g: sultan.game.Game, f: sultan.face.Face) needs { sultan.page.Page } {
+    let id = g.sim.player
+    let men = g.sim.realm_men(id)
+    s.open("div", "sc-scroll sc-panel-body")
+    sultan.parts.section(mut s, "In the field", "${sultan.page.figure(sultan.number.round(men))} soldiers")
+    let any = g.sim.armies.any({ a => a.realm == id })
+    if !any { sultan.parts.empty(mut s, "You have no soldiers. Raise a regiment below.") }
+    for a in g.sim.armies {
+        if a.realm != id { continue }
+        let status = sultan.facts.army_status(g.sim, a)
+        sultan.parts.press(mut s, "sc-army", .Army(a.id))
+        s.key("${a.id}")
+        s.says("aria-pressed", g.selected_army == a.id)
+        sultan.icons.icon(mut s, status.icon, 26.0)
+        s.open("span", "sc-army-name")
+        s.leaf("strong", "", g.sim.world.provinces[at(a.province)].name)
+        s.leaf("small", "", match a.general {
+            .Some(name) => "${status.text}. Led by $name",
+            .None => status.text.clone(),
+        })
+        s.close()
+        s.open("span", "sc-army-men")
+        s.text(sultan.page.figure(sultan.number.round(a.men)))
+        s.leaf("small", "", "of ${sultan.page.figure(a.max)}")
+        s.close()
+        s.open("span", "sc-army-bars")
+        sultan.parts.meter(mut s, a.men / a.max, "strength", "Strength")
+        sultan.parts.meter(mut s, a.morale, "morale", "Morale")
+        s.close()
+        s.close()
+    }
+    if any {
+        s.open("p", "sc-note")
+        note(mut s, "strength", "Strength")
+        note(mut s, "morale", "Morale. Select an army, then right-click a province to march there.")
+        s.close()
+    }
+    s.close()
+
+    let capital = g.sim.realms[at(id)].capital
+    let barracks: Vec<i64> = []
+    for p in g.sim.provinces {
+        let land = g.sim.world.provinces[at(p.id)]
+        if p.owner == id && p.controller == id && (land.cities > 0 || land.forts > 0 || p.forts > 0 || p.id == capital) { barracks.push(p.id) }
+    }
+    let lands = g.sim.world.provinces.clone()
+    barracks.sort_by({ a, b => by_place(lands, capital, a, b) })
+    sultan.parts.section(mut s, "Recruit", "${sultan.number.plain(sultan.sim.REGIMENT_GOLD)} gold, 1,000 manpower, ${sultan.sim.fmt_span(sultan.sim.REGIMENT_HOURS.to_f64(), false)}")
+    let most = if f.barracks { barracks.len() } else { std.num.min(barracks.len(), 8) }
+    for pid in barracks[0..most] {
+        let reason = g.sim.can_build(id, pid, .Regiment)
+        let queued = g.sim.provinces[at(pid)].queue.count({ q => q.kind == .Regiment })
+        s.open("div", "sc-line sc-line-static")
+        s.key("$pid")
+        sultan.icons.icon(mut s, if pid == capital { "crown" } else if lands[at(pid)].cities > 0 { "house" } else { "castle" }, 20.0)
+        sultan.parts.press(mut s, "sc-link", .GoTo(pid))
+        s.text(lands[at(pid)].name)
+        s.close()
+        s.leaf("b", "", if queued > 0 { "$queued training" } else { "" })
+        sultan.parts.button(mut s, "recruit:$pid", "Recruit", sultan.parts.Look { icon: "recruit", reason }, .Build(pid, .Regiment))
+        s.close()
+    }
+    if barracks.len() == 0 { sultan.parts.empty(mut s, "Regiments need a city, a stronghold or the capital, and you control none.") }
+    if barracks.len() > 8 { sultan.parts.button(mut s, "barracks", if f.barracks { "Show fewer" } else { "Show all ${barracks.len()} places" }, sultan.parts.Look { tone: "plain" }, .Barracks) }
+    s.close()
+    s.close()
+}
+
+/// The capital first, the others by name.
+priv fn by_place(lands: Vec<sultan.world.Land>, capital: i64, a: i64, b: i64) -> Ordering {
+    if a == b { return .Equal }
+    if a == capital { return .Less }
+    if b == capital { return .Greater }
+    sultan.parts.by_name(lands[at(a)].name, lands[at(b)].name)
+}
+
+// ---------- diplomacy ----------
+
+priv fn stance_tone(stance: str) -> str {
+    match stance {
+        "At war" => "bad",
+        "Allied" => "good",
+        "Non-aggression" => "info",
+        "Trade pact" => "info",
+        _ => "",
+    }
+}
+
+priv fn order(mut s: sultan.dom.Sheet, icon: str, label: str, detail: str, reason: str, tone: str, move act: sultan.act.Act) {
+    sultan.parts.press_if(mut s, "sc-order", reason, move act)
+    s.key(label)
+    s.tone(tone)
+    sultan.icons.icon(mut s, icon, 30.0)
+    s.open("span", "")
+    s.leaf("strong", "", label)
+    s.open("small", "")
+    if !reason.is_empty() { s.tone("bad") }
+    s.text(if reason.is_empty() { detail } else { reason })
+    s.close()
+    s.close()
+    s.close()
+}
+
+priv fn versus(mut s: sultan.dom.Sheet, what: str, theirs: str, ours: str) {
+    s.leaf("span", "", what)
+    s.leaf("span", "", theirs)
+    s.leaf("span", "", ours)
+}
+
+priv fn ties(mut s: sultan.dom.Sheet, sim: sultan.sim.Sim, title: str, others: Vec<i64>, nobody: str) {
+    s.open("div", "")
+    s.leaf("dt", "", title)
+    s.open("dd", "")
+    for o in others {
+        s.open("span", "")
+        s.key("$o")
+        sultan.parts.realm_banner(mut s, sim, o, 24.0)
+        s.text(if o == sim.player { "You" } else { sim.short_name(o) })
+        s.close()
+    }
+    if others.len() == 0 { s.text(nobody) }
+    s.close()
+    s.close()
+}
+
+priv fn offer(mut s: sultan.dom.Sheet, sim: sultan.sim.Sim, realm: i64, kind: sultan.sim.Pact, label: str, detail: str, icon: str) {
+    order(mut s, icon, label, "Will accept. $detail", sultan.facts.refusal(sim, realm, kind), "", .Propose(realm, kind))
+}
+
+priv fn realm_detail(mut s: sultan.dom.Sheet, sim: sultan.sim.Sim, realm: i64) {
+    let me = sim.player
+    s.open("div", "sc-realm-detail")
+    s.open("div", "sc-versus-table")
+    s.open("span", "")
+    s.close()
+    s.leaf("b", "", sim.short_name(realm))
+    s.leaf("b", "", "You")
+    versus(mut s, "Provinces", "${sim.owned_count(realm)}", "${sim.owned_count(me)}")
+    versus(mut s, "Soldiers", sultan.sim.fmt_men(sim.realm_men(realm)), sultan.sim.fmt_men(sim.realm_men(me)))
+    versus(mut s, "Income", sultan.parts.signed(sim.income(realm).net, 1), sultan.parts.signed(sim.income(me).net, 1))
+    s.close()
+    s.open("dl", "sc-ties")
+    ties(mut s, sim, "Allies", [o.id for o in sim.realms if o.alive && sim.allied(realm, o.id)], "None")
+    ties(mut s, sim, "At war with", [o.id for o in sim.realms if o.alive && sim.hostile(realm, o.id)], "Nobody")
+    s.close()
+    s.open("div", "sc-orders")
+    if sim.war_between(me, realm) is .Some(w) {
+        order(mut s, "swords", "Negotiate peace", "Open the ${sim.wars[w].name}", "", "", .Panel(.Wars))
+    } else {
+        let pact = sim.pact(me, realm)
+        order(mut s, "gift", "Send a gift", "Costs ${sultan.number.plain(sultan.sim.IMPROVE_GOLD)} gold, relations rise by 12", sultan.facts.gift_block(sim, realm), "", .Gift(realm))
+        if pact is .Some(.Alliance) {
+            order(mut s, "rings", "End the alliance", "Relations fall by 25", "", "danger", .Break(realm))
+        } else {
+            offer(mut s, sim, realm, .Alliance, "Propose an alliance", "Allies defend each other in war.", "rings")
+            if pact is .None {
+                offer(mut s, sim, realm, .NonAggression, "Propose a non-aggression pact", "Whoever breaks it angers every realm.", "treaty")
+                offer(mut s, sim, realm, .Trade, "Propose a trade pact", "Adds 6% to both sides' taxes.", "trade")
+            }
+        }
+        order(mut s, "swords", "Declare war", "Shows both sides' strength first", sim.can_declare_war(me, realm), "danger", .War(realm))
+    }
+    order(mut s, "eye", "Show on the map", "Capital: ${sim.world.provinces[at(sim.realms[at(realm)].capital)].name}", "", "", .Capital(realm))
+    s.close()
+    s.close()
+}
+
+priv fn diplomacy_panel(mut s: sultan.dom.Sheet, g: sultan.game.Game) {
+    let sim = g.sim
+    let me = sim.player
+    s.open("div", "sc-scroll sc-panel-body sc-panel-flush")
+    let gone: Vec<str> = []
+    for r in sim.realms {
+        if r.id == me { continue }
+        if !r.alive {
+            gone.push(r.name.clone())
+            continue
+        }
+        let open = g.ui.diplomacy_with == r.id
+        let relation = sultan.number.round(sim.relation(me, r.id))
+        let stance = sim.stance(me, r.id)
+        s.open("div", "sc-realm")
+        s.key("${r.id}")
+        s.flag("data-open", open)
+        s.attr("style", sultan.parts.realm_style(r.color))
+        sultan.parts.press(mut s, "sc-realm-row", .Unfold(r.id))
+        s.says("aria-expanded", open)
+        sultan.parts.realm_banner(mut s, sim, r.id, 36.0)
+        s.open("span", "sc-realm-name")
+        s.leaf("strong", "", r.name)
+        s.open("small", "")
+        s.tone(stance_tone(stance))
+        s.text(if stance == "Truce" { "Truce until ${sultan.calendar.short_date(sim.truce_until(me, r.id))}" } else { stance })
+        s.close()
+        s.close()
+        s.open("span", "sc-realm-relation")
+        s.open("b", "")
+        s.tone(sultan.parts.tone_of(relation))
+        s.text(sultan.parts.signed(relation, 0))
+        s.close()
+        sultan.parts.relation_bar(mut s, relation)
+        s.close()
+        sultan.icons.icon(mut s, "down", 16.0)
+        s.close()
+        if open { realm_detail(mut s, sim, r.id) }
+        s.close()
+    }
+    if gone.len() > 0 { sultan.parts.empty(mut s, "Fallen: ${std.text.join(gone, ", ")}.") }
+    s.close()
+}
+
+// ---------- wars ----------
+
+priv fn war_side(mut s: sultan.dom.Sheet, sim: sultan.sim.Sim, v: sultan.facts.WarView, w: sultan.sim.War, which: sultan.sim.Side, leader: i64) {
+    let members = w.side(which)
+    s.open("div", "")
+    s.leaf("strong", "", if v.mine { if which == v.ours { "Your side" } else { "Enemies" } } else if which == .Attackers { "Attackers" } else { "Defenders" })
+    s.open("span", "sc-banners")
+    sultan.parts.named_banner(mut s, sim, "war${w.id}:$leader", leader, 36.0)
+    for r in members { if r != leader { sultan.parts.named_banner(mut s, sim, "war${w.id}:$r", r, 36.0) } }
+    s.close()
+    s.leaf("small", "", "${sultan.sim.fmt_men(sim.side_men(members))} soldiers")
+    s.leaf("small", "", "holds ${sultan.parts.plural(sim.spoils(w, which).len().to_i64(), "enemy province")}")
+    s.close()
+}
+
+priv fn terms(sim: sultan.sim.Sim, w: sultan.sim.War, kind: sultan.sim.Terms, score: f64) -> str {
+    if sim.peace_acceptance(w, sim.player, kind) { return "" }
+    if kind == .Demands { "They refuse: needs a war score of 25, now ${sultan.number.plain(score)}" } else { "They refuse: they believe they are winning" }
+}
+
+priv fn war_card(mut s: sultan.dom.Sheet, sim: sultan.sim.Sim, v: sultan.facts.WarView) {
+    let .Some(i) = sim.war_at(v.war) else { return }
+    let w = sim.wars[i]
+    s.open("article", "sc-war")
+    s.key("${w.id}")
+    s.open("h4", "")
+    s.text(w.name)
+    s.leaf("small", "", "since ${sultan.calendar.format_date(sultan.number.floor_div(w.start, 24))}")
+    s.close()
+    s.open("div", "sc-war-sides")
+    war_side(mut s, sim, v, w, v.ours, v.our_leader)
+    s.open("div", "sc-war-score")
+    s.open("b", "")
+    s.tone(sultan.parts.tone_of(v.score))
+    s.text(sultan.parts.signed(v.score, 0))
+    s.close()
+    s.leaf("small", "", "War score")
+    s.close()
+    war_side(mut s, sim, v, w, v.theirs, v.enemy_leader)
+    s.close()
+    sultan.parts.relation_bar(mut s, v.score)
+    if v.mine && v.leads {
+        let won = sultan.parts.plural(sim.spoils(w, v.ours).len().to_i64(), "province")
+        let given = sultan.parts.plural(sim.spoils(w, v.theirs).len().to_i64(), "province")
+        s.open("div", "sc-orders")
+        order(mut s, "flag", "Demand the occupied land", "Accepted. Your side keeps $won", terms(sim, w, .Demands, v.score), "", .Peace(w.id, .Demands))
+        order(mut s, "treaty", "White peace", "Accepted. All occupied land goes back", terms(sim, w, .White, v.score), "", .Peace(w.id, .White))
+        order(mut s, "warning", "Concede", "The enemy keeps $given", "", "danger", .Peace(w.id, .Surrender))
+        s.close()
+    } else if v.mine {
+        sultan.parts.empty(mut s, "Only the war leaders, ${sim.short_name(w.leader_a)} and ${sim.short_name(w.leader_d)}, can negotiate peace.")
+    }
+    s.close()
+}
+
+priv fn wars_panel(mut s: sultan.dom.Sheet, g: sultan.game.Game) {
+    let sim = g.sim
+    let views = [sultan.facts.war_view(sim, w) for w in sim.wars]
+    let mine = views.count({ v => v.mine })
+    let other = views.len() - mine
+    s.open("div", "sc-scroll sc-panel-body")
+    sultan.parts.section(mut s, "Your wars", if mine > 0 { "$mine" } else { "" })
+    for v in views { if v.mine { war_card(mut s, sim, v) } }
+    if mine == 0 { sultan.parts.empty(mut s, "You are at peace. War is declared from the Diplomacy screen (D).") }
+    s.close()
+    sultan.parts.section(mut s, "Other wars", if other > 0 { "$other" } else { "" })
+    for v in views { if !v.mine { war_card(mut s, sim, v) } }
+    if other == 0 { sultan.parts.empty(mut s, "The other Sultans are not fighting each other.") }
+    s.close()
+    s.close()
+}
+
+// ---------- ledger ----------
+
+/// What a column is sorted by, and what is written in it.
+struct Cell { number: f64, word: str, shown: str }
+
+priv fn figure_cell(value: f64, move shown: str) -> Cell { Cell { number: value, word: "", shown: move shown } }
+priv fn word_cell(word: str) -> Cell { Cell { number: 0.0, word: word.clone(), shown: word.clone() } }
+
+struct Line { id: i64, me: bool, banner: bool, cells: Vec<Cell> }
+
+/// The first column and those in `wordy` hold words; the others start with the largest number on top.
+priv fn table(mut s: sultan.dom.Sheet, sim: sultan.sim.Sim, which: u64, sort: sultan.face.Sort, labels: [str], wordy: [u64], move lines: Vec<Line>) {
+    let column = sort.column
+    let down = sort.down
+    lines.sort_by({ a, b => by_cell(a.cells[column], b.cells[column], down) })
+    s.open("table", "sc-table")
+    s.key("table$which")
+    s.open("thead", "")
+    s.open("tr", "")
+    for i in 0..labels.len() {
+        s.open("th", "")
+        if i == column { s.attr("aria-sort", if down { "descending" } else { "ascending" }) }
+        sultan.parts.press(mut s, "", .Sort(which, i, !wordy.any({ w => w == i })))
+        s.text(labels[i])
+        sultan.icons.icon(mut s, "down", 12.0)
+        s.close()
+        s.close()
+    }
+    s.close()
+    s.close()
+    s.open("tbody", "")
+    for l in lines {
+        s.open("tr", "")
+        s.key("${l.id}")
+        s.flag("data-me", l.me)
+        for i in 0..l.cells.len() {
+            s.open("td", "")
+            if i > 0 { s.text(l.cells[i].shown) } else {
+                sultan.parts.press(mut s, "sc-link", if !l.banner { .GoTo(l.id) } else if l.me { .Capital(l.id) } else { .Diplomacy(l.id) })
+                if l.banner {
+                    s.open("span", "sc-cell-realm")
+                    sultan.parts.realm_banner(mut s, sim, l.id, 27.0)
+                    s.text(l.cells[i].shown)
+                    s.close()
+                } else { s.text(l.cells[i].shown) }
+                s.close()
+            }
+            s.close()
+        }
+        s.close()
+    }
+    s.close()
+    s.close()
+}
+
+priv fn by_cell(a: Cell, b: Cell, down: bool) -> Ordering {
+    let order = if a.word.is_empty() && b.word.is_empty() { sultan.number.order(a.number, b.number) } else { sultan.parts.by_name(a.word, b.word) }
+    if !down { return order }
+    match order {
+        .Less => .Greater,
+        .Greater => .Less,
+        .Equal => .Equal,
+    }
+}
+
+priv fn ledger_panel(mut s: sultan.dom.Sheet, g: sultan.game.Game, f: sultan.face.Face) {
+    let sim = g.sim
+    let me = sim.player
+    sultan.parts.tabs(mut s, "Ledger pages")
+    sultan.parts.tab(mut s, "All Sultans", f.ledger_tab == 0, .LedgerTab(0))
+    sultan.parts.tab(mut s, "Your provinces", f.ledger_tab == 1, .LedgerTab(1))
+    s.close()
+    s.open("div", "sc-scroll sc-panel-body sc-panel-flush")
+    let lines: Vec<Line> = []
+    if f.ledger_tab == 0 {
+        for r in sim.realms {
+            if !r.alive { continue }
+            let owned = sim.owned_count(r.id)
+            let dev = sultan.facts.development(sim, r.id)
+            let net = sim.income(r.id).net
+            let gold = std.f64.floor(r.gold)
+            let men = sim.realm_men(r.id)
+            lines.push(Line { id: r.id, me: r.id == me, banner: true, cells: [
+                word_cell(sim.short_name(r.id)),
+                figure_cell(owned.to_f64(), "$owned"),
+                figure_cell(dev.to_f64(), "$dev"),
+                figure_cell(net, sultan.parts.signed(net, 1)),
+                figure_cell(gold, sultan.number.plain(gold)),
+                figure_cell(men, sultan.sim.fmt_men(men)),
+                figure_cell(r.manpower, sultan.sim.fmt_men(r.manpower)),
+                figure_cell(r.exhaustion, "${sultan.parts.whole(r.exhaustion)}%"),
+            ] })
+        }
+        table(mut s, sim, 0, f.sorts[0], ["Sultan", "Provinces", "Development", "Income", "Gold", "Soldiers", "Manpower", "Exhaustion"], [0], move lines)
+    } else {
+        for p in sim.provinces {
+            if p.owner != me { continue }
+            let land = sim.world.provinces[at(p.id)]
+            let income = sim.province_income(p.id)
+            let pool = sultan.number.round(sim.province_manpower(p.id))
+            lines.push(Line { id: p.id, me: false, banner: false, cells: [
+                word_cell(land.name),
+                word_cell(land.kind().label()),
+                figure_cell(p.dev.to_f64(), "${p.dev}"),
+                figure_cell(p.forts.to_f64(), "${p.forts}"),
+                figure_cell(income, sultan.number.fixed(income, 1)),
+                figure_cell(pool, sultan.number.plain(pool)),
+                word_cell(if p.queue.len() > 0 { sultan.hud.build_label(p.queue[0].kind) } else { "–" }),
+            ] })
+        }
+        table(mut s, sim, 1, f.sorts[1], ["Province", "Terrain", "Development", "Forts", "Income", "Manpower", "Building"], [0, 1, 6], move lines)
+    }
+    s.close()
+}
+
+// ---------- chronicle ----------
+
+priv fn chronicle_panel(mut s: sultan.dom.Sheet, g: sultan.game.Game, f: sultan.face.Face) {
+    let sim = g.sim
+    sultan.parts.tabs(mut s, "Chronicle pages")
+    sultan.parts.tab(mut s, "Your reign", f.chronicle_tab == 0, .ChronicleTab(0))
+    sultan.parts.tab(mut s, "About you", f.chronicle_tab == 1, .ChronicleTab(1))
+    sultan.parts.tab(mut s, "Before 1622", f.chronicle_tab == 2, .ChronicleTab(2))
+    s.close()
+    s.open("div", "sc-scroll sc-panel-body sc-panel-flush")
+    if f.chronicle_tab == 2 {
+        let n = sim.world.history.len()
+        for i in 0..n {
+            let h = sim.world.history[n - 1 - i]
+            s.open("div", "sc-log")
+            s.key("tale$i")
+            s.tone("info")
+            sultan.icons.icon(mut s, "book", 15.0)
+            s.leaf("span", "", h.text)
+            s.leaf("time", "", if h.when.is_empty() { "Undated" } else { h.when })
+            s.close()
+        }
+    } else {
+        let name = sim.realm_name(sim.player)
+        let picked: Vec<u64> = []
+        for i in 0..sim.log.len() {
+            let l = sim.log[i]
+            if l.text.starts_with("[") { continue }
+            if f.chronicle_tab == 0 || l.text.contains(name) || l.tone == .Good || l.tone == .Bad { picked.push(i) }
+        }
+        let n = picked.len()
+        for k in 0..n { sultan.hud.log_line(mut s, sim.log[picked[n - 1 - k]], "line${n - k}", true) }
+    }
+    s.close()
+}

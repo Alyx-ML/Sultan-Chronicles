@@ -1,0 +1,184 @@
+/// The harbour of a port: quay, pier, crane and beacon tower. The side towards +z faces the sea; y = 0 is the water.
+namespace sultan.model
+
+const QUAY: Rgb = Rgb { r: 0.56, g: 0.53, b: 0.47, skin: .Stone }
+const PILE: Rgb = Rgb { r: 0.25, g: 0.18, b: 0.12, skin: .Timber }
+const DOOR: Rgb = Rgb { r: 0.26, g: 0.16, b: 0.1, skin: .Timber }
+const BASKET: Rgb = Rgb { r: 0.13, g: 0.12, b: 0.12, skin: .Iron }
+const SLIT: Rgb = Rgb { r: 0.12, g: 0.11, b: 0.1, skin: .None }
+
+/// The open fire on top of a beacon tower, measured from the middle of its port. In the 1600s harbour lights burned coal or
+/// wood: no lamps, lenses or beams.
+pub const FIRE: [f64; 3] = [-50.0, 80.0, 34.0]
+
+/// Warehouses and homes on the quay, their fronts to the sea: part, place, width of the plot.
+const QUAYSIDE: [(str, [f64; 3], [f64; 3]); 4] = [
+    ("store", [29.0, 10.0, -33.0], [2.7, 2.2, 2.6]),
+    ("house9", [-13.0, 10.0, -36.0], [2.1, 2.1, 2.1]),
+    ("house1", [-35.0, 10.0, -33.0], [2.1, 2.1, 2.1]),
+    ("house6", [-49.0, 10.0, -32.0], [2.1, 2.1, 2.1]),
+]
+
+priv fn planks(mut s: Sculpt, from: f64, to: f64, x: f64, w: f64) {
+    let n = sultan.number.round((to - from) / 3.2)
+    for i in 0..n.to_u64() {
+        s.block(shade(PLANK, 0.85 + 0.25 * (i * 7 % 5).to_f64() * 0.25), [x, 8.0, lerp(from, to, (i.to_f64() + 0.5) / n)], [w, 1.2, (to - from) / n - 0.35])
+    }
+}
+
+/// Breadth of the rowing boat from stem to stern.
+priv fn beam(t: f64) -> f64 { 3.4 * std.f64.pow(std.f64.sin(std.f64.PI * lerp(0.16, 1.0, t)), 0.7) }
+
+pub fn harbour(kit: Kit) -> Model {
+    let s = Sculpt.new(kit, .Buildings)
+    let lamps = Vec.new<Window>()
+    // the quay: courses of stone with a paved top and bollards
+    for row39 in [[-3.0f64, 3.0, 0.62], [2.0, 1.5, 0.8], [6.5, 0.0, 0.95]] {
+        let y = row39[0]
+        let grow = row39[1]
+        let tone = row39[2]
+        s.block(shade(QUAY, tone), [0.0, y, -28.0], [126.0 + grow, 6.0, 46.0 + grow]) }
+    s.block(shade(QUAY, 1.12), [0.0, 9.7, -28.0], [124.0, 0.8, 44.0])
+    s.block(shade(QUAY, 0.9), [0.0, 10.2, -5.8], [126.0, 1.6, 2.4])
+    for i in 0..9u64 {
+        if i == 5 { continue }
+        let x = (i.to_f64() - 4.0) * 13.0
+        s.pole(PILE, [x, 10.0, -8.4], [x, 13.0, -8.4], 1.1, 1.4, 6)
+    }
+    for (name, at, size) in QUAYSIDE { for l in s.part(kit, name, at, std.f64.PI, size, rgb(1.0, 1.0, 1.0), .None) { lamps.push(l) } }
+
+    // the pier on its piles
+    planks(mut s, -5.0, 84.0, 12.0, 15.0)
+    planks(mut s, 84.0, 97.0, 8.0, 52.0)
+    for k in 0..6u64 {
+        let z = 4.0 + k.to_f64() * 15.0
+        for x in [4.5f64, 19.5] { s.pole(PILE, [x, -8.0, z], [x, 10.5, z], 1.4, 1.3, 6) }
+    }
+    for x in [-16.0f64, 0.0, 16.0, 32.0] { for z in [85.0f64, 96.0] { s.pole(PILE, [x, -8.0, z], [x, 11.0, z], 1.4, 1.3, 6) } }
+    for x in [5.5f64, 18.5] { s.pole(PILE, [x, 6.4, -5.0], [x, 6.4, 84.0], 0.9, 0.9, 4) }
+
+    // a crane swinging a bale over the ship
+    s.pole(PILE, [21.0, 8.0, 12.0], [21.0, 36.0, 12.0], 1.5, 1.1, 6)
+    s.pole(PLANK, [15.0, 26.0, 9.0], [38.0, 41.0, 20.0], 1.1, 0.7, 6)
+    s.pole(PLANK, [21.0, 16.0, 12.0], [31.0, 36.0, 16.8], 0.8, 0.6, 6)
+    s.pole(DOOR, [37.5, 40.6, 19.8], [37.5, 23.0, 19.8], 0.25, 0.25, 3)
+    s.block(skinned(0.72, 0.6, 0.4, .Cloth), [37.5, 20.5, 19.8], [6.0, 5.0, 5.0])
+
+    // goods waiting on the quay and the pier
+    for row40 in [[8.0f64, 10.0, -14.0, 5.0], [2.5, 10.0, -13.0, 4.0], [6.0, 15.0, -14.0, 3.6], [52.0, 10.0, -12.0, 5.5], [46.0, 10.0, -13.0, 4.5], [8.0, 8.6, 60.0, 4.0], [16.5, 8.6, 38.0, 4.4]] {
+        let x = row40[0]
+        let y = row40[1]
+        let z = row40[2]
+        let w = row40[3]
+        s.block(shade(PLANK, 0.9 + (w - std.f64.floor(w)) * 0.5), [x, y + w / 2.0, z], [w, w, w])
+    }
+    for row41 in [[-26.0f64, -13.0], [-30.0, -11.5], [-28.0, -16.0], [15.0, 72.0], [9.0, 75.0]] {
+        let x = row41[0]
+        let z = row41[1]
+        let y = if z > 0.0 { 8.6 } else { 10.0 }
+        s.pole(shade(PLANK, 0.8), [x, y, z], [x, y + 2.6, z], 1.5, 1.9, 8)
+        s.pole(shade(PLANK, 0.8), [x, y + 2.6, z], [x, y + 5.2, z], 1.9, 1.5, 8)
+        let lid = Vec.new<[f64; 3]>()
+        for i in 0..8u64 { lid.push([x + std.f64.cos(i.to_f64() * 0.785) * 1.5, y + 5.2, z + std.f64.sin(i.to_f64() * 0.785) * 1.5]) }
+        s.flat(shade(PLANK, 1.1), lid, [0.0, 1.0, 0.0])
+    }
+
+    // the beacon tower on its rock, joined to the quay by a causeway
+    let lx = FIRE[0]
+    let fire = FIRE[1]
+    let lz = FIRE[2]
+    s.block(shade(QUAY, 0.8), [lx, 3.0, 6.0], [11.0, 10.0, 34.0])
+    let reaches: [f64; 5] = [30.0, 26.0, 22.0, 16.0, 0.1]
+    let levels: [f64; 5] = [-6.0, 1.0, 6.0, 9.5, 10.0]
+    let rock = Vec.new<Vec<[f64; 3]>>()
+    for r in 0..5u64 {
+        let row = Vec.new<[f64; 3]>()
+        for c in 0..13u64 {
+            let k = (c % 12).to_f64()
+            let a = k / 12.0 * std.f64.PI * 2.0
+            let reach = reaches[r] * (0.88 + 0.2 * std.f64.abs(std.f64.sin(k * 2.3 + r.to_f64())))
+            row.push([lx + std.f64.cos(a) * reach, levels[r], lz + std.f64.sin(a) * reach])
+        }
+        rock.push(row)
+    }
+    s.surface(rock, { r, c => shade(QUAY, 0.55 + 0.12 * r.to_f64() + 0.08 * (c % 2).to_f64()) }, { p => [p[0] - lx, 6.0, p[2] - lz] }, 0.0)
+    // a square tower of rough courses, narrowing towards the top
+    let top = 66.0
+    for i in 0..12u64 {
+        let y0 = lerp(6.0, top, i.to_f64() / 12.0)
+        let y1 = lerp(6.0, top, (i + 1).to_f64() / 12.0)
+        let w = lerp(25.0, 18.0, i.to_f64() / 12.0)
+        s.block(shade(QUAY, 0.86 + 0.07 * (i * 5 % 4).to_f64()), [lx, (y0 + y1) / 2.0, lz], [w, y1 - y0, w])
+        // corner stones, long and short by turns
+        let cw = if i % 2 == 1 { 6.0 } else { 3.5 }
+        let cd = if i % 2 == 1 { 3.5 } else { 6.0 }
+        for sx in [-1.0f64, 1.0] { for sz in [-1.0f64, 1.0] {
+            s.block(shade(QUAY, 1.16), [lx + sx * (w / 2.0 - cw / 2.0 + 0.4), (y0 + y1) / 2.0, lz + sz * (w / 2.0 - cd / 2.0 + 0.4)], [cw, y1 - y0 - 0.7, cd])
+        } }
+    }
+    for row42 in [[26.0f64, 0.38], [48.0, 0.75]] {
+        let y = row42[0]
+        let t = row42[1]
+        for side in [-1.0f64, 1.0] {
+        let wide = lerp(25.0, 18.0, t)
+        s.block(SLIT, [lx + side * wide / 2.0, y, lz], [1.2, 6.0, 1.8])
+        s.block(SLIT, [lx, y, lz + side * wide / 2.0], [1.8, 6.0, 1.2])
+    } }
+    s.block(DOOR, [lx, 12.0, lz - 12.6], [6.0, 9.0, 1.4])
+    // the platform on top with its battlements
+    s.block(shade(QUAY, 0.72), [lx, top + 0.8, lz], [21.0, 1.6, 21.0])
+    s.block(shade(QUAY, 0.98), [lx, top + 2.8, lz], [24.0, 2.4, 24.0])
+    for k in 0..5u64 {
+        let i = k.to_f64() - 2.0
+        let high = if k % 2 == 1 { 1.6 } else { 4.4 }
+        for side in [-1.0f64, 1.0] {
+            s.block(shade(QUAY, 1.05), [lx + i * 4.8, top + 4.0 + high / 2.0, lz + side * 10.9], [4.8, high, 2.2])
+            if std.f64.abs(i) < 2.0 { s.block(shade(QUAY, 1.05), [lx + side * 10.9, top + 4.0 + high / 2.0, lz + i * 4.8], [2.2, high, 4.8]) }
+        }
+    }
+    // the iron fire basket, heaped with coal and wood
+    s.pole(BASKET, [lx, top + 4.0, lz], [lx, fire - 6.0, lz], 1.6, 1.2, 6)
+    for i in 0..8u64 {
+        let cx = std.f64.cos(i.to_f64() * 0.785)
+        let cz = std.f64.sin(i.to_f64() * 0.785)
+        s.pole(BASKET, [lx + cx * 3.0, fire - 6.0, lz + cz * 3.0], [lx + cx * 6.0, fire + 1.5, lz + cz * 6.0], 0.45, 0.45, 4)
+        let nx = std.f64.cos((i + 1).to_f64() * 0.785)
+        let nz = std.f64.sin((i + 1).to_f64() * 0.785)
+        for row43 in [[-3.0f64, 4.2], [0.8, 5.8]] {
+            let y = row43[0]
+            let r = row43[1]
+            s.pole(BASKET, [lx + cx * r, fire + y, lz + cz * r], [lx + nx * r, fire + y, lz + nz * r], 0.45, 0.45, 4) }
+    }
+    s.pole(rgb(0.2, 0.14, 0.11), [lx, fire - 6.0, lz], [lx, fire - 0.5, lz], 2.8, 5.2, 8)
+    s.pole(rgb(0.34, 0.15, 0.08), [lx, fire - 0.5, lz], [lx, fire + 2.0, lz], 5.2, 0.6, 8)
+    for a in [0.3f64, 1.4, 2.5] {
+        s.pole(shade(PLANK, 0.6), [lx - std.f64.cos(a) * 5.0, fire, lz - std.f64.sin(a) * 5.0], [lx + std.f64.cos(a) * 4.0, fire + 3.0, lz + std.f64.sin(a) * 4.0], 0.9, 0.8, 5)
+    }
+
+    s.place([33.0, 0.0, 50.0], std.f64.PI, 0.62)
+    moored_ship(mut s)
+    // a rowing boat on the other side
+    s.place([-6.0, 0.0, 52.0], 0.25, 0.9)
+    for side in [-1.0f64, 1.0] {
+        let rows = Vec.new<Vec<[f64; 3]>>()
+        for i in 0..9u64 {
+            let t = i.to_f64() / 8.0
+            let w = side * beam(t)
+            rows.push([[w * 0.5, -1.0, lerp(-8.0, 8.6, t)], [w, 3.0 + t * t, lerp(-8.6, 10.0, t)]])
+        }
+        s.surface(rows.clone(), { _, c => shade(PLANK, if c > 0 { 1.0 } else { 0.7 }) }, { _ => [side, 0.0, 0.0] }, 0.0)
+        s.surface(rows, { _, _ => shade(PLANK, 0.6) }, { _ => [-side, 0.4, 0.0] }, 0.4)
+    }
+    for i in 0..8u64 {
+        let t0 = i.to_f64() / 8.0
+        let t1 = (i + 1).to_f64() / 8.0
+        let a = beam(t0) * 0.72
+        let b = beam(t1) * 0.72
+        let az = lerp(-8.2, 9.2, t0)
+        let bz = lerp(-8.2, 9.2, t1)
+        s.flat(shade(PLANK, if i % 2 == 1 { 0.7 } else { 0.8 }), [[-a, 0.7, az], [a, 0.7, az], [b, 0.7, bz], [-b, 0.7, bz]], [0.0, 1.0, 0.0])
+    }
+    for z in [-4.0f64, 1.0, 5.0] { s.block(PLANK, [0.0, 1.6, z], [5.0, 0.5, 1.6]) }
+    s.place(NOWHERE, 0.0, 1.0)
+    Model { shape: s, trees: .None, lamps: move lamps }
+}

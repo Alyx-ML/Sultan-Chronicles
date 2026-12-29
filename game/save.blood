@@ -1,0 +1,516 @@
+/// The snapshot of a running game, in the very shape in which earlier versions of the game stored it, so that their saves
+/// go on working. Where it is kept is up to the page, see public/glue.js.
+namespace sultan.save
+
+priv fn at(id: i64) -> u64 { id.to_u64() }
+
+// ---------- writing ----------
+
+priv fn put_num(mut s: str, key: str, x: f64) {
+    s.push("\"$key\":")
+    s.push(sultan.number.plain(x))
+    s.push(",")
+}
+
+priv fn put_int(mut s: str, key: str, x: i64) {
+    s.push("\"$key\":")
+    s.push_i64(x)
+    s.push(",")
+}
+
+priv fn put_text(mut s: str, key: str, x: str) {
+    s.push("\"$key\":")
+    s.push(std.json.encode<str>(x))
+    s.push(",")
+}
+
+priv fn put_bool(mut s: str, key: str, x: bool) { s.push(if x { "\"$key\":true," } else { "\"$key\":false," }) }
+
+priv fn put_ids(mut s: str, key: str, ids: Vec<i64>) {
+    s.push("\"$key\":[")
+    for i in 0..ids.len() {
+        if i > 0 { s.push(",") }
+        s.push_i64(ids[i])
+    }
+    s.push("],")
+}
+
+/// Takes the comma behind the last thing away and closes what was open.
+priv fn close(mut s: str, end: str) {
+    if s.ends_with(",") {
+        let n = s.len() - 1
+        s = s[0..n].clone()
+    }
+    s.push(end)
+}
+
+priv fn pair_text(key: i64) -> str { "${sultan.sim.pair_low(key)}-${sultan.sim.pair_high(key)}" }
+
+priv fn kind_name(k: sultan.sim.BuildKind) -> str {
+    match k {
+        .Regiment => "regiment",
+        .Fort => "fort",
+        .Develop => "develop",
+        .Colonize => "colonize",
+    }
+}
+
+priv fn pact_name(p: sultan.sim.Pact) -> str {
+    match p {
+        .Alliance => "alliance",
+        .NonAggression => "nonaggression",
+        .Trade => "trade",
+    }
+}
+
+priv fn tone_name(t: sultan.sim.Tone) -> str {
+    match t {
+        .Info => "info",
+        .War => "war",
+        .Good => "good",
+        .Bad => "bad",
+    }
+}
+
+priv fn terms_name(t: sultan.sim.Terms) -> str {
+    match t {
+        .White => "white",
+        .Demands => "demands",
+        .Surrender => "surrender",
+    }
+}
+
+priv fn put_arms(mut s: str, a: sultan.heraldry.Arms) {
+    s.push("{")
+    put_int(mut s, "pattern", a.pattern.to_i64())
+    put_int(mut s, "emblem", a.emblem.to_i64())
+    put_text(mut s, "field", a.field)
+    put_text(mut s, "second", a.second)
+    put_text(mut s, "charge", a.charge)
+    close(mut s, "}")
+}
+
+priv fn put_provinces(mut s: str, sim: sultan.sim.Sim) {
+    s.push("\"provinces\":[")
+    for p in sim.provinces {
+        s.push("{")
+        put_int(mut s, "owner", p.owner)
+        put_int(mut s, "controller", p.controller)
+        put_int(mut s, "dev", p.dev)
+        put_int(mut s, "forts", p.forts)
+        if p.siege is .Some(siege) {
+            s.push("\"siege\":{")
+            put_int(mut s, "realm", siege.realm)
+            put_num(mut s, "progress", siege.progress)
+            put_num(mut s, "needed", siege.needed)
+            close(mut s, "},")
+        } else {
+            s.push("\"siege\":null,")
+        }
+        s.push("\"queue\":[")
+        for q in p.queue {
+            s.push("{")
+            put_text(mut s, "kind", kind_name(q.kind))
+            put_int(mut s, "realm", q.realm)
+            put_int(mut s, "hours", q.hours)
+            put_int(mut s, "total", q.total)
+            close(mut s, "},")
+        }
+        close(mut s, "]},")
+    }
+    close(mut s, "],")
+}
+
+priv fn put_realms(mut s: str, sim: sultan.sim.Sim) {
+    s.push("\"realms\":[")
+    for r in sim.realms {
+        s.push("{")
+        put_int(mut s, "id", r.id)
+        put_text(mut s, "name", r.name)
+        put_text(mut s, "land", r.land)
+        if r.ruler is .Some(ruler) { put_text(mut s, "ruler", ruler) }
+        if r.arms is .Some(arms) {
+            s.push("\"arms\":")
+            put_arms(mut s, arms)
+            s.push(",")
+        }
+        put_text(mut s, "color", r.color)
+        put_int(mut s, "capital", r.capital)
+        put_num(mut s, "gold", r.gold)
+        put_num(mut s, "manpower", r.manpower)
+        put_num(mut s, "exhaustion", r.exhaustion)
+        put_bool(mut s, "alive", r.alive)
+        put_num(mut s, "lastIncome", r.last_income)
+        put_num(mut s, "lastManpower", r.last_manpower)
+        s.push("\"improveCooldown\":{")
+        for other in r.improve_cooldown.keys_view() {
+            put_int(mut s, sultan.number.plain(other.to_f64()), r.improve_cooldown.get_cloned(other) ?? 0)
+        }
+        close(mut s, "},")
+        put_int(mut s, "lastWar", r.last_war)
+        close(mut s, "},")
+    }
+    close(mut s, "],")
+}
+
+priv fn put_armies(mut s: str, sim: sultan.sim.Sim) {
+    s.push("\"armies\":[")
+    for a in sim.armies {
+        s.push("{")
+        put_int(mut s, "id", a.id)
+        put_int(mut s, "realm", a.realm)
+        put_int(mut s, "province", a.province)
+        put_num(mut s, "men", a.men)
+        put_num(mut s, "max", a.max)
+        put_num(mut s, "morale", a.morale)
+        put_ids(mut s, "path", a.path)
+        put_num(mut s, "progress", a.progress)
+        put_num(mut s, "edgeHours", a.edge_hours)
+        put_bool(mut s, "retreating", a.retreating)
+        put_bool(mut s, "inBattle", a.in_battle)
+        if a.general is .Some(general) { put_text(mut s, "general", general) } else { s.push("\"general\":null,") }
+        close(mut s, "},")
+    }
+    close(mut s, "],")
+}
+
+/// `saved_at` is the time of the clock in milliseconds; the newer of two saves is the one that counts.
+pub fn write(sim: sultan.sim.Sim, saved_at: f64) -> str {
+    let s = "{"
+    put_int(mut s, "version", sultan.sim.SAVE_VERSION)
+    put_int(mut s, "hour", sim.hour)
+    put_int(mut s, "player", sim.player)
+    put_provinces(mut s, sim)
+    put_realms(mut s, sim)
+    put_armies(mut s, sim)
+    s.push("\"wars\":[")
+    for w in sim.wars {
+        s.push("{")
+        put_int(mut s, "id", w.id)
+        put_text(mut s, "name", w.name)
+        put_ids(mut s, "attackers", w.attackers)
+        put_ids(mut s, "defenders", w.defenders)
+        put_int(mut s, "leaderA", w.leader_a)
+        put_int(mut s, "leaderD", w.leader_d)
+        put_int(mut s, "start", w.start)
+        put_num(mut s, "score", w.score)
+        put_num(mut s, "battleScore", w.battle_score)
+        close(mut s, "},")
+    }
+    close(mut s, "],")
+    s.push("\"relations\":[")
+    for k in sim.relations.keys_view() { s.push("[\"${pair_text(k)}\",${sultan.number.plain(sim.relations.get_cloned(k) ?? 0.0)}],") }
+    close(mut s, "],")
+    s.push("\"pacts\":[")
+    for k in sim.pacts.keys_view() { s.push("[\"${pair_text(k)}\",\"${pact_name(sim.pacts.get_cloned(k) ?? .Trade)}\"],") }
+    close(mut s, "],")
+    s.push("\"truces\":[")
+    for k in sim.truces.keys_view() { s.push("[\"${pair_text(k)}\",${sim.truces.get_cloned(k) ?? 0}],") }
+    close(mut s, "],")
+    s.push("\"log\":[")
+    for l in sim.log {
+        s.push("{")
+        put_int(mut s, "day", l.day)
+        put_text(mut s, "text", l.text)
+        put_text(mut s, "tone", tone_name(l.tone))
+        if l.province >= 0 { put_int(mut s, "province", l.province) }
+        close(mut s, "},")
+    }
+    close(mut s, "],")
+    s.push("\"offers\":[")
+    for o in sim.offers {
+        s.push("{")
+        put_int(mut s, "war", o.war)
+        put_int(mut s, "from", o.from)
+        put_int(mut s, "to", o.to)
+        put_text(mut s, "kind", terms_name(o.kind))
+        close(mut s, "},")
+    }
+    close(mut s, "],")
+    put_ids(mut s, "alerts", sim.alerts)
+    put_int(mut s, "winner", sim.winner)
+    put_int(mut s, "nextArmy", sim.next_army)
+    put_int(mut s, "nextWar", sim.next_war)
+    put_int(mut s, "rng", sim.rng.to_i64())
+    put_num(mut s, "savedAt", saved_at)
+    close(mut s, "}")
+    s
+}
+
+// ---------- reading ----------
+
+/// How the times of a save become hours. Games saved before the simulation ran by the hour are of version 1: what took
+/// a month then takes a day now.
+@derive(Copy)
+struct Clock { old: bool, then: f64 }
+
+priv fn Clock.hour(c: Clock, x: f64) -> i64 {
+    if c.old { (c.then * 24.0 + sultan.number.round((x - c.then) * 0.8)).to_i64() } else { x.to_i64() }
+}
+
+priv fn num(c: std.json.Cursor, key: str) -> f64 fails { std.json.Bad } { c.field(key)?.as_f64()? }
+priv fn int(c: std.json.Cursor, key: str) -> i64 fails { std.json.Bad } { num(c, key)?.to_i64() }
+
+priv fn count(c: std.json.Cursor, key: str) -> u64 fails { std.json.Bad } {
+    let list = c.field(key)?
+    let n = 0u64
+    while list.next_elem()? is .Some(_) { n += 1 }
+    n
+}
+
+priv fn ids(c: std.json.Cursor, key: str) -> Vec<i64> fails { std.json.Bad } {
+    let out: Vec<i64> = []
+    let items1 = c.field(key)?
+    while items1.next_elem()? is .Some(e) { out.push(e.as_f64()?.to_i64()) }
+    out
+}
+
+/// A text that may be missing or null.
+priv fn maybe(c: std.json.Cursor, key: str) -> Option<str> fails { std.json.Bad } {
+    let .Some(v) = c.get_field(key)? else { return .None }
+    if v.kind()? is .Null { return .None }
+    .Some(v.as_str()?)
+}
+
+/// "3-7" as `pair_key` has it.
+priv fn pair_of(text: str) -> i64 {
+    let parts = text.split("-")
+    if parts.len() != 2 { return 0 }
+    let a = std.num.parse_i64(parts[0]) ?? 0
+    let b = std.num.parse_i64(parts[1]) ?? 0
+    sultan.sim.pair_key(a, b)
+}
+
+priv fn read_arms(c: std.json.Cursor) -> Option<sultan.heraldry.Arms> fails { std.json.Bad } {
+    let pattern = num(c, "pattern")?
+    let emblem = num(c, "emblem")?
+    if pattern < 0.0 || emblem < 0.0 || std.f64.floor(pattern) != pattern || std.f64.floor(emblem) != emblem { return .None }
+    let arms = sultan.heraldry.Arms {
+        pattern: pattern.to_u64(),
+        emblem: emblem.to_u64(),
+        field: c.field("field")?.as_str()?,
+        second: c.field("second")?.as_str()?,
+        charge: c.field("charge")?.as_str()?,
+    }
+    if sultan.heraldry.valid_arms(arms) { .Some(arms) } else { .None }
+}
+
+priv fn read_realm(c: std.json.Cursor, clock: Clock) -> sultan.sim.Realm fails { std.json.Bad } {
+    let name = c.field("name")?.as_str()?
+    // saved before realms could be renamed
+    let land = maybe(c, "land")? ?? sultan.sim.land_of(name)
+    let arms: Option<sultan.heraldry.Arms> = .None
+    if c.get_field("arms")? is .Some(a) {
+        // arms that are not of the known kind are left out, as if there were none
+        arms = try { read_arms(a)? } catch { std.json.Bad { .. } => .None }
+    }
+    let cooldown: Map<i64, i64> = Map.new()
+    let cools = c.field("improveCooldown")?
+    while cools.next_field()? is .Some(f) {
+        let other = std.num.parse_i64(f.key_str()?) ?? -1
+        cooldown.insert(other, clock.hour(f.value.as_f64()?))
+    }
+    sultan.sim.Realm {
+        id: int(c, "id")?,
+        name,
+        land,
+        ruler: maybe(c, "ruler")?,
+        arms,
+        color: c.field("color")?.as_str()?,
+        capital: int(c, "capital")?,
+        gold: num(c, "gold")?,
+        manpower: num(c, "manpower")?,
+        exhaustion: num(c, "exhaustion")?,
+        alive: c.field("alive")?.as_bool()?,
+        last_income: num(c, "lastIncome")?,
+        last_manpower: num(c, "lastManpower")?,
+        improve_cooldown: cooldown,
+        last_war: clock.hour(num(c, if clock.old { "lastWarDay" } else { "lastWar" })?),
+    }
+}
+
+priv fn read_order(c: std.json.Cursor, clock: Clock) -> Option<sultan.sim.BuildOrder> fails { std.json.Bad } {
+    let kind: sultan.sim.BuildKind = match c.field("kind")?.as_str()? {
+        "regiment" => .Regiment,
+        "fort" => .Fort,
+        "develop" => .Develop,
+        "colonize" => .Colonize,
+        _ => return .None,
+    }
+    let left = num(c, if clock.old { "days" } else { "hours" })?
+    let total = num(c, "total")?
+    let share = if clock.old { 0.8 } else { 1.0 }
+    .Some(sultan.sim.BuildOrder {
+        kind,
+        realm: int(c, "realm")?,
+        hours: std.f64.ceil(left * share).to_i64(),
+        total: std.f64.ceil(total * share).to_i64(),
+    })
+}
+
+priv fn read_army(c: std.json.Cursor, clock: Clock) -> sultan.sim.Army fails { std.json.Bad } {
+    sultan.sim.Army {
+        id: int(c, "id")?,
+        realm: int(c, "realm")?,
+        province: int(c, "province")?,
+        men: num(c, "men")?,
+        max: num(c, "max")?,
+        morale: num(c, "morale")?,
+        path: ids(c, "path")?,
+        progress: num(c, "progress")?,
+        edge_hours: num(c, if clock.old { "edgeDays" } else { "edgeHours" })?,
+        retreating: c.field("retreating")?.as_bool()?,
+        in_battle: c.field("inBattle")?.as_bool()?,
+        general: maybe(c, "general")?,
+    }
+}
+
+priv fn read_war(c: std.json.Cursor, clock: Clock) -> sultan.sim.War fails { std.json.Bad } {
+    sultan.sim.War {
+        id: int(c, "id")?,
+        name: c.field("name")?.as_str()?,
+        attackers: ids(c, "attackers")?,
+        defenders: ids(c, "defenders")?,
+        leader_a: int(c, "leaderA")?,
+        leader_d: int(c, "leaderD")?,
+        start: clock.hour(num(c, "start")?),
+        score: num(c, "score")?,
+        battle_score: num(c, "battleScore")?,
+    }
+}
+
+/// When a stored game was saved, to find the newer of two; 0 if it does not say.
+pub fn saved_at(text: str) -> f64 {
+    let bytes: [u8] = text
+    try { std.json.Cursor.new(bytes).f64_or("savedAt", 0.0)? } catch { std.json.Bad { .. } => 0.0 }
+}
+
+/// The game a snapshot was made of, or nothing if it does not fit this map or is damaged.
+pub fn restore(text: str, world: sultan.world.World) -> Option<sultan.sim.Sim> {
+    try { read(text, world)? } catch { std.json.Bad { .. } => .None }
+}
+
+priv fn read(text: str, world: sultan.world.World) -> Option<sultan.sim.Sim> fails { std.json.Bad } {
+    let bytes: [u8] = text
+    let c = std.json.Cursor.new(bytes)
+    if c.kind()? is .Null { return .None }
+    let version = int(c, "version")?
+    if version != 1 && version != sultan.sim.SAVE_VERSION { return .None }
+    let clock = Clock { old: version == 1, then: if version == 1 { c.f64_or("day", 0.0)? } else { 0.0 } }
+    let sim = sultan.sim.Sim.new(world.clone())
+    let realms = count(c, "realms")?
+    let player = int(c, "player")?
+    if count(c, "provinces")? != sim.provinces.len() || realms != sim.realms.len() || player < 0 || at(player) >= realms { return .None }
+    sim.hour = if clock.old { (clock.then * 24.0).to_i64() } else { int(c, "hour")? }
+    sim.player = player
+    let provinces = c.field("provinces")?
+    for i in 0..sim.provinces.len() {
+        let .Some(p) = provinces.next_elem()? else { return .None }
+        sim.provinces[i].owner = int(p, "owner")?
+        sim.provinces[i].controller = int(p, "controller")?
+        sim.provinces[i].dev = int(p, "dev")?
+        sim.provinces[i].forts = int(p, "forts")?
+        let siege = p.field("siege")?
+        sim.provinces[i].siege = if siege.kind()? is .Null {
+            .None
+        } else {
+            .Some(sultan.sim.Siege { realm: int(siege, "realm")?, progress: num(siege, "progress")?, needed: num(siege, "needed")? })
+        }
+        let queue: Vec<sultan.sim.BuildOrder> = []
+        let items2 = p.field("queue")?
+        while items2.next_elem()? is .Some(q) {
+            if read_order(q, clock)? is .Some(order) { queue.push(order) }
+        }
+        sim.provinces[i].queue = queue
+    }
+    let rulers: Vec<sultan.sim.Realm> = []
+    let crowns = c.field("realms")?
+    while crowns.next_elem()? is .Some(r) { rulers.push(read_realm(r, clock)?) }
+    sim.realms = rulers
+    let armies: Vec<sultan.sim.Army> = []
+    let items3 = c.field("armies")?
+    while items3.next_elem()? is .Some(a) { armies.push(read_army(a, clock)?) }
+    sim.armies = armies
+    let wars: Vec<sultan.sim.War> = []
+    let items4 = c.field("wars")?
+    while items4.next_elem()? is .Some(w) { wars.push(read_war(w, clock)?) }
+    sim.wars = wars
+
+    let relations: Map<i64, f64> = Map.new()
+    let items5 = c.field("relations")?
+    while items5.next_elem()? is .Some(e) { relations.insert(pair_of(e.index(0)?.as_str()?), e.index(1)?.as_f64()?) }
+    sim.relations = relations
+    let pacts: Map<i64, sultan.sim.Pact> = Map.new()
+    let items6 = c.field("pacts")?
+    while items6.next_elem()? is .Some(e) {
+        let kind: sultan.sim.Pact = match e.index(1)?.as_str()? {
+            "alliance" => .Alliance,
+            "nonaggression" => .NonAggression,
+            _ => .Trade,
+        }
+        pacts.insert(pair_of(e.index(0)?.as_str()?), kind)
+    }
+    sim.pacts = pacts
+    let truces: Map<i64, i64> = Map.new()
+    let items7 = c.field("truces")?
+    while items7.next_elem()? is .Some(e) { truces.insert(pair_of(e.index(0)?.as_str()?), clock.hour(e.index(1)?.as_f64()?)) }
+    sim.truces = truces
+
+    let log: Vec<sultan.sim.LogEntry> = []
+    let items8 = c.field("log")?
+    while items8.next_elem()? is .Some(l) {
+        let tone: sultan.sim.Tone = match l.field("tone")?.as_str()? {
+            "war" => .War,
+            "good" => .Good,
+            "bad" => .Bad,
+            _ => .Info,
+        }
+        log.push(sultan.sim.LogEntry { day: int(l, "day")?, text: l.field("text")?.as_str()?, tone, province: l.f64_or("province", -1.0)?.to_i64() })
+    }
+    sim.log_count = log.len()
+    sim.log = log
+    let offers: Vec<sultan.sim.Offer> = []
+    let items9 = c.field("offers")?
+    while items9.next_elem()? is .Some(o) {
+        let kind: sultan.sim.Terms = match o.field("kind")?.as_str()? {
+            "demands" => .Demands,
+            "surrender" => .Surrender,
+            _ => .White,
+        }
+        offers.push(sultan.sim.Offer { war: int(o, "war")?, from: int(o, "from")?, to: int(o, "to")?, kind })
+    }
+    sim.offers = offers
+    sim.alerts = ids(c, "alerts")?
+    sim.winner = int(c, "winner")?
+    sim.next_army = int(c, "nextArmy")?
+    sim.next_war = int(c, "nextWar")?
+    sim.rng = int(c, "rng")?.to_u64()
+    .Some(sim)
+}
+
+// ---------- the player's own ruler ----------
+
+/// Offered again for the next game.
+pub fn write_ruler(i: sultan.heraldry.Identity) -> str {
+    let s = "{"
+    put_text(mut s, "ruler", i.ruler)
+    put_text(mut s, "title", i.title)
+    put_text(mut s, "land", i.land)
+    s.push("\"arms\":")
+    put_arms(mut s, i.arms)
+    s.push("}")
+    s
+}
+
+pub fn read_ruler(text: str) -> Option<sultan.heraldry.Identity> {
+    try { ruler_in(text)? } catch { std.json.Bad { .. } => .None }
+}
+
+priv fn ruler_in(text: str) -> Option<sultan.heraldry.Identity> fails { std.json.Bad } {
+    let bytes: [u8] = text
+    let c = std.json.Cursor.new(bytes)
+    if c.kind()? is .Null { return .None }
+    let .Some(arms) = read_arms(c.field("arms")?)? else { return .None }
+    let own = sultan.heraldry.Identity { ruler: c.field("ruler")?.as_str()?, title: c.field("title")?.as_str()?, land: c.field("land")?.as_str()?, arms }
+    if sultan.heraldry.valid_identity(own) { .Some(own) } else { .None }
+}

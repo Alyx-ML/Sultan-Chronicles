@@ -1,0 +1,70 @@
+/// Ambient occlusion of the scenery, worked out once at the start because nothing that casts it ever moves.
+namespace sultan.contact
+
+const WIDTH: u64 = 2048
+
+/// A map of the ground, light where the sky is blocked, for the sheet over the map to darken. `boxes` surround what stands there.
+pub fn ground_shade(boxes: [sultan.space.Bounds], half_w: f64, half_h: f64) -> u32 needs { sultan.gl.Gl } {
+    let high = sultan.number.round(WIDTH.to_f64() * half_h / half_w).to_u64()
+    let bytes = Vec.filled(WIDTH * high, 0u8)
+    let scale = WIDTH.to_f64() / (half_w * 2.0)
+    for b in boxes {
+        let middle = b.middle()
+        let size = b.half()
+        let spread = size[1] * 0.55 // tall things block the sky further out
+        let most = sultan.number.max(size[0], size[2])
+        let foot = most / (most + spread)
+        let strength = sultan.number.min(0.75, 0.3 + size[1] / 400.0)
+        let (cx, cy) = ((middle[0] + half_w) * scale, (half_h - middle[2]) * scale)
+        let (rx, ry) = ((size[0] + spread) * scale, (size[2] + spread) * scale)
+        if rx <= 0.0 || ry <= 0.0 { continue }
+        let y = sultan.number.max(0.0, std.f64.floor(cy - ry))
+        while y < sultan.number.min(high.to_f64(), cy + ry) {
+            let x = sultan.number.max(0.0, std.f64.floor(cx - rx))
+            while x < sultan.number.min(WIDTH.to_f64(), cx + rx) {
+                let far = sultan.number.hypot((x + 0.5 - cx) / rx, (y + 0.5 - cy) / ry)
+                if far < 1.0 {
+                    let a = fade(far, foot, strength)
+                    // drawn from the top, while the graphics card counts from the bottom
+                    let at = (high - 1 - y.to_u64()) * WIDTH + x.to_u64()
+                    let before = bytes[at].to_f64()
+                    bytes[at] = sultan.number.round(before + (255.0 - before) * a).to_u8()
+                }
+                x += 1.0
+            }
+            y += 1.0
+        }
+    }
+    let texture = sultan.gl.Gl.texture(WIDTH.to_u32(), high.to_u32(), 0, sultan.gl.FORM_R8)
+    sultan.gl.Gl.fill_texture(texture, 0, WIDTH.to_u32(), high.to_u32(), bytes)
+    sultan.gl.Gl.sampling(texture, sultan.gl.DEEP, 0, 4)
+    sultan.gl.Gl.shrink(texture)
+    texture
+}
+
+/// How strongly the sky is blocked this far from the middle, 0 to 1.
+priv fn fade(far: f64, foot: f64, strength: f64) -> f64 {
+    let near = foot * 0.75
+    let mid = foot + (1.0 - foot) * 0.45
+    if far < near { return sultan.number.lerp(strength, strength * 0.85, far / near) }
+    if far < mid { return sultan.number.lerp(strength * 0.85, strength * 0.25, (far - near) / (mid - near)) }
+    if mid >= 1.0 { return 0.0 }
+    sultan.number.lerp(strength * 0.25, 0.0, (far - mid) / (1.0 - mid))
+}
+
+/// Darkens a model towards its feet, where the ground and its neighbours block the sky. Armies get this too.
+pub fn shade_model(mut s: sultan.shape.Shape) {
+    let points = s.points()
+    if s.colors.len() == 0 { for _ in 0..(points * 4) { s.colors.push(1.0) } }
+    let low = sultan.number.INFINITY
+    let high = -sultan.number.INFINITY
+    for i in 0..points {
+        low = sultan.number.min(low, s.positions[i * 3 + 1].to_f64())
+        high = sultan.number.max(high, s.positions[i * 3 + 1].to_f64())
+    }
+    for i in 0..points {
+        let rise = sultan.number.min(1.0, (s.positions[i * 3 + 1].to_f64() - low) / sultan.number.max(1.0, (high - low) * 0.6))
+        let open = 0.68 + 0.32 * rise * (2.0 - rise)
+        for k in 0..3u64 { s.colors[i * 4 + k] = (s.colors[i * 4 + k].to_f64() * open).to_f32() }
+    }
+}

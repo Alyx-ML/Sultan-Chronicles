@@ -1,0 +1,241 @@
+/// What the player has chosen about graphics, size and sound, kept in the browser under the names it always had.
+namespace sultan.settings
+
+@derive(Copy, Eq)
+pub enum Quality { Automatic, Low, Medium, High }
+
+@derive(Copy, Eq)
+pub enum Detail { Low, Medium, High }
+
+/// Taa gathers detail and smooth edges over several frames, like FSR 2. Fsr1 only looks at the frame at hand.
+@derive(Copy, Eq)
+pub enum Upscaler { Taa, Fsr1 }
+
+/// How much smaller than the window the map is drawn before it is enlarged.
+@derive(Copy, Eq)
+pub enum Upscaling { Automatic, Off, Sharp, Balanced, Fast }
+
+@derive(Copy, Eq)
+pub struct Choice { pub quality: Quality, pub upscaling: Upscaling, pub upscaler: Upscaler }
+
+/// What is on screen at this moment.
+@derive(Copy, Eq)
+pub struct Graphics { pub detail: Detail, pub factor: f64 }
+
+@derive(Copy, Eq)
+pub enum Scale { Automatic, Small, Normal, Large }
+
+@derive(Copy, Eq)
+pub enum Volume { Off, Quiet, Normal }
+
+pub fn qualities() -> Vec<Quality> { [.Automatic, .Low, .Medium, .High] }
+pub fn upscalers() -> Vec<Upscaler> { [.Taa, .Fsr1] }
+pub fn upscalings() -> Vec<Upscaling> { [.Automatic, .Off, .Sharp, .Balanced, .Fast] }
+pub fn scales() -> Vec<Scale> { [.Automatic, .Small, .Normal, .Large] }
+pub fn volumes() -> Vec<Volume> { [.Off, .Quiet, .Normal] }
+
+pub fn Quality.label(q: Quality) -> str {
+    match q {
+        .Automatic => "Automatic",
+        .Low => "Low",
+        .Medium => "Medium",
+        .High => "High",
+    }
+}
+
+pub fn Detail.label(d: Detail) -> str {
+    match d {
+        .Low => "Low",
+        .Medium => "Medium",
+        .High => "High",
+    }
+}
+
+pub fn Upscaler.label(u: Upscaler) -> str {
+    match u {
+        .Taa => "TAA",
+        .Fsr1 => "FSR 1",
+    }
+}
+
+pub fn Upscaling.label(u: Upscaling) -> str {
+    match u {
+        .Automatic => "Automatic",
+        .Off => "Off",
+        .Sharp => "Sharp",
+        .Balanced => "Balanced",
+        .Fast => "Fast",
+    }
+}
+
+/// 0 leaves it to the game; 1 draws the map at full size.
+pub fn Upscaling.factor(u: Upscaling) -> f64 {
+    match u {
+        .Automatic => 0.0,
+        .Off => 1.0,
+        .Sharp => 1.3,
+        .Balanced => 1.5,
+        .Fast => 2.0,
+    }
+}
+
+pub fn Scale.label(s: Scale) -> str {
+    match s {
+        .Automatic => "Automatic",
+        .Small => "Small",
+        .Normal => "Normal",
+        .Large => "Large",
+    }
+}
+
+pub fn Volume.label(v: Volume) -> str {
+    match v {
+        .Off => "Off",
+        .Quiet => "Quiet",
+        .Normal => "Normal",
+    }
+}
+
+pub fn Volume.loudness(v: Volume) -> f64 {
+    match v {
+        .Off => 0.0,
+        .Quiet => 0.4,
+        .Normal => 1.0,
+    }
+}
+
+// ---------- graphics ----------
+
+pub fn read_choice(text: str) -> Choice {
+    let out = Choice { quality: .Automatic, upscaling: .Automatic, upscaler: .Taa }
+    let bytes: [u8] = text
+    let c = std.json.Cursor.new(bytes)
+    let quality = field(c, "quality")
+    let upscaling = field(c, "upscaling")
+    let upscaler = field(c, "upscaler")
+    for q in qualities() { if q.label() == quality { out.quality = q } }
+    for u in upscalings() { if u.label() == upscaling { out.upscaling = u } }
+    for u in upscalers() { if u.label() == upscaler { out.upscaler = u } }
+    out
+}
+
+/// A text in a stored object, empty if it is not there or the object is damaged.
+priv fn field(c: std.json.Cursor, key: str) -> str { try { c.str_or(key, "")? } catch { std.json.Bad { .. } => "" } }
+
+pub fn write_choice(c: Choice) -> str {
+    "{\"quality\":\"${c.quality.label()}\",\"upscaling\":\"${c.upscaling.label()}\",\"upscaler\":\"${c.upscaler.label()}\"}"
+}
+
+/// The name under which it is remembered where Automatic ended up last time, so that a slow computer does not start
+/// every visit with a struggle.
+pub fn Graphics.name(g: Graphics) -> str { "${g.detail.label()} ${sultan.number.plain(g.factor)}" }
+
+/// From best looking to fastest. Low is left to the player: it takes the grass, hedges and detailed trees off the map,
+/// and a few slow moments would make them vanish and come back a minute later.
+priv fn ladder() -> Vec<Graphics> {
+    [
+        Graphics { detail: .High, factor: 1.0 }, Graphics { detail: .High, factor: 1.3 }, Graphics { detail: .Medium, factor: 1.3 },
+        Graphics { detail: .Medium, factor: 1.5 }, Graphics { detail: .Medium, factor: 1.7 }, Graphics { detail: .Medium, factor: 2.0 },
+    ]
+}
+
+/// The steps the game may move along by itself: a single one when the player has decided everything.
+pub fn ladder_of(choice: Choice) -> Vec<Graphics> {
+    let steps: Vec<Graphics> = []
+    for step in ladder() {
+        let detail: Detail = match choice.quality {
+            .Automatic => step.detail,
+            .Low => .Low,
+            .Medium => .Medium,
+            .High => .High,
+        }
+        let fixed = choice.upscaling.factor()
+        let next = Graphics { detail, factor: if fixed > 0.0 { fixed } else { step.factor } }
+        if !steps.contains(next) { steps.push(next) }
+    }
+    steps
+}
+
+// ---------- the size of the interface ----------
+
+pub fn read_scale(text: str) -> Scale {
+    for s in scales() { if s.label() == text { return s } }
+    .Automatic
+}
+
+/// "Automatic" follows the window, so that 4K screens are not tiny and small laptops still fit.
+pub fn Scale.factor(s: Scale, width: f64, height: f64) -> f64 {
+    let wanted = match s {
+        // never below full size on its own: the interface is compact, and the text must stay readable
+        .Automatic => sultan.number.clamp(sultan.number.round(sultan.number.min(width / 1700.0, height / 950.0) * 20.0) / 20.0, 1.0, 1.8),
+        .Small => 0.85,
+        .Normal => 1.0,
+        .Large => 1.2,
+    }
+    // a chosen size is honoured up to the point where the plaques and the cards would no longer fit
+    sultan.number.max(0.7, sultan.number.min(wanted, sultan.number.min(width / 1000.0, height / 620.0)))
+}
+
+// ---------- what the player likes to see and hear ----------
+
+pub struct Prefs {
+    pub volume: Volume
+    /// Kinds of alert that stay away until they are brought back.
+    pub muted: Vec<str>
+    /// Provinces on the list at the right, for each realm the player has ruled.
+    pub pins: Map<i64, Vec<i64>>
+}
+
+pub fn Prefs.new() -> Prefs { Prefs { volume: .Quiet, muted: [], pins: Map.new() } }
+
+pub fn Prefs.read(text: str) -> Prefs { try { read_prefs(text)? } catch { std.json.Bad { .. } => Prefs.new() } }
+
+priv fn read_prefs(text: str) -> Prefs fails { std.json.Bad } {
+    let out = Prefs.new()
+    let bytes: [u8] = text
+    let c = std.json.Cursor.new(bytes)
+    let volume = field(c, "volume")
+    for v in volumes() { if v.label() == volume { out.volume = v } }
+    if c.get_field("muted")? is .Some(found) && found.kind()? is .Array {
+        let list = found
+        while list.next_elem()? is .Some(e) { if e.kind()? is .Str { out.muted.push(e.as_str()?) } }
+    }
+    if c.get_field("pins")? is .Some(found) && found.kind()? is .Object {
+        let pins = found
+        while pins.next_field()? is .Some(f) {
+            if !(f.value.kind()? is .Array) { continue }
+            let own: Vec<i64> = []
+            let list = f.value
+            while list.next_elem()? is .Some(e) {
+                if !(e.kind()? is .Number) { continue }
+                let x = e.as_f64()?
+                if std.f64.floor(x) == x { own.push(x.to_i64()) }
+            }
+            out.pins.insert(std.num.parse_i64(f.key_str()?) ?? -1, own)
+        }
+    }
+    out
+}
+
+pub fn Prefs.write(p: Prefs) -> str {
+    let s = "{\"volume\":\"${p.volume.label()}\",\"muted\":${std.json.encode<Vec<str>>(p.muted)},\"pins\":{"
+    let first = true
+    for realm in p.pins.keys_view() {
+        if !first { s.push(",") }
+        first = false
+        s.push("\"$realm\":")
+        s.push(std.json.encode<Vec<i64>>(p.pins.get_cloned(realm) ?? []))
+    }
+    s.push("}}")
+    s
+}
+
+pub fn Prefs.mute(mut p: Prefs, kind: str) { if !p.muted.contains(kind) { p.muted.push(kind.clone()) } }
+
+pub fn Prefs.pinned(p: Prefs, realm: i64) -> Vec<i64> { p.pins.get_cloned(realm) ?? [] }
+
+pub fn Prefs.toggle_pin(mut p: Prefs, realm: i64, province: i64) {
+    let pins = p.pinned(realm)
+    if pins.contains(province) { pins.retain { x => x != province } } else { pins.push(province) }
+    p.pins.insert(realm, pins)
+}

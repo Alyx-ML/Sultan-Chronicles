@@ -1,9 +1,7 @@
 # installed or generated
-node_modules/
-.next/
-out/
-next-env.d.ts
-*.tsbuildinfo
+.blood/
+build/
+public/sultan.wasm
 __pycache__/
 .bjseditor/
 .impeccable/hook.cache.json

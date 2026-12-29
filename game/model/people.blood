@@ -1,0 +1,292 @@
+/// Soldiers, travellers, beasts and small boats. Everyone faces +z and stands on y = 0; a man is about 13 high.
+/// The figures are made in Blender by tools/models/folk.py and placed here.
+namespace sultan.model
+
+const BAY: Rgb = Rgb { r: 1.0, g: 1.0, b: 0.97 }
+const STEEL: Rgb = Rgb { r: 0.66, g: 0.68, b: 0.71 }
+const WOOD: Rgb = Rgb { r: 0.42, g: 0.29, b: 0.17, skin: .Plank }
+const LINEN: Rgb = Rgb { r: 0.86, g: 0.8, b: 0.68 }
+const SACK: Rgb = Rgb { r: 0.72, g: 0.6, b: 0.42, skin: .Cloth }
+const STRAW: Rgb = Rgb { r: 0.82, g: 0.66, b: 0.3 }
+
+/// The foot of the flag pole in the model of an army, and its top. The flag itself is a picture and drawn apart.
+pub const POLE_LINE: [f64; 3] = [0.0, 0.0, 9.0]
+pub const POLE_COLUMN: [f64; 3] = [0.0, 0.0, 22.0]
+pub const POLE_TOP: f64 = 47.0
+
+/// Coats of horses, as a wash over the bay they are painted in.
+priv fn coat(i: i64) -> Rgb {
+    match sultan.number.floor_mod(i, 4) {
+        0 => BAY,
+        1 => rgb(0.68, 0.64, 0.6),
+        2 => rgb(1.2, 1.24, 1.2),
+        _ => rgb(0.86, 0.8, 0.74),
+    }
+}
+
+/// One figure of the kit; `cloth` is what it wears of its realm.
+priv fn figure(mut s: Sculpt, kit: Kit, name: str, at: [f64; 3], yaw: f64, size: f64, tint: Rgb, cloth: Option<Rgb>) {
+    let _ = s.part(kit, name, at, yaw + std.f64.PI, [MAN * size, MAN * size, MAN * size], tint, cloth)
+}
+
+@derive(Copy, Eq)
+enum Man { Pikeman, Musketeer, Rider, Drummer, Gun }
+
+/// Puts the next man of a company in his place. Every one has a beat of his own, for the material that makes them march.
+priv fn muster(mut s: Sculpt, kit: Kit, mut k: u64, man: Man, x: f64, z: f64, size: f64, horse: i64, cloth: Rgb) {
+    k += 1
+    s.mark(0.05 + std.f64.rem_euclid(k.to_f64() * 0.377, 0.9))
+    let turn = if man == .Gun { 0.0 } else { std.f64.sin(k.to_f64() * 5.1) * 0.07 }
+    let was = s.enter([x, 0.0, z], turn, size)
+    match man {
+        .Pikeman => figure(mut s, kit, "pikeman", NOWHERE, 0.0, 1.0, BAY, .Some(cloth)),
+        .Musketeer => figure(mut s, kit, "musketeer", NOWHERE, 0.0, 1.0, BAY, .Some(cloth)),
+        .Rider => figure(mut s, kit, "cavalier", NOWHERE, 0.0, 1.0, coat(horse), .Some(cloth)),
+        .Drummer => {
+            figure(mut s, kit, "officer", NOWHERE, 0.0, 1.0, BAY, .Some(cloth))
+            s.pole(LINEN, [0.0, 4.6, 2.6], [0.0, 7.2, 3.0], 1.7, 1.7, 8)
+        }
+        .Gun => cannon(mut s),
+    }
+    s.leave(was)
+    s.mark(1.0)
+}
+
+/// A company under its flag: pikes in the middle, muskets on the wings, horse behind. `marching` strings it out into a
+/// column. Everything in the realm's colour uses `cloth` itself or a lighter shade, so that it can be recoloured.
+pub fn company(kit: Kit, cloth: Rgb, marching: bool) -> Sculpt {
+    let s = Sculpt.new(kit, .Folk)
+    let size = 1.45
+    let k: u64 = 1
+    let foot = if marching { POLE_COLUMN } else { POLE_LINE }
+    s.mark(0.05 + std.f64.rem_euclid(0.377, 0.9))
+    let was = s.enter([foot[0], 0.0, foot[2]], 0.0, size)
+    figure(mut s, kit, "officer", NOWHERE, 0.0, 1.0, BAY, .Some(cloth))
+    s.leave(was)
+    s.pole(WOOD, [foot[0], 4.0, foot[2] + 2.0], [foot[0], POLE_TOP, foot[2] + 2.0], 0.5, 0.4, 5)
+    s.pole(rgb(0.86, 0.68, 0.28), [foot[0], POLE_TOP, foot[2] + 2.0], [foot[0], POLE_TOP + 3.0, foot[2] + 2.0], 0.9, 0.05, 5)
+    s.mark(1.0)
+    if marching {
+        for i in 0..4i64 { muster(mut s, kit, mut k, .Rider, if i % 2 == 1 { 7.0 } else { -7.0 }, if i < 2 { 53.0 } else { 31.0 }, 1.1, i, cloth) }
+        muster(mut s, kit, mut k, .Drummer, -9.0, 14.0, size, 0, cloth)
+        for r in 0..4u64 { for x in [-9.0f64, 0.0, 9.0] { muster(mut s, kit, mut k, .Musketeer, x, 6.0 - r.to_f64() * 8.4, size, 0, cloth) } }
+        for r in 0..4u64 { for x in [-9.0f64, 0.0, 9.0] { muster(mut s, kit, mut k, .Pikeman, x, -31.0 - r.to_f64() * 8.4, size, 0, cloth) } }
+        return s
+    }
+    for r in 0..3u64 { for x in [-13.5f64, -4.5, 4.5, 13.5] { muster(mut s, kit, mut k, .Pikeman, x, 0.0 - r.to_f64() * 8.0, size, 0, cloth) } }
+    for side in [-1.0f64, 1.0] {
+        for r in 0..3u64 {
+            for x in [24.0f64, 32.5, 41.0] {
+                if x < 41.0 || r < 2 { muster(mut s, kit, mut k, .Musketeer, side * x, 14.0 - r.to_f64() * 8.0, size, 0, cloth) }
+            }
+        }
+    }
+    for side in [-1i64, 1] {
+        for i in 0..2i64 { muster(mut s, kit, mut k, .Rider, side.to_f64() * (if i == 0 { 24.0 } else { 38.0 }), -19.0, 1.05, i + side + 1, cloth) }
+    }
+    muster(mut s, kit, mut k, .Drummer, 11.0, 11.0, size, 0, cloth)
+    muster(mut s, kit, mut k, .Gun, -14.0, 20.0, 1.15, 0, cloth)
+    s
+}
+
+/// Travellers and country people.
+pub fn pilgrims(kit: Kit) -> Sculpt {
+    let s = Sculpt.new(kit, .Folk)
+    let robes: [Rgb; 4] = [BAY, rgb(0.8, 0.86, 0.95), rgb(1.3, 1.2, 1.05), rgb(0.72, 0.64, 0.6)]
+    for i in 0..4u64 {
+        let t = i.to_f64()
+        let odd = i % 2 == 1
+        figure(mut s, kit, "pilgrim", [(if odd { 3.4 } else { -3.4 }) + std.f64.sin(t * 3.0), 0.0, 10.0 - t * 7.0], std.f64.sin(t * 2.3) * 0.2, 0.95 + (if odd { 0.08 } else { 0.0 }), robes[i], .None)
+    }
+    s
+}
+
+/// One figure of the kit by itself: "rider", "peasant" with his scythe, "sheep", "cow" or "deer", true to its size beside a man.
+pub fn alone(kit: Kit, name: str) -> Sculpt {
+    let s = Sculpt.new(kit, .Folk)
+    figure(mut s, kit, name, NOWHERE, 0.0, 1.0, BAY, .None)
+    s
+}
+
+/// The people of towns and villages, by what they carry.
+@derive(Copy, Eq)
+pub enum Look { Man, Elder, Wife, Maid, Child, Water, Porter, Barrow, Hoe, Sheaf, Guard }
+
+pub fn looks() -> Vec<Look> { [.Man, .Elder, .Wife, .Maid, .Child, .Water, .Porter, .Barrow, .Hoe, .Sheaf, .Guard] }
+
+priv fn robed(mut s: Sculpt, kit: Kit, tint: Rgb, size: f64) { figure(mut s, kit, "pilgrim unarmed", NOWHERE, 0.0, size, tint, .None) }
+priv fn worker(mut s: Sculpt, kit: Kit, tint: Rgb) { figure(mut s, kit, "peasant unarmed", NOWHERE, 0.0, 1.0, tint, .None) }
+
+priv fn basket(mut s: Sculpt, x: f64, y: f64, z: f64, full: Rgb) {
+    s.pole(rgb(0.56, 0.42, 0.24), [x, y, z], [x, y + 1.7, z], 1.1, 1.5, 7)
+    s.pole(full, [x, y + 1.5, z], [x, y + 2.1, z], 1.4, 0.5, 7)
+}
+
+/// Hands are about 8 high and 2.7 in front.
+pub fn townsman(kit: Kit, look: Look) -> Sculpt {
+    let s = Sculpt.new(kit, .Folk)
+    match look {
+        .Man => robed(mut s, kit, rgb(0.78, 0.7, 0.62), 1.0),
+        .Elder => figure(mut s, kit, "pilgrim", NOWHERE, 0.0, 0.97, rgb(0.62, 0.66, 0.78), .None),
+        .Wife => {
+            robed(mut s, kit, rgb(1.05, 0.72, 0.64), 0.95)
+            s.flat(LINEN, [[-1.0, 6.8, 1.75], [1.0, 6.8, 1.75], [1.25, 1.6, 2.15], [-1.25, 1.6, 2.15]], [0.0, 0.4, 1.0])
+            basket(mut s, 2.3, 5.4, 2.2, rgb(0.7, 0.28, 0.16))
+        }
+        .Maid => {
+            robed(mut s, kit, rgb(0.8, 0.9, 1.08), 0.93)
+            s.flat(LINEN, [[-1.0, 6.6, 1.7], [1.0, 6.6, 1.7], [1.25, 1.6, 2.1], [-1.25, 1.6, 2.1]], [0.0, 0.4, 1.0])
+            basket(mut s, -1.6, 5.6, 2.6, STRAW)
+        }
+        .Child => robed(mut s, kit, rgb(1.25, 1.1, 0.85), 0.62),
+        .Water => {
+            robed(mut s, kit, rgb(1.1, 1.05, 0.95), 0.95)
+            s.pole(WOOD, [-4.6, 9.9, -0.4], [4.6, 9.9, -0.4], 0.28, 0.28, 5)
+            for x in [-4.4f64, 4.4] {
+                s.pole(WOOD, [x, 9.8, -0.4], [x, 5.0, -0.4], 0.08, 0.08, 3)
+                s.pole(WOOD, [x, 2.8, -0.4], [x, 5.0, -0.4], 0.85, 1.1, 7)
+            }
+        }
+        .Porter => {
+            worker(mut s, kit, rgb(0.95, 0.88, 0.8))
+            s.pole(SACK, [1.7, 10.4, -2.4], [1.9, 11.2, 2.2], 1.3, 1.2, 7)
+            s.pole(SACK, [1.9, 11.2, 2.2], [1.9, 11.4, 3.0], 1.2, 0.2, 7)
+            s.pole(SACK, [1.7, 10.4, -2.4], [1.7, 10.2, -3.2], 1.3, 0.2, 7)
+        }
+        .Barrow => {
+            worker(mut s, kit, rgb(1.0, 0.95, 0.85))
+            for x in [-1.4f64, 1.4] {
+                s.pole(WOOD, [x, 6.6, 2.4], [x * 0.7, 2.2, 11.0], 0.25, 0.25, 4)
+                s.pole(WOOD, [x, 4.6, 6.2], [x, 0.2, 5.8], 0.22, 0.22, 4)
+            }
+            s.block(WOOD, [0.0, 5.0, 7.6], [4.0, 2.0, 4.6])
+            s.pole(SACK, [0.0, 6.4, 5.8], [0.0, 6.4, 9.4], 1.5, 1.3, 7)
+            s.pole(WOOD, [-0.3, 1.6, 11.2], [0.3, 1.6, 11.2], 1.6, 1.6, 9)
+        }
+        .Hoe => {
+            worker(mut s, kit, BAY)
+            s.pole(WOOD, [-1.2, 9.6, 2.9], [1.5, 1.0, 5.4], 0.2, 0.2, 4)
+            s.block(STEEL, [1.6, 0.8, 6.0], [1.3, 0.25, 1.5])
+        }
+        .Sheaf => {
+            worker(mut s, kit, rgb(1.05, 1.0, 0.9))
+            s.pole(STRAW, [-2.6, 7.6, 3.4], [0.0, 8.0, 3.4], 1.5, 0.8, 7)
+            s.pole(shade(STRAW, 1.1), [0.0, 8.0, 3.4], [2.8, 8.6, 3.4], 0.8, 1.7, 7)
+        }
+        .Guard => figure(mut s, kit, "pikeman", NOWHERE, 0.0, 1.0, BAY, .Some(rgb(0.42, 0.2, 0.16))),
+    }
+    s
+}
+
+/// Half the width of a small boat along it.
+priv fn boat_width(beam: f64, t: f64) -> f64 { beam * std.f64.pow(std.f64.sin(std.f64.PI * lerp(0.14, 1.0, t)), 0.7) }
+
+priv fn shell(mut s: Sculpt, half: f64, beam: f64, deep: f64, wood: Rgb) {
+    for side in [-1.0f64, 1.0] {
+        let rows: Vec<Vec<[f64; 3]>> = []
+        for i in 0..10u64 {
+            let t = i.to_f64() / 9.0
+            let w = side * boat_width(beam, t)
+            let z = lerp(-half, half, t)
+            rows.push([[w * 0.4, -1.4, z * 0.9], [w * 0.9, deep * 0.5, z * 0.97], [w, deep + t * t * 1.6, z]])
+        }
+        s.surface(rows, { _, c => shade(wood, if c == 0 { 0.65 } else if c == 1 { 0.95 } else { 1.1 }) }, { _ => [side, 0.0, 0.0] }, 0.0)
+        s.surface(rows, { _, _ => shade(wood, 0.62) }, { _ => [-side, 0.4, 0.0] }, 0.4)
+    }
+    // floorboards, a little above the water that would show between the sides
+    for i in 0..12u64 {
+        let t0 = i.to_f64() / 12.0
+        let t1 = (i + 1).to_f64() / 12.0
+        let a = boat_width(beam, t0) * 0.86
+        let b = boat_width(beam, t1) * 0.86
+        let za = lerp(-half, half, t0) * 0.965
+        let zb = lerp(-half, half, t1) * 0.965
+        s.flat(shade(wood, 0.74 + 0.12 * (i % 2).to_f64()), [[-a, deep * 0.42, za], [a, deep * 0.42, za], [b, deep * 0.42, zb], [-b, deep * 0.42, zb]], UP)
+    }
+}
+
+/// A fishing boat with a brown lugsail and its net over the side.
+pub fn smack(kit: Kit) -> Sculpt {
+    let s = Sculpt.new(kit, .Folk)
+    shell(mut s, 15.0, 5.2, 4.4, skinned(0.44, 0.31, 0.19, .Plank))
+    s.pole(WOOD, [0.0, 1.0, 2.0], [0.0, 30.0, 1.0], 0.6, 0.35, 5)
+    s.pole(WOOD, [0.0, 21.0, -8.0], [0.0, 30.0, 9.0], 0.35, 0.3, 4)
+    let sail: Vec<Vec<[f64; 3]>> = []
+    for r in 0..5u64 {
+        let t = r.to_f64() / 4.0
+        let row: Vec<[f64; 3]> = []
+        for c in 0..5u64 {
+            let u = c.to_f64() / 4.0
+            row.push([std.f64.sin(u * std.f64.PI) * std.f64.sin(t * 2.4) * 2.6 + 0.4, lerp(lerp(21.0, 30.0, u), 6.0, t), lerp(-8.0 - t * 2.0, 9.0 - t * 3.0, u)])
+        }
+        sail.push(row)
+    }
+    s.surface(sail, { r, _ => shade(skinned(0.62, 0.32, 0.18, .Sail), if r % 2 == 1 { 0.94 } else { 1.04 }) }, { _ => [0.4, 1.0, 0.0] }, 0.4)
+    let aft = s.enter([0.0, 1.0, -9.0], 0.8, 0.85)
+    figure(mut s, kit, "pilgrim", NOWHERE, 0.0, 1.0, BAY, .None)
+    s.leave(aft)
+    let fore = s.enter([1.5, 1.0, 9.0], 1.7, 0.85)
+    figure(mut s, kit, "pilgrim", NOWHERE, 0.0, 1.0, rgb(1.25, 1.2, 1.1), .None)
+    s.leave(fore)
+    let net: Vec<Vec<[f64; 3]>> = [
+        [[4.2, 5.2, -4.0], [4.9, 5.0, 0.0], [5.0, 5.1, 4.0]], [[5.1, 2.6, -4.0], [5.7, 2.2, 0.0], [5.7, 2.6, 4.0]],
+        [[5.3, 0.0, -3.6], [5.9, -0.4, 0.0], [5.9, 0.0, 3.6]],
+    ]
+    s.surface(net, { r, _ => if r > 0 { rgb(0.5, 0.45, 0.34) } else { rgb(0.66, 0.6, 0.45) } }, { _ => [0.6, 1.0, 0.0] }, 0.0)
+    s
+}
+
+/// A lighter that carries goods between a ship and the quay.
+pub fn lighter(kit: Kit) -> Sculpt {
+    let s = Sculpt.new(kit, .Folk)
+    shell(mut s, 13.0, 5.0, 4.0, skinned(0.5, 0.36, 0.22, .Plank))
+    for b in [[-1.4f64, 2.0, 3.4, 2.6], [1.7, 1.0, 3.0, 2.6], [0.0, 6.0, 3.6, 2.6], [0.2, 2.0, 2.6, 5.8]] {
+        s.block(skinned(0.7, 0.56, 0.36, .Plank), [b[0], b[3], b[1]], [b[2], b[2], b[2]])
+    }
+    for side in [-1.0f64, 1.0] {
+        let was = s.enter([side * 1.6, -2.4, -5.0], 0.0, 0.9)
+        figure(mut s, kit, "pilgrim", NOWHERE, 0.0, 1.0, if side < 0.0 { BAY } else { rgb(1.3, 1.2, 1.05) }, .None)
+        s.leave(was)
+        s.pole(WOOD, [side * 2.0, 5.0, -3.6], [side * 12.0, 0.2, -7.0], 0.3, 0.4, 4)
+    }
+    s
+}
+
+priv fn girth(whale: bool, t: f64) -> f64 {
+    let along = std.f64.sin(std.f64.PI * std.f64.pow(lerp(0.03, 0.98, t), if whale { 0.62 } else { 0.72 }))
+    (if whale { 9.5 } else { 2.5 }) * std.f64.pow(along, 0.85)
+}
+
+priv fn arch(whale: bool, t: f64) -> f64 { if whale { -3.0 * t * t } else { -1.6 * (t * 2.0 - 1.0) * (t * 2.0 - 1.0) } }
+
+/// A whale or a dolphin, its nose towards +z.
+pub fn swimmer(kit: Kit, whale: bool) -> Sculpt {
+    let s = Sculpt.new(kit, .Folk)
+    let long = if whale { 40.0 } else { 11.0 }
+    let back = if whale { rgb(0.2, 0.24, 0.29) } else { rgb(0.33, 0.41, 0.49) }
+    let belly = if whale { rgb(0.55, 0.57, 0.58) } else { rgb(0.84, 0.86, 0.86) }
+    let rows: Vec<Vec<[f64; 3]>> = []
+    for i in 0..11u64 {
+        let t = i.to_f64() / 10.0
+        let row: Vec<[f64; 3]> = []
+        for k in 0..9u64 {
+            let a = k.to_f64() / 8.0 * std.f64.PI * 2.0
+            row.push([std.f64.sin(a) * girth(whale, t), arch(whale, 1.0 - t) + std.f64.cos(a) * girth(whale, t) * 0.92, lerp(-long, long, t)])
+        }
+        rows.push(row)
+    }
+    s.surface(rows, { _, k => if std.f64.cos(k.to_f64() / 8.0 * std.f64.PI * 2.0) < -0.35 { belly } else { back } }, { p => [p[0], p[1] - arch(whale, (1.0 - p[2] / long) / 2.0), 0.0] }, 0.0)
+    let tail = arch(whale, 1.0)
+    let wide = if whale { 13.0 } else { 3.4 }
+    let a = girth(whale, 0.68)
+    let b = girth(whale, 0.6)
+    let hump = arch(whale, 0.5)
+    for side in [-1.0f64, 1.0] {
+        for face in [-1.0f64, 1.0] {
+            s.flat(back, [[0.0, tail, -long * 0.9], [side * wide, tail + 0.4, -long * 1.24], [0.0, tail, -long * 1.08]], [0.0, face, 0.0])
+            s.flat(back, [[side * a * 0.8, -a * 0.5, long * 0.42], [side * (a + wide * 0.6), -a * 0.8, long * 0.12], [side * b * 0.8, -b * 0.5, long * 0.2]], [0.0, face, 0.0])
+            if !whale { s.flat(back, [[0.0, hump + 2.2, 1.6], [0.0, hump + 5.0, -2.4], [0.0, hump + 2.1, -2.0]], [side, 0.2, 0.0]) }
+        }
+    }
+    s
+}

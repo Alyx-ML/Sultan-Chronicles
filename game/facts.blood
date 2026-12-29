@@ -1,0 +1,125 @@
+/// Small readings of the simulation that several screens share.
+namespace sultan.facts
+
+/// `bad` marks a line the player should worry about.
+pub struct Errand { pub text: str, pub bad: bool }
+
+pub struct Status { pub icon: str, pub text: str }
+
+priv fn percent(siege: sultan.sim.Siege) -> str { sultan.number.plain(sultan.number.round(siege.progress / siege.needed * 100.0)) }
+
+priv fn place(sim: sultan.sim.Sim, pid: i64) -> str { sim.world.provinces[pid.to_u64()].name.clone() }
+
+priv fn left(sim: sultan.sim.Sim, a: sultan.sim.Army, short: bool) -> str {
+    sultan.sim.fmt_span(sim.path_hours(a.province, a.path) - a.progress, short)
+}
+
+pub fn army_status(sim: sultan.sim.Sim, a: sultan.sim.Army) -> Status {
+    if a.in_battle { return Status { icon: "burst", text: "In battle" } }
+    if !a.path.is_empty() {
+        let how = if a.retreating { "Retreating" } else { "Marching" }
+        return Status { icon: if a.retreating { "warning" } else { "flag" }, text: "$how to ${place(sim, a.goal())}, ${left(sim, a, false)} left" }
+    }
+    if sim.provinces[a.province.to_u64()].siege is .Some(siege) && sim.friendly(a.realm, siege.realm) {
+        return Status { icon: "castle", text: "Besieging, ${percent(siege)}% done" }
+    }
+    Status { icon: "shield", text: "Holding position" }
+}
+
+pub fn army_name(sim: sultan.sim.Sim, a: sultan.sim.Army) -> str {
+    match a.general {
+        .Some(name) => name.clone(),
+        .None => "Army of ${sim.short_name(a.realm)}",
+    }
+}
+
+/// What an army is up to, for a narrow list. Nothing while it only stands guard.
+pub fn army_errand(sim: sultan.sim.Sim, a: sultan.sim.Army) -> Option<Errand> {
+    if a.in_battle {
+        let men: f64 = 0.0
+        let foe: i64 = -1
+        for b in sim.armies {
+            if b.province != a.province || !b.in_battle || !sim.hostile(a.realm, b.realm) { continue }
+            if foe < 0 { foe = b.realm }
+            men += b.men
+        }
+        let text = if foe >= 0 { "Fighting ${sultan.sim.fmt_men(men)} of ${sim.short_name(foe)}" } else { "Fighting" }
+        return .Some(Errand { text, bad: true })
+    }
+    if !a.path.is_empty() {
+        let how = if a.retreating { "Fleeing" } else if sim.link(a.province, a.path[0]) is .Sea { "Sailing" } else { "Marching" }
+        return .Some(Errand { text: "$how to ${place(sim, a.goal())}, ${left(sim, a, true)}", bad: a.retreating })
+    }
+    if sim.provinces[a.province.to_u64()].siege is .Some(siege) && sim.friendly(a.realm, siege.realm) {
+        return .Some(Errand { text: "Besieging, ${percent(siege)}%", bad: false })
+    }
+    .None
+}
+
+@derive(Copy)
+pub struct WarView {
+    pub war: i64
+    /// The player's side, or the attackers when the player is not involved.
+    pub ours: sultan.sim.Side
+    pub theirs: sultan.sim.Side
+    pub mine: bool
+    pub leads: bool
+    pub our_leader: i64
+    pub enemy_leader: i64
+    /// From the point of view of `ours`.
+    pub score: f64
+}
+
+pub fn war_view(sim: sultan.sim.Sim, war: sultan.sim.War) -> WarView {
+    let defending = war.defenders.contains(sim.player)
+    let our_leader = if defending { war.leader_d } else { war.leader_a }
+    WarView {
+        war: war.id,
+        ours: if defending { .Defenders } else { .Attackers },
+        theirs: if defending { .Attackers } else { .Defenders },
+        mine: defending || war.attackers.contains(sim.player),
+        leads: our_leader == sim.player,
+        our_leader,
+        enemy_leader: if defending { war.leader_a } else { war.leader_d },
+        score: sultan.number.round(if defending { -war.score } else { war.score }),
+    }
+}
+
+/// Why a realm would turn a proposal down; empty when it would accept.
+pub fn refusal(sim: sultan.sim.Sim, realm: i64, kind: sultan.sim.Pact) -> str {
+    let accepts = match kind {
+        .Alliance => sultan.ai.accepts_alliance(sim, realm, sim.player),
+        .Trade => sultan.ai.accepts_trade(sim, realm, sim.player),
+        .NonAggression => sultan.ai.accepts_non_aggression(sim, realm, sim.player),
+    }
+    if accepts { return "" }
+    let need = match kind {
+        .Alliance => 40.0,
+        .Trade => 0.0,
+        .NonAggression => 10.0,
+    }
+    let now = sim.relation(sim.player, realm)
+    if now < need {
+        "Refuses: needs relations of ${sultan.number.plain(need)}, now ${sultan.number.plain(sultan.number.round(now))}"
+    } else {
+        "Refuses: you are fighting their ally"
+    }
+}
+
+pub fn gift_block(sim: sultan.sim.Sim, realm: i64) -> str {
+    let me = sim.realms[sim.player.to_u64()]
+    let next = me.improve_cooldown.get_cloned(realm) ?? -1
+    if next > sim.hour { return "Next gift possible on ${sultan.calendar.short_date(next / 24)}" }
+    if me.gold < sultan.sim.IMPROVE_GOLD { "Needs ${sultan.number.plain(sultan.sim.IMPROVE_GOLD)} gold" } else { "" }
+}
+
+pub fn difficulty(sim: sultan.sim.Sim, realm: i64) -> str {
+    let count = sim.owned_count(realm)
+    if count > 60 { "Easy" } else if count > 25 { "Medium" } else if count > 8 { "Hard" } else { "Very hard" }
+}
+
+pub fn development(sim: sultan.sim.Sim, realm: i64) -> i64 {
+    let sum: i64 = 0
+    for p in sim.provinces { if p.owner == realm { sum += p.dev } }
+    sum
+}

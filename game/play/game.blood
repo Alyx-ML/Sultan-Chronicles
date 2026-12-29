@@ -1,0 +1,1680 @@
+/// Draws the simulation on the map and handles the player's input.
+namespace sultan.game
+
+/// How long a day lasts at each speed: a second is 1, 5 or 15 minutes, 1 hour or 6 hours. Goes with MINUTES in ui/hud.blood.
+const MS_PER_DAY: [f64; 6] = [0.0, 1440000.0, 288000.0, 96000.0, 24000.0, 4000.0]
+/// How fast the weather moves on at each speed.
+const WEATHER_PACE: [f64; 6] = [0.0, 1.0, 1.0, 1.3, 2.0, 4.0]
+/// Average colour of the painted land under the tints.
+const TERRAIN: [f64; 3] = [0.45, 0.43, 0.25]
+const MARKER_Y: f64 = 20.0
+/// Time a frame spends on building the map, in milliseconds, and the part of the loading bar that this fills.
+const BUILD_SHARE: f64 = 16.0
+const BUILT: f64 = 0.4
+/// Of the view with Q and E, in radians a second.
+const TURN_SPEED: f64 = 1.5
+const HINT: str = "Paused. Press Space to let time flow."
+const PAN_SPEED: f64 = 1.0
+const MIN_HEIGHT: f64 = 1400.0
+const MAX_HEIGHT: f64 = 15000.0
+const TERRITORY_ALPHA: f64 = 0.5
+/// Of the camera when a search or a double-click goes to a place.
+const VISIT_HEIGHT: f64 = 2400.0
+/// Height of the camera over the land when zoomed all the way in.
+const CLOSEST: f64 = 230.0
+/// From this height down the view leans towards the horizon.
+const TILTING: f64 = 6000.0
+const FOV: f64 = 0.7
+const NEAREST: f64 = 20.0
+const FARTHEST: f64 = 300000.0
+/// Behind everything, where neither land nor sheet nor sky is drawn.
+const CLEAR: [f64; 4] = [0.2, 0.2, 0.3, 1.0]
+/// What the game is made from, under public/data.
+pub const FILES: [str; 12] = ["shaders.glsl", "world.json", "relief.bin", "building-kit.json", "folk-models.json", "rock-models.json", "countryside.json", "landscape.bin", "coast.bin", "mountains.bin", "scene.json", "scene.bin"]
+const COAST_WIDE: u64 = 895
+const COAST_HIGH: u64 = 671
+
+struct Stand {
+    army: i64
+    realm: i64
+    mesh: u64
+    /// Strung out into a column.
+    marching: bool
+    /// Aboard its ships.
+    afloat: bool
+    at: [f64; 3]
+    yaw: f64
+    roll: f64
+    size: f64
+    shown: bool
+}
+
+@derive(Copy)
+struct Drag { x: f64, y: f64, button: i64, moved: bool }
+
+/// Copies of a marker of the scene.
+struct Pool { geometry: u64, material: u64, name: str, alpha_index: f64, vertex_alpha: bool, meshes: Vec<u64> }
+
+/// Everything that stands on the map. Each list holds one, or none until it has been built.
+struct Built {
+    band: Vec<sultan.band.RealmBand>
+    towns: Vec<sultan.settlements.Towns>
+    country: Vec<sultan.country.Country>
+    scenery: Vec<sultan.scenery.Scenery>
+    campaign: Vec<sultan.campaign.Campaign>
+    traffic: Vec<sultan.traffic.Traffic>
+    life: Vec<sultan.life.Life>
+    citizens: Vec<sultan.citizens.Citizens>
+    air: Vec<sultan.atmosphere.Atmosphere>
+    meadow: Vec<sultan.meadow.Meadow>
+    trees: Vec<sultan.trees.Trees>
+    warm: Vec<sultan.warm.WarmUp>
+}
+
+pub struct Game {
+    pub ui: sultan.state.State
+    pub sim: sultan.sim.Sim
+    ai: sultan.ai.RealmAi
+    pub saved: Option<sultan.sim.Sim>
+    pub tuner: sultan.graphics.Tuner
+    pub flags: sultan.flags.Flags
+    /// The title screen or a game can be shown.
+    pub open: bool
+    pub started: bool
+    pub speed: u64
+    pub last_speed: u64
+    pub map_mode: sultan.tints.MapMode
+    /// Realm highlighted on the title screen.
+    pub preview: i64
+    pub selected_province: i64
+    pub selected_army: i64
+    pub hovered: i64
+    pub hovered_army: i64
+
+    world: sultan.world.World
+    stage: sultan.stage.Stage
+    picture: sultan.picture.Picture
+    relief: sultan.relief.Relief
+    kit: sultan.model.Kit
+    paints: sultan.paints.Paints
+    layout: sultan.layout.Layout
+    land: sultan.countryside.Countryside
+    ground: sultan.atmosphere.Ground
+    ways: sultan.crossings.Crossings
+    built: Built
+    /// The landscape, the coast and the peaks as they came, until they are used.
+    scraps: [Vec<u8>; 3]
+    step: u64
+    lights: Vec<sultan.daylight.LitGroup>
+    uniforms: Vec<sultan.campaign.Uniforms>
+    labels: sultan.labels.Labels
+    names: sultan.names.Names
+    /// Meshes of the provinces, and where their labels belong.
+    provinces: Vec<u64>
+    spots: Vec<[f64; 3]>
+    realm_materials: Vec<u64>
+    neutral: u64
+    painted: Map<str, u64>
+    pools: Vec<Pool>
+    stands: Vec<Stand>
+    /// Meshes of armies that are no more.
+    idle: Vec<u64>
+    army_shaded: bool
+    borders: u64
+    border_colors: Vec<f32>
+    /// The coastline as drawn in the scene, to restore after a selection.
+    shore: Vec<f32>
+    /// Province whose border is drawn in brass.
+    outlined: i64
+
+    now: f64
+    still: bool
+    /// Pixels of the page, and pixels of the screen to each of them.
+    wide: f64
+    high: f64
+    dense: f64
+    /// How much of the current day has gone by, 0..1. Kept while paused and when the speed changes.
+    day_part: f64
+    refresh_in: f64
+    air_time: f64
+    missing: bool
+    searching: bool
+    winner_shown: bool
+    fall_shown: bool
+    cooldown: Map<i64, i64>
+    announced: u64
+    /// Frames shown each second, as counted over the last half second.
+    pub pace: u64
+    paced: u64
+    paced_from: f64
+
+    focus: [f64; 2]
+    height: f64
+    target_height: f64
+    way: sultan.heading.Heading
+    /// How fast the view turns, eased so that it starts and stops softly.
+    turning: f64
+    keys: Vec<str>
+    fly_to: Option<[f64; 2]>
+    zoom_at: Option<[f64; 2]>
+    drag: Option<Drag>
+    pointer: [f64; 2]
+}
+
+priv fn at(id: i64) -> u64 { id.to_u64() }
+
+/// `files` are those of FILES, in that order.
+pub fn Game.new(mut files: Vec<Vec<u8>>, choice: sultan.settings.Choice, settled: str, still: bool) -> Game needs { sultan.gl.Gl, sultan.page.Page } fails { std.json.Bad } {
+    let world = sultan.world.parse(std.text.from_utf8_lossy(files[1]))?
+    let stage = sultan.stage.Stage.new(sultan.shaders.Library.read(std.text.from_utf8_lossy(files[0])))
+    let relief = sultan.relief.Relief.read(files[2])
+    let kit = sultan.model.Kit.read(files[3], files[4], files[5])?
+    let land = sultan.countryside.Countryside.read(files[6])?
+    let layout = sultan.layout.Layout.read(files[10], files[11])?
+    files[11] = []
+    let scraps = [std.mem.take(mut files[7]), std.mem.take(mut files[8]), std.mem.take(mut files[9])]
+    files.clear()
+    layout.paint(mut stage)
+    let paints = sultan.paints.Paints.new(mut stage)
+    // the scene file leaves out the material of a realm that holds no land in it
+    let neutral = stage.material_named("SC_Realm_None") ?? 0
+    let realm_materials = Vec.new<u64>()
+    for r in world.realms {
+        let name = "SC_Realm_${r.id}"
+        let m = match stage.material_named(name) {
+            .Some(found) => found
+            .None => {
+                let copy = stage.materials[neutral].like(name)
+                stage.add_material(move copy)
+            }
+        }
+        stage.materials[m].diffuse = sultan.tints.parsed(r.color)
+        realm_materials.push(m)
+    }
+    // beyond the atlas the sea just gets deeper
+    if stage.material_named("SC_Sea") is .Some(sea) { stage.materials[sea].emissive = sultan.tints.parsed("#2c454d") }
+    // hidden for now; ships and sea crossings still follow them
+    if layout.find("ShippingLanes") is .Some(i) { layout.things[i].enabled = false }
+    let sim = sultan.sim.Sim.new(world.clone())
+    let realms = world.realms.len()
+    let announced = sim.log_count
+    let day_part = (sim.hour % 24).to_f64() / 24.0
+    let g = Game {
+        ui: sultan.state.State.new(), sim, ai: sultan.ai.RealmAi.new(), saved: .None, tuner: sultan.graphics.Tuner.new(choice, settled), flags: sultan.flags.Flags.new()
+        open: false, started: false, speed: 0, last_speed: 1, map_mode: .Political, preview: -1, selected_province: -1, selected_army: -1, hovered: -1, hovered_army: -1
+        world, stage, picture: sultan.picture.Picture.new(), relief, kit, paints, layout, land, ground: sultan.atmosphere.Ground.new(), ways: sultan.crossings.Crossings.new()
+        built: Built { band: [], towns: [], country: [], scenery: [], campaign: [], traffic: [], life: [], citizens: [], air: [], meadow: [], trees: [], warm: [] }
+        scraps, step: 0, lights: [], uniforms: [], labels: sultan.labels.Labels.new(), names: sultan.names.Names.new(realms), provinces: [], spots: [], realm_materials, neutral
+        painted: Map.new<str, u64>(), pools: [], stands: [], idle: [], army_shaded: false, borders: sultan.stage.NONE, border_colors: [], shore: [], outlined: -1
+        now: 0.0, still, wide: 1.0, high: 1.0, dense: 1.0, day_part, refresh_in: 0.0, air_time: 0.0, missing: false, searching: false, winner_shown: false, fall_shown: false
+        cooldown: Map.new<i64, i64>(), announced, pace: 0, paced: 0, paced_from: 0.0, focus: [0.0, 0.0], height: 9000.0, target_height: 9000.0, way: sultan.heading.towards(0.0), turning: 0.0, keys: []
+        fly_to: .None, zoom_at: .None, drag: .None, pointer: [0.0, 0.0]
+    }
+    g.paint_realms()
+    g
+}
+
+pub fn Game.resize(mut g: Game, wide: f64, high: f64, dense: f64) {
+    g.wide = sultan.number.max(1.0, wide)
+    g.high = sultan.number.max(1.0, high)
+    g.dense = dense
+    g.picture.resize(std.f64.floor(g.wide * dense).to_u64(), std.f64.floor(g.high * dense).to_u64(), dense)
+}
+
+/// Goes on with the building for as long as fits in a frame, so that the loading screen keeps moving.
+priv fn Game.go_on(mut g: Game) needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen } {
+    let until = sultan.page.Page.clock() + BUILD_SHARE
+    while g.step < STEPS {
+        let done = g.lay_out()
+        g.step += 1
+        if done > 0.0 { g.ui.warmth = done * BUILT }
+        if sultan.page.Page.clock() >= until { break }
+    }
+    g.ui.notify()
+}
+
+const STEPS: u64 = 16
+
+/// Puts everything on the map, in steps. Now and then a step says how much is done, 0..1.
+priv fn Game.lay_out(mut g: Game) -> f64 needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen } {
+    match g.step {
+        0 => {
+            g.layout.shape_land(g.relief)
+            0.4
+        }
+        1 => {
+            sultan.trees.plant(mut g.layout, g.kit)
+            0.0
+        }
+        2 => {
+            let band = sultan.band.RealmBand.new(g.layout, g.world.provinces.len(), mut g.stage, g.realm_materials.clone())
+            g.built.band.push(move band)
+            g.layout.send_land(mut g.stage)
+            0.0
+        }
+        // all of these copy materials and models before the seasons change them
+        3 => {
+            let towns = sultan.settlements.Towns.new(mut g.stage, mut g.layout, g.paints, g.kit, g.relief, mut g.sim, g.land.ports)
+            g.built.towns.push(move towns)
+            0.45
+        }
+        4 => {
+            let country = sultan.country.Country.new(mut g.stage, g.kit, g.paints, g.relief, g.land, g.ground)
+            g.built.country.push(move country)
+            0.6
+        }
+        5 => {
+            let bytes = std.mem.take(mut g.scraps[0])
+            let scenery = sultan.scenery.Scenery.new(mut g.stage, g.kit, g.paints, g.relief, bytes, g.land.rivers)
+            g.built.scenery.push(move scenery)
+            0.7
+        }
+        6 => {
+            let campaign = sultan.campaign.Campaign.new(mut g.stage, g.kit, g.paints, g.world, g.still)
+            for r in g.world.realms { g.uniforms.push(campaign.muster(mut g.stage, g.kit, r.color)) }
+            g.built.campaign.push(move campaign)
+            0.8
+        }
+        // before the seasons change the material it copies
+        7 => {
+            let traffic = sultan.traffic.Traffic.new(mut g.stage, g.kit, g.paints, g.land, g.still, sultan.page.seed())
+            g.built.traffic.push(move traffic)
+            0.0
+        }
+        8 => {
+            let oaks = Vec.new<[f64; 3]>()
+            for t in g.layout.things { if t.visible && t.name.starts_with("OakTree") { oaks.push(t.at) } }
+            let orchards = g.built.country[0].orchards.clone()
+            let life = sultan.life.Life.new(mut g.stage, g.kit, g.paints, g.land, g.hearths(), move oaks, move orchards, sultan.page.seed())
+            g.built.life.push(move life)
+            0.0
+        }
+        9 => {
+            let citizens = sultan.citizens.Citizens.new(mut g.stage, g.kit, g.paints, g.relief, g.land, g.quarters())
+            g.built.citizens.push(move citizens)
+            0.0
+        }
+        10 => {
+            g.gather_lights()
+            let making = sultan.atmosphere.Making { coast: std.mem.take(mut g.scraps[1]), wide: COAST_WIDE, high: COAST_HIGH, peaks: std.mem.take(mut g.scraps[2]), still: g.still, seed: sultan.page.seed() }
+            let air = sultan.atmosphere.Atmosphere.new(mut g.stage, mut g.layout, g.relief, move making, g.ground, g.lights)
+            g.built.country[0].set_climate(mut g.stage, air.climate.texture)
+            g.built.air.push(move air)
+            0.9
+        }
+        11 => {
+            let climate = g.built.air[0].climate.texture
+            let meadow = sultan.meadow.Meadow.new(mut g.stage, g.paints, g.relief, g.ground.cover, climate)
+            g.built.meadow.push(move meadow)
+            0.0
+        }
+        12 => {
+            g.layout.shade()
+            let trees = sultan.trees.Trees.new(mut g.layout, mut g.stage, g.kit, g.paints, g.built.air[0])
+            g.built.trees.push(move trees)
+            0.0
+        }
+        13 => {
+            g.stand_up()
+            0.0
+        }
+        14 => {
+            g.write_labels()
+            0.0
+        }
+        _ => {
+            g.refresh_map()
+            // by a harbour, where there is some of everything
+            let harbour = g.world.provinces.find_index({ p => p.ports > 0 && p.cities > 0 }) ?? 0
+            g.focus = [g.world_x(g.world.provinces[harbour].x), g.world_z(g.world.provinces[harbour].y)]
+            g.update_camera(1.0)
+            g.built.warm.push(sultan.warm.WarmUp.new(g.stage, sultan.page.Page.clock()))
+            0.0
+        }
+    }
+}
+
+/// What is left of the scene goes on the stage, and what the game changes later is looked up.
+priv fn Game.stand_up(mut g: Game) needs { sultan.gl.Gl } {
+    for i in 0..g.layout.things.len() {
+        // armies wear the uniforms of campaign.blood
+        if g.layout.things[i].name.starts_with("Army_") {
+            if g.layout.things[i].name == "Army_0" { g.army_shaded = g.layout.things[i].shaded }
+            g.layout.things[i].visible = false
+        }
+    }
+    g.layout.raise(mut g.stage)
+    g.built.air[0].find_mirrored(mut g.stage, g.layout)
+    for p in 0..g.world.provinces.len() {
+        let mesh = g.stage.mesh_named("Province_$p") ?? 0
+        g.provinces.push(mesh)
+        g.spots.push(g.stage.meshes[mesh].world.point(g.stage.geometries[g.stage.meshes[mesh].geometry].bounds.middle()))
+    }
+    if g.layout.find("ProvinceBorders") is .Some(i) {
+        g.borders = g.layout.things[i].mesh
+        g.shore = g.layout.shapes[g.layout.things[i].shape].colors.clone()
+        g.border_colors = g.shore.clone()
+    }
+    for name in ["SelectionRing", "PathMarker", "BattleMarker", "SiegeMarker"] {
+        let mesh = g.stage.mesh_named(name) ?? 0
+        let m = g.stage.meshes[mesh]
+        g.pools.push(Pool { geometry: m.geometry, material: m.material, name: name.clone(), alpha_index: m.alpha_index, vertex_alpha: m.vertex_alpha, meshes: [] })
+    }
+    // the graphics card has its own copy of every model
+    for i in 0..g.layout.shapes.len() { g.layout.shapes[i] = sultan.shape.Shape.new() }
+}
+
+priv fn Game.write_labels(mut g: Game) {
+    let capitals = Vec.new<i64>()
+    for r in 0..g.sim.realms.len() { capitals.push(g.sim.capital_of(r.to_i64())) }
+    for p in 0..g.world.provinces.len() {
+        let land = g.world.provinces[p]
+        let capital = capitals.contains(p.to_i64())
+        g.labels.add(land.name, g.spots[p], capital || land.cities + land.ports + land.forts > 0, capital)
+    }
+}
+
+priv fn Game.hearths(g: Game) -> Vec<sultan.settlements.Quarter> {
+    let out = g.built.towns[0].hearths()
+    for q in g.built.country[0].hearths { out.push(q) }
+    out
+}
+
+priv fn Game.quarters(g: Game) -> Vec<sultan.settlements.Quarter> {
+    let out = g.built.towns[0].quarters()
+    for q in g.built.country[0].quarters { out.push(q) }
+    out
+}
+
+/// Every lit window, of the towns first.
+priv fn Game.gather_lights(mut g: Game) {
+    let all = g.built.towns[0].lights.clone()
+    for l in g.built.country[0].lights { all.push(l.clone()) }
+    g.lights = move all
+}
+
+/// Counts the frames for the top bar.
+priv fn Game.keep_pace(mut g: Game, elapsed: f64) {
+    // the page was hidden or asleep: that says nothing about the speed
+    if elapsed > 1000.0 {
+        g.paced = 0
+        g.paced_from = g.now
+        return
+    }
+    g.paced += 1
+    let since = g.now - g.paced_from
+    if since < 500.0 { return }
+    g.pace = sultan.number.round(g.paced.to_f64() * 1000.0 / since).to_u64()
+    g.paced = 0
+    g.paced_from = g.now
+}
+
+/// Everything that happens in a frame, and the picture of it. `now` in milliseconds.
+pub fn Game.frame(mut g: Game, now: f64, hidden: bool) needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen } {
+    let elapsed = if g.now > 0.0 { now - g.now } else { 0.0 }
+    g.now = now
+    if g.step < STEPS {
+        g.go_on()
+        return
+    }
+    g.keep_pace(elapsed)
+    let warming = g.built.warm.len() > 0
+    if warming {
+        g.height = g.built.warm[0].height()
+        g.target_height = g.height
+    } else { g.tuner.update(elapsed, hidden, sultan.gl.Gl.busy()) }
+    if g.tuner.changed { g.apply_graphics() }
+    let dt = sultan.number.min(100.0, elapsed)
+
+    if g.started && g.speed > 0 && !g.ui.blocked() {
+        g.day_part += dt / MS_PER_DAY[g.speed]
+        while g.hour_part() >= 1.0 {
+            g.sim.tick()
+            g.ai.update(mut g.sim)
+            if g.sim.hour % 24 == 0 {
+                g.day_part -= 1.0
+                g.autosave(false)
+            }
+        }
+    }
+
+    if g.sim.map_dirty { g.refresh_map() }
+    g.update_camera(dt)
+    g.sync_armies(dt)
+    g.sync_markers()
+    let season = g.built.air[0].season
+    g.built.traffic[0].set_season(season)
+    g.built.traffic[0].update(mut g.stage, g.relief, g.land, g.built.air[0], g.sim, dt, sultan.traffic.Around { height: g.height, focus: g.focus })
+    g.enliven(dt)
+    if g.flags.update() { g.ui.notify() }
+    g.names.watch_fonts(mut g.stage, g.relief, g.sim)
+    g.announce()
+
+    g.refresh_in -= dt
+    if g.refresh_in <= 0.0 {
+        g.refresh_in = 200.0
+        g.refresh_ui()
+    }
+    let warmed = false
+    if warming {
+        warmed = g.built.warm[0].step(mut g.stage, now, g.missing)
+        g.ui.warmth = if warmed { 1.0 } else { BUILT + (1.0 - BUILT) * g.built.warm[0].progress() }
+        g.ui.notify()
+    }
+    g.draw()
+    if warming { g.built.warm[0].hide_again(mut g.stage) }
+    if warmed {
+        g.built.warm.clear()
+        g.height = 9000.0
+        g.target_height = 9000.0
+        g.focus = [0.0, 0.0]
+        g.show_start()
+    }
+}
+
+priv fn Game.draw(mut g: Game) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    g.stage.waiting = 0
+    g.built.trees[0].update(mut g.stage)
+    g.stage.cast()
+    let wide = std.f64.floor(g.wide * g.dense).to_u64()
+    let high = std.f64.floor(g.high * g.dense).to_u64()
+    g.built.air[0].reflect(mut g.stage, wide, high)
+    let shown = g.picture.show(mut g.stage, g.built.air[0].air, CLEAR)
+    g.missing = g.stage.waiting > 0 || !shown
+    g.sync_labels()
+}
+
+priv fn Game.apply_graphics(mut g: Game) needs { sultan.gl.Gl, sultan.page.Page } {
+    g.tuner.changed = false
+    let now = g.tuner.state()
+    let gather = g.temporal()
+    g.picture.choose(now.detail, now.factor, gather)
+    let step = if gather { 1.0 / now.factor } else { 1.0 }
+    g.built.air[0].set_step(mut g.stage, step)
+    let low = now.detail == .Low
+    let level: u64 = match now.detail {
+        .High => 0
+        .Medium => 1
+        .Low => 2
+    }
+    g.built.air[0].set_detail(mut g.stage, level)
+    g.built.meadow[0].set_detail(low)
+    g.built.scenery[0].set_detail(low)
+    g.built.country[0].set_detail(mut g.stage, low)
+    g.built.life[0].set_detail(low)
+    g.built.citizens[0].set_detail(level)
+    g.built.campaign[0].set_detail(now.detail)
+    if g.tuner.free() { sultan.page.Page.store("sultan-chronicles-graphics-settled", now.name()) }
+    g.ui.notify()
+}
+
+/// Whether the frames smooth each other.
+pub fn Game.temporal(g: Game) -> bool needs { sultan.gl.Gl } { g.tuner.choice.upscaler == .Taa && sultan.picture.can_gather() }
+
+pub fn Game.set_graphics(mut g: Game, choice: sultan.settings.Choice) needs { sultan.page.Page } {
+    sultan.page.Page.store("sultan-chronicles-graphics", sultan.settings.write_choice(choice))
+    g.tuner.choose(choice)
+    g.ui.notify()
+}
+
+// ---------- start and end ----------
+
+/// How much of the current hour has gone by; from 1 on the simulation is due.
+priv fn Game.hour_part(g: Game) -> f64 { g.day_part * 24.0 - (g.sim.hour % 24).to_f64() }
+
+/// Days since the start, with the hour as a fraction. Moves on every frame.
+pub fn Game.time(g: Game) -> f64 { g.sim.day().to_f64() + g.day_part }
+
+/// The realms' colours on the map. They change with the banner the player makes.
+priv fn Game.paint_realms(mut g: Game) {
+    // the olive terrain shows through the tint, so the tint leans the other way until land and banner read as one colour
+    let a = TERRITORY_ALPHA
+    for i in 0..g.realm_materials.len() {
+        let m = g.realm_materials[i]
+        let c = sultan.tints.parsed(g.sim.realms[i].color)
+        let tint: [f64; 3] = [0.0; 3]
+        for k in 0..3u64 { tint[k] = c[k] * 0.3 + 0.7 * sultan.number.clamp((c[k] * 0.95 + 0.05 - (1.0 - a) * TERRAIN[k]) / a, 0.0, 1.0) }
+        g.stage.materials[m].alpha = a
+        g.stage.materials[m].emissive = tint
+        g.stage.materials[m].touch()
+    }
+}
+
+/// Names and flags on the map, which follow the land and its holder.
+priv fn Game.name_map(mut g: Game) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    g.names.refresh(mut g.stage, g.relief, g.sim)
+    for i in 0..g.labels.labels.len() {
+        if !g.labels.labels[i].city { continue }
+        let holder = g.sim.provinces[i].controller
+        let badge: sultan.art.Badge = if g.labels.labels[i].capital { .Crown } else if g.sim.provinces[i].forts > 0 { .Tower } else if g.world.provinces[i].ports > 0 { .Anchor } else { .None }
+        let mine = g.started && holder == g.sim.player
+        if holder < 0 {
+            g.labels.hold(i, "none/${badge_key(badge)}", "", .None, badge, false)
+            continue
+        }
+        let color = g.sim.realms[at(holder)].color.clone()
+        g.labels.hold(i, "$holder/$color/${sultan.flags.key(g.sim, holder)}/${badge_key(badge)}/$mine", color, .Some(g.sim.arms_of(holder)), badge, mine)
+    }
+}
+
+priv fn badge_key(b: sultan.art.Badge) -> i64 {
+    match b {
+        .None => 0
+        .Crown => 1
+        .Tower => 2
+        .Anchor => 3
+    }
+}
+
+/// Shows a realm under the ruler and banner being made; none puts the atlas ones back.
+pub fn Game.dress(mut g: Game, realm: i64, identity: Option<sultan.heraldry.Identity>) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    if g.started || realm < 0 { return }
+    g.sim.set_identity(realm, identity)
+    g.paint_realms()
+    g.name_map()
+    g.ui.notify()
+}
+
+/// The soldiers of a realm carry its colour in their model, in lighter and darker shades.
+priv fn Game.wear(mut g: Game, realm: u64) needs { sultan.gl.Gl } {
+    let color = g.sim.realms[realm].color.clone()
+    if g.uniforms[realm].color == color { return }
+    let old = sultan.tints.parsed(g.world.realms[realm].color)
+    let next = sultan.tints.parsed(color)
+    let length = sultan.space.dot(old, old)
+    for which in 0..2u64 {
+        let colors = sultan.campaign.dyed(g.kit, g.world.realms[realm].color, which == 1).shape.colors
+        for i in 0..(colors.len() / 4) {
+            let own = [colors[i * 4].to_f64(), colors[i * 4 + 1].to_f64(), colors[i * 4 + 2].to_f64()]
+            let shade = sultan.space.dot(old, own) / length
+            if shade < 0.55 { continue }
+            let other = false
+            for k in 0..3u64 { if std.f64.abs(own[k] - old[k] * shade) > 0.006 { other = true } }
+            if other { continue }
+            for k in 0..3u64 { colors[i * 4 + k] = (next[k] * shade).to_f32() }
+        }
+        let geometry = if which == 0 { g.uniforms[realm].line } else { g.uniforms[realm].column }
+        g.stage.recolor(geometry, colors, false)
+    }
+    g.uniforms[realm].color = move color
+}
+
+/// Takes the armies off the map; the next frame puts them back as they now are.
+priv fn Game.clear_armies(mut g: Game) {
+    for s in g.stands {
+        g.stage.meshes[s.mesh].enabled = false
+        g.idle.push(s.mesh)
+    }
+    g.stands.clear()
+}
+
+priv fn Game.use_simulation(mut g: Game, move sim: sultan.sim.Sim) {
+    g.clear_armies() // army ids start over in every game, so their meshes cannot be carried across
+    g.cooldown.clear()
+    g.sim = move sim
+    g.ai = sultan.ai.RealmAi.new()
+    g.announced = g.sim.log_count
+    g.selected_army = -1
+    g.selected_province = -1
+    g.hovered = -1
+    g.hovered_army = -1
+    g.speed = 0
+    g.day_part = (g.sim.hour % 24).to_f64() / 24.0
+    g.winner_shown = g.sim.winner >= 0 // a continued game has already announced its winner
+    g.fall_shown = false
+    g.paint_realms()
+}
+
+/// Puts the game into its slot. `leaving` when the page is closing.
+pub fn Game.autosave(g: Game, leaving: bool) needs { sultan.page.Page } {
+    if !g.started || !g.sim.realms[at(g.sim.player)].alive { return }
+    sultan.page.Page.keep_game(sultan.save.write(g.sim, sultan.page.Page.wall()), if leaving { 1 } else { 0 })
+}
+
+/// Key releases are not reported to an unfocused window: without this the map keeps scrolling.
+pub fn Game.blur(mut g: Game) {
+    g.keys.clear()
+    g.drag = .None
+}
+
+pub fn Game.open_menu(mut g: Game) needs { sultan.page.Page } {
+    if !g.started || g.ui.blocked() { return }
+    g.autosave(false)
+    g.ui.show_dialog(sultan.state.Dialog {
+        title: "Game menu", body: "Time stands still while this is open. The game saves itself every day in this browser.", realm: g.sim.player, sides: [], menu: true
+        buttons: [button("Resume", .Primary, .Nothing), button("Return to title screen", .Plain, .ReturnToTitle)], cancel: .Some(.Nothing)
+    })
+}
+
+priv fn button(label: str, look: sultan.state.Look, deed: sultan.state.Deed) -> sultan.state.Button { sultan.state.Button { label: label.clone(), look, deed } }
+
+priv fn Game.return_to_title(mut g: Game) needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen } {
+    g.autosave(false)
+    g.started = false
+    g.turning = 0.0
+    g.way = sultan.heading.towards(0.0) // the title screen shows the whole map the right way up
+    g.use_simulation(sultan.sim.Sim.new(g.world.clone()))
+    g.ui.reset()
+    g.set_map_mode(.Political)
+    g.show_start()
+}
+
+/// Looks for a saved game first; `searched` goes on when all have been found.
+priv fn Game.show_start(mut g: Game) needs { sultan.page.Page } {
+    g.saved = .None
+    g.searching = true
+    sultan.page.Page.find_game()
+}
+
+/// A saved game, the newest first.
+pub fn Game.found(mut g: Game, text: str) {
+    if !g.searching || g.saved is .Some(_) { return }
+    g.saved = sultan.save.restore(text, g.world)
+}
+
+pub fn Game.searched(mut g: Game) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    if !g.searching { return }
+    g.searching = false
+    if g.started { return }
+    g.open = true
+    let largest = 0i64
+    for r in 1..g.sim.realms.len() { if g.sim.owned_count(r.to_i64()) > g.sim.owned_count(largest) { largest = r.to_i64() } }
+    if g.saved is .Some(s) { largest = s.player }
+    g.preview_realm(largest)
+    g.ui.notify()
+}
+
+/// Title screen: flies to a realm and lights up its land.
+pub fn Game.preview_realm(mut g: Game, realm: i64) needs { sultan.gl.Gl } {
+    if g.started { return }
+    if g.preview >= 0 && g.sim.realms[at(g.preview)].arms is .Some(_) { return } // the player is making a ruler for this one
+    g.preview = realm
+    let left = sultan.number.INFINITY
+    let right = -sultan.number.INFINITY
+    let top = sultan.number.INFINITY
+    let bottom = -sultan.number.INFINITY
+    for i in 0..g.sim.provinces.len() {
+        if g.sim.provinces[i].owner != realm { continue }
+        left = sultan.number.min(left, g.world.provinces[i].x)
+        right = sultan.number.max(right, g.world.provinces[i].x)
+        top = sultan.number.min(top, g.world.provinces[i].y)
+        bottom = sultan.number.max(bottom, g.world.provinces[i].y)
+    }
+    if sultan.names.middle_of(g.sim, realm) is .Some(middle) {
+        g.fly_to = .Some([g.world_x(g.world.provinces[at(middle)].x), g.world_z(g.world.provinces[at(middle)].y)])
+        // the lists on both sides leave a bit less than half of the width for the map
+        let extent = sultan.number.max(sultan.number.max(bottom - top, (right - left) / (g.aspect() * 0.42)), 220.0) * sultan.sim.MAP_SCALE
+        g.target_height = sultan.number.max(4200.0, sultan.number.min(MAX_HEIGHT * 0.8, extent * 0.62 / std.f64.tan(FOV / 2.0)))
+    }
+    g.refresh_overlays()
+    g.ui.notify()
+}
+
+pub fn Game.new_game(mut g: Game, realm: i64) needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen } {
+    if g.started || realm < 0 || !g.sim.realms[at(realm)].alive { return }
+    let old = match g.saved {
+        .Some(s) => "You have a saved game as ${s.realm_name(s.player)}, ${sultan.calendar.format_date(s.day())}. There is one save slot, so starting over as ${g.sim.realm_name(realm)} erases it."
+        .None => ""
+    }
+    if old == "" {
+        g.crown(realm)
+        return
+    }
+    g.ui.show_dialog(sultan.state.Dialog {
+        title: "Replace your saved game?", body: move old, realm, sides: [], menu: false
+        buttons: [button("Start new game", .Danger, .Crown(realm)), button("Keep my save", .Plain, .Nothing)], cancel: .Some(.Nothing)
+    })
+}
+
+/// Starts a new game; a ruler the player made is remembered for the next one.
+priv fn Game.crown(mut g: Game, realm: i64) needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen } {
+    let own: Option<sultan.heraldry.Identity> = .None
+    let r = g.sim.realms[at(realm)]
+    if r.ruler is .Some(ruler) {
+        if r.arms is .Some(arms) {
+            let title = r.name[0..(r.name.find(" ") ?? r.name.len())].clone()
+            own = .Some(sultan.heraldry.Identity { ruler: ruler.clone(), title, land: r.land.clone(), arms: arms.clone() })
+        }
+    }
+    if own is .Some(me) {
+        sultan.page.Page.store("sultan-chronicles-ruler", sultan.save.write_ruler(me))
+        let capital = g.sim.capital_of(realm)
+        g.sim.add_log("${me.ruler} now rules ${me.land}.", .Good, capital)
+        g.clear_armies() // they were already waiting in the old colour
+    }
+    g.begin(realm)
+}
+
+pub fn Game.resume(mut g: Game) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    if g.started { return }
+    let .Some(saved) = std.mem.replace(mut g.saved, .None) else { return }
+    let player = saved.player
+    g.use_simulation(move saved)
+    g.begin(player)
+}
+
+priv fn Game.begin(mut g: Game, realm: i64) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    g.sim.player = realm
+    g.started = true
+    g.saved = .None
+    g.preview = -1
+    g.target_height = 5200.0
+    let capital = g.sim.capital_of(realm)
+    g.fly_to_province(capital)
+    g.selected_province = capital
+    g.refresh_map()
+    g.ui.show_toast(HINT, .Info, 6000.0)
+}
+
+priv fn Game.check_end(mut g: Game) needs { sultan.page.Page } {
+    let me = at(g.sim.player)
+    let today = sultan.calendar.format_date(g.sim.day())
+    if !g.sim.realms[me].alive {
+        if g.fall_shown { return }
+        g.fall_shown = true
+        g.set_speed(0)
+        sultan.page.Page.clear_game()
+        g.ui.show_dialog(sultan.state.Dialog {
+            title: "Your realm has fallen", body: "${g.sim.realms[me].name} lost its last province on $today.", realm: g.sim.player, sides: [], menu: false
+            buttons: [button("Start a new game", .Primary, .ReturnToTitle), button("Watch the world go on", .Plain, .Nothing)], cancel: .None
+        })
+    } else if g.sim.winner >= 0 && !g.winner_shown {
+        g.winner_shown = true
+        g.set_speed(0)
+        g.ui.show_dialog(sultan.state.Dialog {
+            title: if g.sim.winner == g.sim.player { "Sultan of Sultans" } else { "The world has a master" }
+            body: "${g.sim.realm_name(g.sim.winner)} dominates the known world as of $today.", realm: g.sim.winner, sides: [], menu: false
+            buttons: [button("Keep playing", .Primary, .Nothing)], cancel: .Some(.Nothing)
+        })
+    }
+}
+
+/// The player has answered a question.
+pub fn Game.answer(mut g: Game, deed: sultan.state.Deed) needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen } {
+    g.ui.dialog = .None
+    match deed {
+        .Nothing => {}
+        .Hint => { g.ui.show_toast(HINT, .Info, 5000.0) }
+        .ReturnToTitle => { g.return_to_title() }
+        .Crown(realm) => { g.crown(realm) }
+        .Disband(army) => { if g.commands(army) { g.sim.disband(army) } }
+        .BreakAlliance(realm) => { g.break_alliance(realm) }
+        .DeclareWar(realm) => { let _ = g.sim.declare_war(g.sim.player, realm, "") }
+        .Peace(war, terms, winner) => { if g.sim.war_at(war) is .Some(_) { g.sim.make_peace(war, terms, winner) } }
+        .Refuse(war) => { g.cooldown.insert(war, g.sim.hour + 6 * 24) }
+    }
+    let settled = match deed {
+        .Disband(_) | .BreakAlliance(_) | .DeclareWar(_) | .Peace(_, _, _) => true
+        _ => false
+    }
+    if settled { g.refresh_ui() }
+    g.ui.notify()
+}
+
+/// Escape, where the question allows it.
+pub fn Game.cancel(mut g: Game) needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen } {
+    let deed: Option<sultan.state.Deed> = match g.ui.dialog {
+        .Some(d) => d.cancel
+        .None => .None
+    }
+    if deed is .Some(d) { g.answer(d) }
+}
+
+// ---------- time ----------
+
+pub fn Game.set_speed(mut g: Game, speed: u64) {
+    if !g.started { return }
+    if speed > 0 { g.last_speed = speed }
+    g.speed = speed
+    g.ui.notify()
+}
+
+pub fn Game.toggle_pause(mut g: Game) { g.set_speed(if g.speed > 0 { 0 } else { g.last_speed }) }
+
+/// Bad news about the player's own realm is easy to miss in the chronicle, so it is also shown on the map.
+priv fn Game.announce(mut g: Game) {
+    let fresh = g.sim.log_count - g.announced
+    g.announced = g.sim.log_count
+    if !g.started || fresh == 0 { return }
+    let long = g.sim.log.len()
+    let bad = ""
+    for i in (if long > fresh { long - fresh } else { 0 })..long { if g.sim.log[i].tone == .Bad { bad = g.sim.log[i].text.clone() } }
+    if bad != "" { g.ui.show_toast(bad, .Bad, 4500.0) }
+}
+
+// ---------- camera ----------
+
+priv fn Game.world_x(g: Game, px: f64) -> f64 { (px - g.world.width / 2.0) * sultan.sim.MAP_SCALE }
+priv fn Game.world_z(g: Game, py: f64) -> f64 { (g.world.height / 2.0 - py) * sultan.sim.MAP_SCALE }
+priv fn Game.aspect(g: Game) -> f64 { std.f64.floor(g.wide * g.dense) / std.f64.floor(g.high * g.dense) }
+
+priv fn Game.fly_to_province(mut g: Game, id: i64) {
+    let p = g.world.provinces[at(id)]
+    g.zoom_at = .None
+    g.fly_to = .Some([g.world_x(p.x), g.world_z(p.y)])
+}
+
+pub fn Game.go_to(mut g: Game, province: i64) needs { sultan.gl.Gl } {
+    if !g.started || g.ui.blocked() { return }
+    g.fly_to_province(province)
+    g.select(province, -1)
+}
+
+/// Goes to a place and close enough to see what is there. `army` -1 for the province itself.
+pub fn Game.visit(mut g: Game, province: i64, army: i64) needs { sultan.gl.Gl } {
+    if !g.started || g.ui.blocked() { return }
+    g.target_height = sultan.number.min(g.target_height, VISIT_HEIGHT)
+    if army >= 0 { g.select_army(army, false) } else { g.go_to(province) }
+}
+
+/// With `stay` the map does not move.
+pub fn Game.select_army(mut g: Game, army: i64, stay: bool) needs { sultan.gl.Gl } {
+    let .Some(i) = g.sim.army_at(army) else { return }
+    if !stay {
+        g.fly_to_province(g.sim.armies[i].province)
+        // on the march it may be far from the province it left
+        for s in g.stands { if s.army == army { g.fly_to = .Some([s.at[0], s.at[2]]) } }
+    }
+    g.select(-1, army)
+}
+
+pub fn Game.select(mut g: Game, province: i64, army: i64) needs { sultan.gl.Gl } {
+    g.selected_province = province
+    g.selected_army = army
+    g.refresh_overlays()
+    g.ui.notify()
+}
+
+/// Where the ray through a point of the page meets the map plane.
+priv fn Game.ground_at(g: Game, p: [f64; 2]) -> Option<[f64; 2]> {
+    let (from, way) = g.stage.eye.ray(p[0] / g.wide, p[1] / g.high)
+    if way[1] > -0.05 { return .None }
+    let t = -from[1] / way[1]
+    .Some([from[0] + way[0] * t, from[2] + way[2] * t])
+}
+
+/// Moves the view to the right and ahead, as the player sees it.
+priv fn Game.pan(mut g: Game, right: f64, ahead: f64) {
+    let row48 = g.way.ahead
+    let x = row48[0]
+    let y = row48[1]
+    g.focus = [g.focus[0] + right * y + ahead * x, g.focus[1] + ahead * y - right * x]
+}
+
+priv fn Game.held(g: Game, a: str, b: str) -> f64 { if g.keys.contains(a) || g.keys.contains(b) { 1.0 } else { 0.0 } }
+
+priv fn Game.update_camera(mut g: Game, dt: f64) needs { sultan.gl.Gl } {
+    let pan = g.height * 0.0011 * dt * PAN_SPEED
+    if g.started {
+        if g.keys.any({ k => k == "w" || k == "s" || k == "arrowup" || k == "arrowdown" || k == "arrowleft" || k == "arrowright" }) {
+            g.zoom_at = .None
+            g.fly_to = .None
+        }
+        g.pan((g.held("arrowright", "arrowright") - g.held("arrowleft", "arrowleft")) * pan, (g.held("w", "arrowup") - g.held("s", "arrowdown")) * pan)
+        let turn = if g.ui.blocked() { 0.0 } else { g.held("e", "e") - g.held("q", "q") }
+        if turn != 0.0 { g.zoom_at = .None } // it would turn around the pointer instead of the middle
+        g.turning += (turn * TURN_SPEED - g.turning) * (1.0 - std.f64.exp(-dt * 0.012))
+        if turn == 0.0 && std.f64.abs(g.turning) < 0.01 { g.turning = 0.0 }
+        if g.turning != 0.0 { g.way = sultan.heading.towards(g.way.turn + g.turning * dt / 1000.0) }
+    }
+    if g.fly_to is .Some(goal) {
+        let t = 1.0 - std.f64.exp(-dt * 0.009)
+        g.focus = [g.focus[0] + (goal[0] - g.focus[0]) * t, g.focus[1] + (goal[1] - g.focus[1]) * t]
+        if sultan.number.hypot(goal[0] - g.focus[0], goal[1] - g.focus[1]) < g.height * 0.002 { g.fly_to = .None }
+    }
+    let anchor = g.zoom_at
+    let before: Option<[f64; 2]> = match anchor {
+        .Some(p) => g.ground_at(p)
+        .None => .None
+    }
+    g.height += (g.target_height - g.height) * sultan.number.min(1.0, dt * 0.008)
+    if std.f64.abs(g.target_height - g.height) < 1.0 {
+        g.height = g.target_height
+        g.zoom_at = .None
+    }
+    g.place_camera()
+    // keep the point under the cursor in place while zooming
+    if anchor is .Some(p) {
+        if before is .Some(was) {
+            if g.ground_at(p) is .Some(is_now) {
+                g.focus = [g.focus[0] + was[0] - is_now[0], g.focus[1] + was[1] - is_now[1]]
+                g.place_camera()
+            }
+        }
+    }
+    let date = g.time()
+    let pace = if g.started && !g.ui.blocked() { WEATHER_PACE[g.speed] } else { 0.0 }
+    g.built.air[0].update(mut g.stage, g.relief, g.lights, sultan.atmosphere.Moment {
+        dt, height: g.height, season: sultan.seasons.season_of(date), day: g.day_part, steady: g.speed > 3, date, pace, turn: g.way.turn, ahead: g.way.ahead
+    })
+    let _ = g.built.air[0].swell.work()
+}
+
+/// Horizontal distance from the focus point back to the camera: closer to the ground the view tilts towards the horizon.
+priv fn setback(height: f64) -> f64 {
+    // looking down on the whole map, tilting below TILTING, and at the lowest just short of showing the horizon
+    height * (0.75 - 0.6 * smooth(between(height, TILTING, MAX_HEIGHT)) + 0.7 * smooth(1.0 - between(height, MIN_HEIGHT, TILTING)) + 0.45 * (1.0 - between(height, CLOSEST, MIN_HEIGHT)))
+}
+
+priv fn between(height: f64, low: f64, high: f64) -> f64 { sultan.number.clamp(std.f64.ln(height / low) / std.f64.ln(high / low), 0.0, 1.0) }
+priv fn smooth(t: f64) -> f64 { t * t * (3.0 - 2.0 * t) }
+
+/// How far the view reaches to one side of the map, given how much that side lies ahead and across.
+priv fn seen(ahead: f64, across: f64, front: f64, behind: f64, side: f64) -> f64 { std.f64.abs(ahead) * (if ahead > 0.0 { front } else { behind }) + std.f64.abs(across) * side }
+
+/// Stops panning before the empty sea beyond the map takes over the screen. The map's edges may come in as far as the
+/// panels reach (top bar, selection card and events at the bottom), so no province is stuck underneath them.
+priv fn Game.clamp_focus(mut g: Game) {
+    // zooming in is measured from where it will end, or the first moments would push the view away from its goal
+    let height = sultan.number.min(g.height, g.target_height)
+    let back = setback(height)
+    let lens = std.f64.tan(FOV / 2.0)
+    let pitch = std.f64.atan2(height, back)
+    // ground distance from the focus point to what is seen at a height of the screen (0 is the top, 1 the bottom), straight ahead
+    let ends: [f64; 2] = [0.0, 0.0]
+    for i in 0..2u64 {
+        let y = if i == 0 { if g.started { 0.07 } else { 0.0 } } else { if g.started { 0.7 } else { 1.0 } }
+        ends[i] = height / std.f64.tan(pitch + std.f64.atan((y * 2.0 - 1.0) * lens)) - back
+    }
+    let front = ends[0]
+    let behind = -ends[1]
+    let half_w = g.world.width * sultan.sim.MAP_SCALE / 2.0
+    let half_h = g.world.height * sultan.sim.MAP_SCALE / 2.0
+    let side = sultan.number.hypot(height, back) * 2.0 * lens * g.aspect() * 0.26
+    let row49 = g.way.ahead
+    let x = row49[0]
+    let y = row49[1]
+    g.focus = [
+        sultan.number.max(sultan.number.min(0.0, seen(-x, y, front, behind, side) - half_w), sultan.number.min(sultan.number.max(0.0, half_w - seen(x, y, front, behind, side)), g.focus[0])),
+        sultan.number.max(sultan.number.min(0.0, seen(-y, x, front, behind, side) - half_h), sultan.number.min(sultan.number.max(0.0, half_h - seen(y, x, front, behind, side)), g.focus[1])),
+    ]
+}
+
+priv fn Game.place_camera(mut g: Game) {
+    g.clamp_focus()
+    // close to the ground the camera rises and falls with the land it looks at
+    let near = sultan.number.clamp((MIN_HEIGHT - g.height) / (MIN_HEIGHT - CLOSEST), 0.0, 1.0)
+    let back = setback(g.height)
+    let land = if near > 0.0 { near * g.relief.highest(g.focus[0], g.focus[1], 60.0) } else { 0.0 }
+    let x = g.focus[0] - g.way.ahead[0] * back
+    let z = g.focus[1] - g.way.ahead[1] * back
+    let y = sultan.number.max(g.height + land, if near > 0.0 { near * (g.relief.highest(x, z, 60.0) + 90.0) } else { 0.0 })
+    g.stage.eye = sultan.stage.Eye {
+        place: [x, y, z], view: sultan.space.look_at([x, y, z], [g.focus[0], land, g.focus[1]], [0.0, 1.0, 0.0])
+        projection: sultan.space.perspective(FOV, g.aspect(), NEAREST, FARTHEST), near: NEAREST, far: FARTHEST
+    }
+}
+
+/// Units of the map to one pixel of the page, in the middle of the picture.
+priv fn Game.units_per_pixel(g: Game) -> f64 {
+    let far = sultan.space.length(sultan.space.minus(g.stage.eye.place, [g.focus[0], 0.0, g.focus[1]]))
+    2.0 * far * std.f64.tan(FOV / 2.0) / g.high
+}
+
+// ---------- input ----------
+
+pub fn Game.pointer_down(mut g: Game, x: f64, y: f64, button: i64) {
+    g.pointer = [x, y]
+    if !g.open || g.ui.blocked() { return }
+    g.drag = .Some(Drag { x, y, button, moved: false })
+}
+
+pub fn Game.pointer_move(mut g: Game, x: f64, y: f64) needs { sultan.gl.Gl } {
+    g.pointer = [x, y]
+    if !g.open || g.ui.blocked() { return }
+    let .Some(d) = g.drag else {
+        let army = g.pick_army()
+        let province = if g.sim.army_at(army) is .Some(i) { g.sim.armies[i].province } else { g.pick_province() }
+        g.set_hover(province, army)
+        return
+    }
+    let dx = x - d.x
+    let dy = y - d.y
+    if !d.moved && sultan.number.hypot(dx, dy) < 6.0 { return }
+    g.drag = .Some(Drag { x, y, button: d.button, moved: true })
+    if d.button != 2 {
+        g.zoom_at = .None
+        g.fly_to = .None
+        let scale = g.units_per_pixel()
+        g.pan(-dx * scale, dy * scale)
+    }
+    g.set_hover(-1, -1)
+}
+
+pub fn Game.pointer_up(mut g: Game, x: f64, y: f64) needs { sultan.gl.Gl } {
+    g.pointer = [x, y]
+    if !g.open || g.ui.blocked() { return }
+    let .Some(d) = g.drag else { return }
+    g.drag = .None
+    if d.moved && d.button != 2 { return }
+    if !g.started {
+        let province = g.pick_province()
+        let realm = if province >= 0 { g.sim.provinces[at(province)].owner } else { -1 }
+        if realm >= 0 { g.preview_realm(realm) }
+    } else if d.button == 2 { g.order_at_pointer() }
+    else if d.button == 0 {
+        let army = g.pick_army()
+        if army >= 0 { g.select(-1, army) } else { g.select(g.pick_province(), -1) }
+    }
+}
+
+pub fn Game.wheel(mut g: Game, x: f64, y: f64, delta: f64) {
+    g.pointer = [x, y]
+    if !g.open || g.ui.blocked() { return }
+    g.fly_to = .None
+    g.zoom_at = .Some(g.pointer)
+    g.target_height = sultan.number.clamp(g.target_height * std.f64.exp(sultan.number.clamp(delta, -120.0, 120.0) * 0.0016), CLOSEST, MAX_HEIGHT)
+}
+
+pub fn Game.pointer_leave(mut g: Game) needs { sultan.gl.Gl } { g.set_hover(-1, -1) }
+
+pub fn Game.key_up(mut g: Game, key: str) { g.keys.retain({ k => k != key }) }
+
+/// `typing` while the player writes in a field, `control` on a button that was reached with Tab and keeps its own keys.
+/// True if the browser should not do what it usually does with the key.
+pub fn Game.key_down(mut g: Game, key: str, typing: bool, control: bool) -> bool needs { sultan.gl.Gl, sultan.page.Page, sultan.pen.Pen } {
+    if typing { return false }
+    if (key == " " || key == "enter") && control { return false }
+    let keep = key == " " || key.starts_with("arrow")
+    if g.keys.contains(key) { return keep }
+    g.keys.push(key.clone())
+    if g.ui.blocked() {
+        if key == "escape" { g.cancel() }
+        return keep
+    }
+    if !g.started { return keep }
+    match key {
+        " " => { g.toggle_pause() }
+        "1" => { g.set_speed(1) }
+        "2" => { g.set_speed(2) }
+        "3" => { g.set_speed(3) }
+        "4" => { g.set_speed(4) }
+        "5" => { g.set_speed(5) }
+        "+" | "=" => { g.set_speed(std.num.min(5, (if g.speed > 0 { g.speed } else { g.last_speed }) + 1)) }
+        "-" => { g.set_speed(std.num.max(2, if g.speed > 0 { g.speed } else { g.last_speed }) - 1) }
+        "m" => {
+            let next: sultan.tints.MapMode = match g.map_mode {
+                .Political => .Diplomatic
+                .Diplomatic => .Development
+                .Development => .Terrain
+                .Terrain => .Political
+            }
+            g.set_map_mode(next)
+        }
+        "o" => { g.ui.toggle_outliner() }
+        "f" | "/" => {
+            g.key_up(key) // its release is not heard in the search line
+            g.ui.find(true)
+            return true // the letter would land there too
+        }
+        "r" => { g.ui.toggle_panel(.Realm) }
+        "a" => { g.ui.toggle_panel(.Armies) }
+        "d" => { g.ui.toggle_panel(.Diplomacy) }
+        "c" => { g.ui.toggle_panel(.Wars) }
+        "l" => { g.ui.toggle_panel(.Ledger) }
+        "h" => { g.ui.toggle_panel(.Chronicle) }
+        "escape" => {
+            if g.ui.panel is .Some(_) { g.ui.close_panel() }
+            else if g.selected_army >= 0 || g.selected_province >= 0 { g.select(-1, -1) }
+            else { g.open_menu() }
+        }
+        _ => {}
+    }
+    keep
+}
+
+/// The army under the pointer, or -1.
+priv fn Game.pick_army(g: Game) -> i64 {
+    if !g.started { return -1 }
+    let (from, way) = g.stage.eye.ray(g.pointer[0] / g.wide, g.pointer[1] / g.high)
+    let among = [s.mesh for s in g.stands]
+    if g.stage.pick(among, from, way) is .Some(found) {
+        for s in g.stands { if s.mesh == found.0 { return s.army } }
+    }
+    // the army on whose ground the pointer is, between the men
+    for s in g.stands {
+        let m = g.stage.meshes[s.mesh]
+        let back = m.world.inverse()
+        let a = back.point(from)
+        let b = back.way(way)
+        let box = g.stage.geometries[m.geometry].bounds
+        let t = (4.0 - a[1]) / b[1]
+        let x = a[0] + b[0] * t
+        let z = a[2] + b[2] * t
+        if t > 0.0 && x > box.low[0] && x < box.high[0] && z > box.low[2] && z < box.high[2] { return s.army }
+    }
+    -1
+}
+
+/// The province under the pointer, or -1.
+priv fn Game.pick_province(g: Game) -> i64 {
+    let (from, way) = g.stage.eye.ray(g.pointer[0] / g.wide, g.pointer[1] / g.high)
+    let .Some(found) = g.stage.pick(g.provinces, from, way) else { return -1 }
+    match g.provinces.find_index({ m => m == found.0 }) {
+        .Some(i) => i.to_i64()
+        .None => -1
+    }
+}
+
+priv fn Game.order_at_pointer(mut g: Game) {
+    let .Some(i) = g.sim.army_at(g.selected_army) else { return }
+    let realm = g.sim.armies[i].realm
+    if realm != g.sim.player { return }
+    let target = g.pick_province()
+    if target < 0 { return }
+    if g.sim.armies[i].in_battle { g.ui.show_toast("This army is locked in battle.", .Bad, 2800.0) }
+    else if g.sim.armies[i].retreating { g.ui.show_toast("This army is retreating.", .Bad, 2800.0) }
+    else if !g.sim.order(g.selected_army, target, []) {
+        let why = if g.sim.can_enter(realm, target) { "No route. Sea crossings need a shipping lane." }
+            else { "No military access to ${g.sim.realm_name(g.sim.provinces[at(target)].controller)}. You can only enter allied land or land you are at war with." }
+        g.ui.show_toast(why, .Bad, 4000.0)
+    }
+    g.ui.notify()
+}
+
+priv fn Game.set_hover(mut g: Game, province: i64, army: i64) needs { sultan.gl.Gl } {
+    if province == g.hovered && army == g.hovered_army { return }
+    g.hovered = province
+    g.hovered_army = army
+    g.refresh_overlays()
+    g.ui.notify()
+}
+
+pub fn Game.set_map_mode(mut g: Game, mode: sultan.tints.MapMode) {
+    g.map_mode = mode
+    g.paint_provinces()
+    g.ui.notify()
+}
+
+// ---------- map ----------
+
+priv fn Game.refresh_map(mut g: Game) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    g.sim.map_dirty = false
+    g.built.band[0].refresh(g.sim)
+    g.paint_provinces()
+    g.recolor_borders()
+    g.refresh_overlays()
+    g.name_map()
+}
+
+priv fn Game.paint_provinces(mut g: Game) {
+    for i in 0..g.provinces.len() {
+        let holder = g.sim.provinces[i].controller
+        let material = match sultan.tints.of_province(g.sim, g.map_mode, i.to_i64()) {
+            .Some(color) => g.tint(color)
+            .None => if holder >= 0 { g.realm_materials[at(holder)] } else { g.neutral }
+        }
+        g.stage.meshes[g.provinces[i]].material = material
+    }
+}
+
+priv fn Game.tint(mut g: Game, color: str) -> u64 {
+    if g.painted.get_cloned(color) is .Some(known) { return known }
+    let copy = g.stage.materials[g.neutral].like("SC_Tint_$color")
+    copy.alpha = 0.6
+    copy.diffuse = sultan.tints.parsed(color)
+    copy.emissive = copy.diffuse
+    let made = g.stage.add_material(move copy)
+    g.painted.insert(color.clone(), made)
+    made
+}
+
+priv fn Game.recolor_borders(mut g: Game) needs { sultan.gl.Gl } {
+    if g.borders == sultan.stage.NONE { return }
+    let selected = if g.started { g.selected_province } else { -1 }
+    g.outlined = selected
+    for line in g.world.borders {
+        let a = line[0]
+        let b = line[1]
+        let from = at(line[2])
+        let to = from + at(line[3])
+        let chosen = selected >= 0 && (a == selected || b == selected)
+        if !chosen && (a < 0 || b < 0) {
+            for i in (from * 4)..(to * 4) { g.border_colors[i] = g.shore[i] }
+            continue
+        }
+        let c: [f32; 4] = if chosen { [1.0, 0.83, 0.48, 1.0] }
+            else if g.sim.provinces[at(a)].controller != g.sim.provinces[at(b)].controller { [0.08, 0.06, 0.05, 0.9] }
+            else { [0.1, 0.1, 0.1, 0.28] }
+        for i in from..to { for k in 0..4u64 { g.border_colors[i * 4 + k] = c[k] } }
+    }
+    let line = g.stage.meshes[g.borders].geometry
+    g.stage.recolor(line, g.border_colors, true)
+}
+
+priv fn Game.refresh_overlays(mut g: Game) needs { sultan.gl.Gl } {
+    if g.outlined != (if g.started { g.selected_province } else { -1 }) { g.recolor_borders() }
+    for i in 0..g.provinces.len() {
+        let id = i.to_i64()
+        // choosing a Sultan puts every other realm in shadow
+        let shaded = !g.started && g.preview >= 0 && g.sim.provinces[i].owner != g.preview
+        let selected = g.started && id == g.selected_province
+        let over: Option<[f64; 4]> = if shaded { .Some([0.0, 0.0, 0.0, if id == g.hovered { 0.3 } else { 0.45 }]) }
+            else if selected { .Some([1.0, 1.0, 1.0, 0.1]) }
+            else if id == g.hovered { .Some([1.0, 1.0, 1.0, 0.08]) }
+            else { .None }
+        g.stage.meshes[g.provinces[i]].overlay = over
+    }
+}
+
+/// How much larger than life armies and markers are drawn.
+priv fn grown(height: f64) -> f64 { sultan.number.clamp(height / 2600.0, 1.0, 4.2) * sultan.heading.true_size(height) }
+
+priv fn Game.sync_armies(mut g: Game, dt: f64) needs { sultan.gl.Gl } {
+    let n = 0u64
+    while n < g.stands.len() {
+        if g.sim.army_at(g.stands[n].army) is .Some(_) {
+            n += 1
+            continue
+        }
+        g.stage.meshes[g.stands[n].mesh].enabled = false
+        g.idle.push(g.stands[n].mesh)
+        let _ = g.stands.try_remove(n)
+        g.built.air[0].touch()
+    }
+
+    let scale = grown(g.height)
+    let glide = 1.0 - std.f64.exp(-dt * 0.012)
+    let slots = Map.new<i64, i64>()
+    let fleets = Vec.new<sultan.traffic.Fleet>()
+    let hour_part = g.hour_part()
+    for i in 0..g.sim.armies.len() {
+        let id = g.sim.armies[i].id
+        let realm = g.sim.armies[i].realm
+        let province = g.sim.armies[i].province
+        let fighting = g.sim.armies[i].in_battle
+        let edge = g.sim.armies[i].edge_hours
+        let moving = g.sim.armies[i].path.len() > 0 && edge > 0.0
+        let marching = moving && !fighting
+        // at rest the men look at the player; in battle the lines face each other
+        let yaw = std.f64.PI + 0.25
+        let x = g.world_x(g.world.provinces[at(province)].lx)
+        let z = g.world_z(g.world.provinces[at(province)].ly)
+        let afloat = false
+        if moving {
+            let step = g.ways.on_the_way(g.world, g.land, g.relief, province, g.sim.armies[i].path[0], (g.sim.armies[i].progress + hour_part) / edge)
+            x = step.x
+            z = step.z
+            yaw = step.yaw
+            afloat = step.afloat && !fighting
+        } else {
+            let slot = slots.get_cloned(province) ?? 0
+            slots.insert(province, slot + 1)
+            x += slot.to_f64() * 110.0 * scale
+            if fighting { yaw = if slot % 2 == 1 { -std.f64.PI / 2.0 } else { std.f64.PI / 2.0 } }
+        }
+        let size = if afloat { sultan.number.max(1.3, scale) } else { scale }
+        let known = g.stands.find_index({ s => s.army == id })
+        let v = match known {
+            .Some(found) => {
+                if g.stands[found].marching != marching || g.stands[found].afloat != afloat {
+                    // falls in for the march, goes aboard, or forms its line again
+                    g.outfit(g.stands[found].mesh, realm, marching, afloat)
+                    g.stands[found].marching = marching
+                    g.stands[found].afloat = afloat
+                }
+                found
+            }
+            .None => {
+                let mesh = match g.idle.try_pop() {
+                    .Some(old) => old
+                    .None => g.stage.mesh("ArmyUnit", g.uniforms[at(realm)].line, g.built.campaign[0].wear(false))
+                }
+                g.outfit(mesh, realm, marching, afloat)
+                g.stands.push(Stand { army: id, realm, mesh, marching, afloat, at: [x, 0.0, z], yaw: 0.0, roll: 0.0, size: 0.0, shown: true })
+                g.stands.len() - 1
+            }
+        }
+        let fresh = known is .None
+        let was = g.stands[v]
+        // new orders and battles change where an army belongs: it marches there instead of jumping
+        if !fresh && was.shown && sultan.number.hypot(x - was.at[0], z - was.at[2]) > 0.5 {
+            x = was.at[0] + (x - was.at[0]) * glide
+            z = was.at[2] + (z - was.at[2]) * glide
+        }
+        if fresh || was.shown != g.started || was.at[0] != x || was.at[2] != z || was.size != size { g.built.air[0].touch() }
+        g.stands[v].shown = g.started // the title screen shows realms, not armies
+        g.stands[v].size = size
+        // crossing the sea it rides on the waves
+        g.stands[v].at = [x, (if afloat { 18.0 } else { 14.0 }) + g.relief.height(x, z) + g.built.air[0].swell.lift(x, z), z]
+        g.stands[v].roll = if afloat { std.f64.sin(g.now * 0.0009 + id.to_f64()) * 0.04 } else { 0.0 }
+        let turn = yaw - g.stands[v].yaw
+        let swing = std.f64.atan2(std.f64.sin(turn), std.f64.cos(turn))
+        if std.f64.abs(swing) > 0.002 {
+            g.stands[v].yaw += if fresh { swing } else { swing * glide * 0.6 }
+            g.built.air[0].touch()
+        }
+        let mesh = g.stands[v].mesh
+        g.stage.meshes[mesh].enabled = g.started
+        g.stage.meshes[mesh].world = sultan.space.compose([size, size, size], sultan.space.turn_of(g.stands[v].yaw, 0.0, g.stands[v].roll), g.stands[v].at)
+        if afloat && g.started { fleets.push(sultan.traffic.Fleet { x, z, yaw: g.stands[v].yaw, size, escorts: std.f64.floor(g.sim.armies[i].men / 4000.0).to_u64() }) }
+    }
+    g.built.traffic[0].fleets = move fleets
+}
+
+/// Gives the mesh of an army its model and its colours.
+priv fn Game.outfit(mut g: Game, mesh: u64, realm: i64, marching: bool, afloat: bool) needs { sultan.gl.Gl } {
+    if !afloat { g.wear(at(realm)) }
+    let u = at(realm)
+    let geometry = if afloat { g.built.traffic[0].flagship } else if marching { g.uniforms[u].column } else { g.uniforms[u].line }
+    g.stage.swap_shape(mesh, geometry)
+    g.stage.meshes[mesh].material = if afloat { g.built.traffic[0].material } else { g.built.campaign[0].wear(marching) }
+    g.stage.meshes[mesh].casts = true
+    g.stage.meshes[mesh].shaded = g.army_shaded
+    g.built.air[0].touch()
+}
+
+/// Moves everything on the map that has no part in the rules.
+priv fn Game.enliven(mut g: Game, dt: f64) needs { sultan.gl.Gl, sultan.pen.Pen } {
+    let time = g.built.air[0].time
+    let step = sultan.number.max(0.0, time - g.air_time)
+    g.air_time = time
+    g.built.towns[0].wave(mut g.stage, time)
+    if g.built.towns[0].update(mut g.stage, g.relief, dt, mut g.sim) {
+        g.gather_lights()
+        let hearths = g.hearths()
+        g.built.life[0].kindle(mut g.stage, hearths)
+        let quarters = g.quarters()
+        g.built.citizens[0].settle(g.relief, quarters)
+    }
+    let season = g.built.air[0].season
+    let dark = g.built.air[0].daylight.dark
+    let now = g.tuner.state()
+    let view = sultan.heading.View { height: g.height, focus: g.focus, ahead: g.way.ahead }
+    let look = sultan.country.Look { season, sun: g.built.air[0].air.cloud_sun, burnt: g.built.campaign[0].burnt, ground_step: if g.temporal() { 1.0 / now.factor } else { 1.0 } }
+    g.built.country[0].update(mut g.stage, time, step, dt, g.height, look)
+    g.built.meadow[0].update(mut g.stage, time, view, look)
+    g.built.life[0].update(mut g.stage, g.relief, g.built.air[0].swell, step, view, season, dark)
+    g.built.citizens[0].update(mut g.stage, g.built.air[0].daylight, time, view, season[3])
+    let posts = Vec.new<sultan.march.Post>()
+    for s in g.stands { posts.push(sultan.march.Post { id: s.army, realm: s.realm, x: s.at[0], y: s.at[1], z: s.at[2], yaw: s.yaw, scale: s.size, marching: s.marching, afloat: s.afloat, shown: s.shown }) }
+    let sky = sultan.campaign.Sky { hours: g.sim.hour.to_f64() + g.hour_part(), dark, winter: season[3] }
+    let flowing = g.speed > 0 && !g.ui.blocked()
+    g.built.campaign[0].update(mut g.stage, g.relief, g.built.towns[0], g.built.air[0], mut g.flags, g.sim, dt, posts, g.height, flowing, sky)
+    g.built.band[0].see(mut g.stage, g.height)
+    g.built.scenery[0].update(mut g.stage, season[3], dt, time)
+}
+
+/// Puts copies of a marker at `points`: x, z and size.
+priv fn Game.pool(mut g: Game, which: u64, points: Vec<[f64; 3]>) {
+    while g.pools[which].meshes.len() < points.len() {
+        let mesh = g.stage.mesh(g.pools[which].name, g.pools[which].geometry, g.pools[which].material)
+        g.stage.meshes[mesh].alpha_index = g.pools[which].alpha_index
+        g.stage.meshes[mesh].vertex_alpha = g.pools[which].vertex_alpha
+        g.pools[which].meshes.push(mesh)
+    }
+    for i in 0..g.pools[which].meshes.len() {
+        let mesh = g.pools[which].meshes[i]
+        g.stage.meshes[mesh].enabled = i < points.len()
+        if i >= points.len() { continue }
+        let row50 = points[i]
+        let x = row50[0]
+        let z = row50[1]
+        let size = row50[2]
+        g.stage.meshes[mesh].stand([x, MARKER_Y + g.relief.highest(x, z, 55.0 * size), z], 0.0, size)
+    }
+}
+
+priv fn Game.marker(g: Game, province: i64, size: f64) -> [f64; 3] { [g.world_x(g.world.provinces[at(province)].lx), g.world_z(g.world.provinces[at(province)].ly), size] }
+
+priv fn Game.sync_markers(mut g: Game) {
+    let size = grown(g.height)
+    let ring = Vec.new<[f64; 3]>()
+    let path = Vec.new<[f64; 3]>()
+    if g.sim.army_at(g.selected_army) is .Some(i) {
+        for s in g.stands { if s.army == g.selected_army { ring.push([s.at[0], s.at[2], size]) } }
+        if g.sim.armies[i].realm == g.sim.player { for id in g.sim.armies[i].path { path.push(g.marker(id, size)) } }
+    }
+    g.pool(0, ring)
+    g.pool(1, path)
+    // close up the smoke and the trenches tell it better
+    let battles = Vec.new<[f64; 3]>()
+    let sieges = Vec.new<[f64; 3]>()
+    if g.height > 5200.0 {
+        for id in g.sim.battles { battles.push(g.marker(id, size)) }
+        for p in g.sim.provinces { if p.siege is .Some(_) { sieges.push(g.marker(p.id, size)) } }
+    }
+    g.pool(2, battles)
+    g.pool(3, sieges)
+}
+
+priv fn Game.sync_labels(mut g: Game) needs { sultan.pen.Pen } {
+    g.names.show(mut g.stage, g.height, if g.started { -1 } else { g.preview }, g.way.turn)
+    let ranked = Vec.new<(i64, u64)>()
+    let counters = Vec.new<sultan.labels.Counter>()
+    if g.started {
+        // the lower the view, the further it reaches
+        let reach = g.height * (0.7 + 1.1 * sultan.number.max(0.55, setback(g.height) / g.height))
+        for i in 0..g.labels.labels.len() {
+            let city = g.labels.labels[i].city
+            let capital = g.labels.labels[i].capital
+            let dev = g.sim.provinces[i].dev
+            let chosen = i.to_i64() == g.selected_province
+            // great towns first, the small ones on the way down
+            let nearer = g.height < (if chosen { 9000.0 } else if !city { 2700.0 } else if capital { 9000.0 } else if dev >= 6 { 5600.0 } else { 3900.0 })
+            let land = g.world.provinces[i]
+            if !nearer || std.f64.abs(g.world_x(land.x) - g.focus[0]) >= reach || std.f64.abs(g.world_z(land.y) - g.focus[1]) >= reach { continue }
+            ranked.push((if chosen { 1000 } else if capital { 500 } else if city { 100 + dev } else { dev }, i))
+        }
+        ranked.sort_by({ a, b => b.0.cmp(a.0) })
+        for s in g.stands {
+            let .Some(i) = g.sim.army_at(s.army) else { continue }
+            let a = g.sim.armies[i]
+            let m = g.stage.meshes[s.mesh]
+            counters.push(sultan.labels.Counter {
+                army: s.army, spot: m.world.point(g.stage.geometries[m.geometry].bounds.middle()), men: sultan.sim.fmt_men(a.men), strength: a.men / sultan.number.max(1.0, a.max), morale: a.morale
+                selected: s.army == g.selected_army, edge: if a.realm == g.sim.player { "#f0e9d9" } else if g.sim.hostile(g.sim.player, a.realm) { "#e0644a" } else { "#93703a" }
+                arms: g.sim.arms_of(a.realm)
+            })
+        }
+    }
+    g.labels.draw(g.stage.eye, g.wide, g.high, g.dense, [r.1 for r in ranked], counters, g.ui.covers)
+}
+
+// ---------- interface ----------
+
+priv fn Game.refresh_ui(mut g: Game) needs { sultan.page.Page } {
+    if g.started {
+        if g.selected_army >= 0 && g.sim.army_at(g.selected_army) is .None { g.selected_army = -1 }
+        if g.map_mode != .Political { g.paint_provinces() }
+        g.handle_alerts()
+        g.handle_offers()
+        g.check_end()
+    }
+    g.ui.notify()
+}
+
+priv fn Game.party(g: Game, title: str, first: i64, others: Vec<i64>) -> sultan.state.Party {
+    let realms: Vec<i64> = [first]
+    for r in others { if r != first { realms.push(r) } }
+    let men = g.sim.side_men(realms)
+    sultan.state.Party { title: title.clone(), realms, men }
+}
+
+priv fn Game.handle_alerts(mut g: Game) {
+    if g.ui.blocked() { return }
+    while g.sim.alerts.try_remove(0) is .Some(id) {
+        let .Some(i) = g.sim.war_at(id) else { continue }
+        let war = g.sim.wars[i].clone()
+        if !war.defenders.contains(g.sim.player) { continue }
+        g.set_speed(0)
+        let foe = g.sim.realm_name(war.leader_a)
+        let body = if war.leader_d == g.sim.player { "$foe has declared war on you." }
+            else { "$foe attacked your ally ${g.sim.realm_name(war.leader_d)}. You honour the alliance and join the war." }
+        let sides: Vec<sultan.state.Party> = [g.party("Your side", g.sim.player, war.defenders), g.party("Enemies", war.leader_a, war.attackers)]
+        g.ui.show_dialog(sultan.state.Dialog { title: "War is declared", body, realm: war.leader_a, sides, menu: false, buttons: [button("To arms!", .Primary, .Hint)], cancel: .Some(.Hint) })
+        return
+    }
+}
+
+priv fn other(side: sultan.sim.Side) -> sultan.sim.Side { if side == .Attackers { .Defenders } else { .Attackers } }
+
+priv fn provinces(n: u64) -> str { if n == 1 { "1 province" } else { "$n provinces" } }
+
+priv fn Game.handle_offers(mut g: Game) {
+    if g.ui.blocked() { return }
+    while g.sim.offers.try_remove(0) is .Some(offer) {
+        let .Some(i) = g.sim.war_at(offer.war) else { continue }
+        if (g.cooldown.get_cloned(offer.war) ?? -1) > g.sim.hour { continue }
+        let theirs: sultan.sim.Side = if g.sim.wars[i].attackers.contains(offer.from) { .Attackers } else { .Defenders }
+        let mine = other(theirs)
+        let body = match offer.kind {
+            .White => "They propose a white peace. Every occupied province returns to its owner."
+            .Demands => "They demand to keep every province their side occupies: ${provinces(g.sim.spoils(g.sim.wars[i], theirs).len())}."
+            .Surrender => "They surrender. Your side keeps every province it occupies: ${provinces(g.sim.spoils(g.sim.wars[i], mine).len())}."
+        }
+        let winner: Option<sultan.sim.Side> = match offer.kind {
+            .White => .None
+            .Demands => .Some(theirs)
+            .Surrender => .Some(mine)
+        }
+        g.ui.show_dialog(sultan.state.Dialog {
+            title: "${g.sim.realm_name(offer.from)} offers peace", body, realm: offer.from, sides: [], menu: false
+            buttons: [button("Accept peace", .Primary, .Peace(offer.war, offer.kind, winner)), button("Refuse and fight on", .Plain, .Refuse(offer.war))], cancel: .None
+        })
+        return
+    }
+}
+
+// ---------- orders from the interface ----------
+
+/// Whether the player may tell this army what to do right now.
+priv fn Game.commands(g: Game, army: i64) -> bool {
+    let .Some(i) = g.sim.army_at(army) else { return false }
+    let a = g.sim.armies[i]
+    a.realm == g.sim.player && !a.in_battle && !a.retreating
+}
+
+pub fn Game.merge(mut g: Game, army: i64) needs { sultan.page.Page } {
+    if !g.commands(army) { return }
+    let _ = g.sim.merge(army)
+    g.refresh_ui()
+}
+
+pub fn Game.split(mut g: Game, army: i64) needs { sultan.page.Page } {
+    if !g.commands(army) { return }
+    let _ = g.sim.split(army)
+    g.refresh_ui()
+}
+
+pub fn Game.halt(mut g: Game, army: i64) needs { sultan.page.Page } {
+    if !g.commands(army) { return }
+    if g.sim.army_at(army) is .Some(i) {
+        g.sim.armies[i].path.clear()
+        g.sim.armies[i].progress = 0.0
+    }
+    g.refresh_ui()
+}
+
+pub fn Game.build(mut g: Game, province: i64, kind: sultan.sim.BuildKind) needs { sultan.page.Page } {
+    if !g.sim.build(g.sim.player, province, kind) {
+        let why = g.sim.can_build(g.sim.player, province, kind)
+        g.ui.show_toast("$why.", .Bad, 2800.0)
+    }
+    g.refresh_ui()
+}
+
+pub fn Game.confirm_disband(mut g: Game, army: i64) needs { sultan.page.Page } {
+    let .Some(i) = g.sim.army_at(army) else { return }
+    let men = sultan.page.figure(sultan.number.round(g.sim.armies[i].men))
+    g.ui.show_dialog(sultan.state.Dialog {
+        title: "Disband this army?", body: "$men soldiers go home for good. Half of them return to your manpower.", realm: g.sim.player, sides: [], menu: false
+        buttons: [button("Disband", .Danger, .Disband(army)), button("Keep the army", .Plain, .Nothing)], cancel: .Some(.Nothing)
+    })
+}
+
+pub fn Game.gift(mut g: Game, realm: i64) needs { sultan.page.Page } {
+    let me = at(g.sim.player)
+    if g.sim.realms[me].gold < sultan.sim.IMPROVE_GOLD || (g.sim.realms[me].improve_cooldown.get_cloned(realm) ?? -1) > g.sim.hour { return }
+    g.sim.realms[me].gold -= sultan.sim.IMPROVE_GOLD
+    g.sim.realms[me].improve_cooldown.insert(realm, g.sim.hour + 24)
+    g.sim.add_relation(g.sim.player, realm, 12.0)
+    g.refresh_ui()
+}
+
+pub fn Game.confirm_break(mut g: Game, realm: i64) {
+    g.ui.show_dialog(sultan.state.Dialog {
+        title: "End the alliance with ${g.sim.realm_name(realm)}?", body: "They will no longer defend you, and relations fall by 25.", realm, sides: [], menu: false
+        buttons: [button("End the alliance", .Danger, .BreakAlliance(realm)), button("Stay allied", .Plain, .Nothing)], cancel: .Some(.Nothing)
+    })
+}
+
+priv fn Game.break_alliance(mut g: Game, realm: i64) {
+    let me = g.sim.player
+    if !g.sim.allied(me, realm) { return }
+    let _ = g.sim.pacts.remove(sultan.sim.pair_key(me, realm))
+    g.sim.add_relation(me, realm, -25.0)
+    g.sim.add_log("${g.sim.realm_name(me)} ended the alliance with ${g.sim.realm_name(realm)}.", .Bad, -1)
+}
+
+pub fn Game.confirm_war(mut g: Game, target: i64) {
+    let me = g.sim.player
+    let theirs = Vec.new<i64>()
+    let ours = Vec.new<i64>()
+    let allies = ""
+    for r in g.sim.realms {
+        if !r.alive { continue }
+        if r.id != me && g.sim.allied(target, r.id) && !g.sim.allied(me, r.id) {
+            theirs.push(r.id)
+            if allies != "" { allies.push(", ") }
+            allies.push(r.name)
+        }
+        // the same rule declare_war applies to an attacker's allies
+        if r.id != target && g.sim.allied(me, r.id) && !g.sim.allied(target, r.id) && g.sim.relation(r.id, me) > 30.0 { ours.push(r.id) }
+    }
+    let body = if allies != "" { "Their allies will join them: $allies." } else { "They have no allies who would join." }
+    if g.sim.pact(me, target) is .Some(.NonAggression) { body.push(" This breaks your non-aggression pact and angers every other realm.") }
+    let sides: Vec<sultan.state.Party> = [g.party("Your side", me, ours), g.party("Their side", target, theirs)]
+    g.ui.show_dialog(sultan.state.Dialog {
+        title: "Declare war on ${g.sim.realm_name(target)}?", body, realm: target, sides, menu: false
+        buttons: [button("Declare war", .Danger, .DeclareWar(target)), button("Cancel", .Plain, .Nothing)], cancel: .Some(.Nothing)
+    })
+}
+
+pub fn Game.propose(mut g: Game, target: i64, kind: sultan.sim.Pact) needs { sultan.page.Page } {
+    let me = g.sim.player
+    let (agrees, what) = match kind {
+        .Alliance => (sultan.ai.accepts_alliance(g.sim, target, me), "alliance")
+        .Trade => (sultan.ai.accepts_trade(g.sim, target, me), "trade pact")
+        .NonAggression => (sultan.ai.accepts_non_aggression(g.sim, target, me), "non-aggression pact")
+    }
+    if !agrees { return }
+    g.sim.pacts.insert(sultan.sim.pair_key(me, target), kind)
+    g.sim.add_log("${g.sim.realm_name(target)} accepted your $what.", .Good, -1)
+    g.refresh_ui()
+}
+
+/// The provinces a side would keep, by name.
+priv fn Game.prize(g: Game, war: u64, side: sultan.sim.Side) -> str {
+    let won = g.sim.spoils(g.sim.wars[war], side)
+    if won.len() == 0 { return "no provinces, because none are occupied" }
+    let out = "${provinces(won.len())}: "
+    for i in 0..std.num.min(won.len(), 6) {
+        if i > 0 { out.push(", ") }
+        out.push(g.world.provinces[at(won[i])].name)
+    }
+    if won.len() > 6 { out.push(" and more") }
+    out
+}
+
+pub fn Game.confirm_peace(mut g: Game, war: i64, kind: sultan.sim.Terms) {
+    let .Some(i) = g.sim.war_at(war) else { return }
+    if !g.sim.peace_acceptance(g.sim.wars[i], g.sim.player, kind) { return }
+    let mine: sultan.sim.Side = if g.sim.wars[i].attackers.contains(g.sim.player) { .Attackers } else { .Defenders }
+    let theirs = other(mine)
+    let foe = if mine == .Attackers { g.sim.wars[i].leader_d } else { g.sim.wars[i].leader_a }
+    let (title, body, label) = match kind {
+        .White => ("Offer a white peace?", "The war ends. Every occupied province returns to its owner.", "End the war")
+        .Demands => ("Demand the occupied land?", "The war ends and your side keeps ${g.prize(i, mine)}.", "Demand it")
+        .Surrender => ("Concede this war?", "The war ends and the enemy keeps ${g.prize(i, theirs)}.", "Concede")
+    }
+    let winner: Option<sultan.sim.Side> = match kind {
+        .White => .None
+        .Demands => .Some(mine)
+        .Surrender => .Some(theirs)
+    }
+    g.ui.show_dialog(sultan.state.Dialog {
+        title, body, realm: foe, sides: [], menu: false
+        buttons: [button(label, if kind == .Surrender { .Danger } else { .Primary }, .Peace(war, kind, winner)), button("Fight on", .Plain, .Nothing)], cancel: .Some(.Nothing)
+    })
+}

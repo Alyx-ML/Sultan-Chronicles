@@ -1,0 +1,22 @@
+/// Lets detail come and go gradually: a growing share of the pixels shows it. What takes the place of something else is
+/// `coarse`: it gets just those pixels that the other one leaves free.
+namespace sultan.fades
+
+/// Milliseconds that something takes to appear or to go.
+const LONG: f64 = 450.0
+
+pub struct Fades { priv shares: Map<u64, f64> }
+
+pub fn Fades.new() -> Fades { Fades { shares: Map.new() } }
+
+pub fn Fades.show(mut f: Fades, mut s: sultan.stage.Stage, mesh: u64, shown: bool, dt: f64, coarse: bool) {
+    let before = f.shares.get_cloned(mesh)
+    let share = match before {
+        .Some(b) => sultan.number.clamp(b + (if shown { dt } else { -dt }) / LONG, 0.0, 1.0)
+        .None => if shown { 1.0 } else { 0.0 }
+    }
+    if before is .Some(b) && b == share { return }
+    f.shares.insert(mesh, share)
+    s.meshes[mesh].enabled = share > 0.0
+    s.meshes[mesh].fade = .Some(if coarse { [1.0 - share, 1.0] } else { [0.0, share] })
+}

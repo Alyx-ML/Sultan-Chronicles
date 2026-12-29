@@ -5,7 +5,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 raw, root = Path(sys.argv[1]), Path(__file__).resolve().parents[2]
-art, public = root / "src/interface/art", root / "public/ui"
+art, public = root / "public/ui/art", root / "public/ui"
 art.mkdir(exist_ok=True); public.mkdir(parents=True, exist_ok=True)
 
 
@@ -27,7 +27,7 @@ for i, n in enumerate(names):
     big = Image.new("RGBA", (216, 216)); big.paste(Image.open(raw / f"icon-{n}.png"), (12, 10))
     sheet.paste(dress(big, 2, 5, 5).resize((cell, cell), Image.LANCZOS), (i % cols * cell, i // cols * cell))
 sheet.save(art / "icons.webp", quality=90, method=6)
-(root / "src/interface/art/icons.json").write_text(__import__("json").dumps(names) + "\n")
+(root / "tools/interface-art/icons.json").write_text(__import__("json").dumps(names) + "\n")
 
 for n, line, drop, blur in (("medal", 2, 3, 3), ("medal-large", 2, 5, 5), ("frame", 1, 2, 2), ("plaque-left", 1, 5, 4), ("plaque-right", 1, 5, 4), ("dock", 1, 3, 4), ("desk-end", 1, 3, 4), ("arch", 1, 2, 2), ("dial", 2, 5, 4), ("needle", 2, 3, 3), ("primary", 1, 3, 3), ("nameplate", 1, 2, 2)):
     dress(Image.open(raw / f"{n}.png"), line, drop, blur).save(art / f"{n}.webp", quality=90, method=6)

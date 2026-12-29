@@ -1,0 +1,29 @@
+/// Which way the player looks across the map: 0 is north, a quarter turn is east.
+namespace sultan.heading
+
+@derive(Copy)
+pub struct Heading { pub turn: f64, pub ahead: [f64; 2] }
+
+/// What the player looks at: the height of the camera, the place in the middle of the picture, and the way ahead.
+@derive(Copy)
+pub struct View { pub height: f64, pub focus: [f64; 2], pub ahead: [f64; 2] }
+
+/// Whether a place is near enough to the picture. The numbers are shares of the height: to the sides, ahead and behind.
+pub fn View.covers(v: View, x: f64, z: f64, aside: f64, before: f64, behind: f64) -> bool {
+    let dx = x - v.focus[0]
+    let dz = z - v.focus[1]
+    let ahead = dx * v.ahead[0] + dz * v.ahead[1]
+    std.f64.abs(dx * v.ahead[1] - dz * v.ahead[0]) < v.height * aside + 200.0 && ahead < v.height * before + 200.0 && -ahead < v.height * behind + 200.0
+}
+
+pub fn fract(v: f64) -> f64 { v - std.f64.floor(v) }
+/// What is left of a positive number after whole steps.
+pub fn rest(v: f64, step: f64) -> f64 { v - std.f64.floor(v / step) * step }
+
+pub fn towards(turn: f64) -> Heading { Heading { turn: std.f64.atan2(std.f64.sin(turn), std.f64.cos(turn)), ahead: [std.f64.sin(turn), std.f64.cos(turn)] } }
+
+/// 1 below `from`, 0 above `to`.
+pub fn near(height: f64, from: f64, to: f64) -> f64 { sultan.number.clamp((to - height) / (to - from), 0.0, 1.0) }
+
+/// People, beasts and carts are drawn larger than life from afar; close to the houses they shrink to fit their doors.
+pub fn true_size(height: f64) -> f64 { 0.42 + 0.58 * sultan.number.clamp((height - 350.0) / 1250.0, 0.0, 1.0) }

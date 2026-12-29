@@ -1,5 +1,5 @@
 """python3 tools/models/finish.py RAW kit|folk
-Turns the raw bake into the files of the game: public/models/TITLE.webp, TITLE-normal.webp and src/data/building-kit.json or TITLE-models.json."""
+Turns the raw bake into the files of the game: public/models/TITLE.webp, TITLE-normal.webp and public/data/building-kit.json or TITLE-models.json."""
 import json, os, sys
 import numpy as np
 from PIL import Image
@@ -56,7 +56,7 @@ for name, k in kit.items():
         patches[name[6:]] = dict(uv=uv, mean=[round(float(v), 3) for v in area.reshape(-1, 3).mean(axis=0)])
     else:
         parts[name] = dict(positions=[round(v * 100) for v in k["positions"]], normals=[round(v * 100) for v in k["normals"]], uvs=[round(v * 20000) for v in k["uvs"]], indices=k["indices"], lamps=k["lamps"], **({"cloth": k["cloth"]} if "cloth" in k else {}))
-json.dump(dict(parts=parts, patches=patches), open(f"{root}/src/data/{models}.json", "w"), separators=(",", ":"))
-for f in (f"public/models/{title}.webp", f"public/models/{title}-normal.webp", f"src/data/{models}.json"): print(f, os.path.getsize(f"{root}/{f}") // 1024, "KB")
+json.dump(dict(parts=parts, patches=patches), open(f"{root}/public/data/{models}.json", "w"), separators=(",", ":"))
+for f in (f"public/models/{title}.webp", f"public/models/{title}-normal.webp", f"public/data/{models}.json"): print(f, os.path.getsize(f"{root}/{f}") // 1024, "KB")
 print({k: len(v["indices"]) // 3 for k, v in parts.items()})
 print({k: v["mean"] for k, v in patches.items()})

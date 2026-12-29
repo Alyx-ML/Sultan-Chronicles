@@ -1,0 +1,54 @@
+/// Northern lights over the far north of the map, on some nights, more of them in winter.
+namespace sultan.aurora
+
+pub struct Aurora {
+    /// 0..1, for its shine on the water.
+    pub strength: f64
+    priv mesh: u64
+    priv material: u64
+}
+
+pub fn Aurora.new(mut s: sultan.stage.Stage) -> Aurora needs { sultan.gl.Gl } {
+    let m = sultan.stage.Material.own("SultanAurora", "sultanAurora")
+    m.blended = true
+    m.blend = sultan.gl.BLEND_ONEONE
+    m.culls = false
+    m.writes_depth = false
+    let material = s.add_material(move m)
+    let shape = sultan.shape.Shape.new()
+    // three curtains behind each other; every one counts six on its own scale
+    let curtains: [[f64; 3]; 3] = [[-0.95, 0.35, 0.80], [-0.35, 0.95, 0.88], [-0.8, 0.8, 0.95]]
+    for k in 0..3u64 {
+        let row51 = curtains[k]
+        let from = row51[0]
+        let to = row51[1]
+        let north = row51[2]
+        for i in 0..91u64 {
+            let t = i.to_f64() / 90.0
+            for v in [0.0f64, 1.0] {
+                sultan.shape.push3(mut shape.positions, (from + (to - from) * t) * sultan.relief.HALF_W, 420.0 + v * 1700.0, north * sultan.relief.HALF_H + 260.0 * std.f64.sin(t * 5.0 + k.to_f64() * 2.0))
+                sultan.shape.push2(mut shape.uvs, (k.to_f64() + t * 0.999) * 6.0, v)
+            }
+            if i > 0 {
+                let at = shape.points()
+                shape.triangle(at - 4, at - 2, at - 3)
+                shape.triangle(at - 2, at - 1, at - 3)
+            }
+        }
+    }
+    let geometry = s.shape(shape, false)
+    let mesh = s.mesh("Aurora", geometry, material)
+    s.meshes[mesh].always = true
+    s.meshes[mesh].alpha_index = 1011.0 // a light of its own, over the veil of the night
+    Aurora { strength: 0.0, mesh, material }
+}
+
+pub fn Aurora.update(mut a: Aurora, mut s: sultan.stage.Stage, time: f64, day: f64, dark: f64, winter: f64) {
+    // the same nights in every game; a night runs from noon to noon
+    let odd = std.f64.abs(std.f64.sin(std.f64.floor(day + 0.5) * 127.1) * 43758.5453)
+    let luck = odd - std.f64.floor(odd)
+    a.strength = if luck < 0.25 + 0.4 * winter { sultan.number.max(0.0, (dark - 0.35) / 0.65) } else { 0.0 }
+    s.meshes[a.mesh].enabled = a.strength > 0.01
+    s.materials[a.material].number("time", time)
+    s.materials[a.material].number("strength", a.strength * 0.85)
+}

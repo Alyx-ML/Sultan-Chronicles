@@ -1,0 +1,420 @@
+/// Sea, mist, shadows and seasons of the map: everything that follows the clock, the calendar and the weather.
+namespace sultan.atmosphere
+
+/// How far into the map the mist is dense enough to hide the ground.
+const MIST_DEPTH: f64 = 260.0
+/// Above the borders (17), below the markers (20): the sea effects and the mist are one transparent sheet over the map.
+const SHEET_Y: f64 = 18.0
+/// How bright the sun makes level ground. The scene's materials and colours are made for it; the time of day is laid over
+/// them, see daylight.blood.
+const LEVEL: f64 = 1.23
+/// The sky lights the ground as well, at least this much. Too much of it would drown the shadows.
+const SKYLIGHT: f64 = 0.2
+/// The gleam on wet and polished things.
+const GLEAM: [f64; 3] = [1.55, 1.4, 1.12]
+/// Lowest height of the light, as the sine of its angle: flatter light would draw shadows without end.
+const LOWEST: f64 = 0.27
+/// Hour at which the sun stands still while the days fly past.
+const STILL: f64 = 10.2
+/// Highest peak on the map.
+const TALLEST: f64 = 580.0
+/// Longest shadow thrown by anything on the map, with room to spare.
+const SHADOW_LENGTH: f64 = 1000.0
+/// Breadth of the sun as its shadows see it, as a share of the shadow map.
+const SOFTNESS: f64 = 0.03
+
+/// Camera heights between which the mirror image fades away: from high up nobody could make it out.
+const FULL: f64 = 5000.0
+const GONE: f64 = 7000.0
+/// Scenery further inland than this, in atlas pixels, never shows in the water.
+const INLAND: u8 = 14
+
+/// Mean colours of the ground's pictures, shown until they are loaded, in their order: grass, steppe, sand, woodland, marsh,
+/// soil, rock, snow.
+const TILE_KINDS: u64 = 8
+const MEAN: [[u8; 4]; 8] = [[89, 92, 41, 128], [144, 124, 94, 128], [194, 163, 128, 128], [96, 88, 57, 128], [93, 88, 63, 128], [120, 96, 73, 128], [136, 118, 102, 128], [172, 176, 186, 128]]
+
+pub struct Atmosphere {
+    pub season: [f64; 4]
+    pub air: sultan.air.Air
+    pub swell: sultan.waves.Swell
+    pub daylight: sultan.daylight.Daylight
+    pub climate: sultan.climate.Climate
+    pub weather: sultan.weather.Weather
+    /// Seconds that the wind and the water have been moving.
+    pub time: f64
+    /// The pictures of the ground, shared by everything that shows it.
+    pub ground: Ground
+    pub coast: u32
+    mountains: sultan.mountains.Mountains
+    aurora: sultan.aurora.Aurora
+    caps: sultan.caps.Caps
+    sea: u64
+    /// Materials that the seasons change, and the land itself.
+    seasoned: Vec<u64>
+    land: u64
+    low: [f64; 4]
+    moon: [f64; 4]
+    beam: f64
+    to_moon: f64
+    begun: bool
+    rolling: bool
+    still: bool
+    shadow_eye: [f64; 3]
+    shadow_age: f64
+    shadow_stale: bool
+    mirror: Mirror
+}
+
+@derive(Copy)
+pub struct Ground { pub tiles: u32, pub cover: u32, pub relief: u32 }
+
+/// The small upside-down picture of ships and shores that the sea shows.
+struct Mirror { wanted: bool, texture: u32, depth: u32, target: u32, wide: u64, high: u64, shown: f64 }
+
+priv fn map_picture(url: str, flip: u32) -> u32 needs { sultan.gl.Gl } {
+    let t = sultan.gl.Gl.texture(1, 1, 0, sultan.gl.FORM_RGBA8)
+    sultan.gl.Gl.sampling(t, sultan.gl.DEEP, 0, 4)
+    sultan.gl.Gl.picture(t, url, flip)
+    t
+}
+
+pub fn Ground.new() -> Ground needs { sultan.gl.Gl } {
+    let tiles = sultan.gl.Gl.texture(1, 1, TILE_KINDS.to_u32(), sultan.gl.FORM_RGBA8)
+    for k in 0..TILE_KINDS { sultan.gl.Gl.fill_texture(tiles, k.to_u32(), 1, 1, MEAN[k]) }
+    sultan.gl.Gl.sampling(tiles, sultan.gl.DEEP, 1, 4)
+    sultan.gl.Gl.picture(tiles, "/map/tiles.ktx2", 0)
+    Ground { tiles, cover: map_picture("/map/ground.webp", 1), relief: map_picture("/map/relief.webp", 1) }
+}
+
+/// Lets a shader with the ground in it read its pictures.
+pub fn Ground.bind(g: Ground, mut m: sultan.stage.Material) {
+    m.sample("scTiles", g.tiles)
+    m.sample("scCover", g.cover)
+    m.sample("scRelief", g.relief)
+}
+
+/// What the atmosphere is made from. `coast` holds the distances to the shore, `wide` by `high`.
+pub struct Making {
+    pub coast: Vec<u8>
+    pub wide: u64
+    pub high: u64
+    pub peaks: Vec<u8>
+    pub still: bool
+    pub seed: u64
+}
+
+/// To be made after everything else stands in the layout: trees and hills that would stand on top of the mist are hidden,
+/// mountains take the place of their marks, and the ground is darkened under what stands on it.
+pub fn Atmosphere.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, relief: sultan.relief.Relief, move from: Making, ground: Ground, lights: [sultan.daylight.LitGroup]) -> Atmosphere needs { sultan.gl.Gl } {
+    let half_w = sultan.relief.HALF_W
+    let half_h = sultan.relief.HALF_H
+    // the largest rows of the file lie in the north; a texture begins in the south
+    let bytes = Vec.with_capacity<u8>(from.wide * from.high)
+    for r in 0..from.high { for c in 0..from.wide { bytes.push(from.coast[(from.high - 1 - r) * from.wide + c]) } }
+    let coast = sultan.gl.Gl.texture(from.wide.to_u32(), from.high.to_u32(), 0, sultan.gl.FORM_R8)
+    sultan.gl.Gl.fill_texture(coast, 0, from.wide.to_u32(), from.high.to_u32(), bytes)
+    sultan.gl.Gl.sampling(coast, sultan.gl.SMOOTH, 0, 1)
+
+    let palms = Vec.new<[f64; 2]>()
+    for t in l.things { if t.name.starts_with("PalmTree") { palms.push([t.at[0], t.at[2]]) } }
+    let signs = Vec.new<sultan.climate.Sign>()
+    for t in l.things { if t.parent == "Decor" { signs.push(sultan.climate.Sign { x: t.at[0], z: t.at[2], palm: t.name.starts_with("PalmTree") }) } }
+
+    // trees and hills that would stand on top of the mist
+    for i in 0..l.things.len() {
+        if l.things[i].parent != "Decor" { continue }
+        if std.f64.abs(l.things[i].at[0]) > half_w - MIST_DEPTH || std.f64.abs(l.things[i].at[2]) > half_h - MIST_DEPTH { l.things[i].visible = false }
+    }
+    if l.find("SeaBackdrop") is .Some(i) { l.things[i].visible = false } // the mist covers it completely
+
+    let peaks = Vec.new<[f64; 3]>()
+    for t in l.things { if t.parent == "Decor" && t.name.starts_with("Mountain") { peaks.push([t.at[0], t.at[2], t.size[0]]) } }
+    let valleys = sultan.weather.valleys(relief, peaks, sultan.air.VALLEY_TOP)
+    let climate = sultan.climate.Climate.new(relief, signs, half_w, half_h)
+
+    let sea_material = sultan.stage.Material.own("SultanSea", "sultanSea")
+    sea_material.blended = true
+    sea_material.blend = sultan.gl.BLEND_PREMULTIPLIED
+    sea_material.culls = false
+    sea_material.writes_depth = false
+    sea_material.sample("coast", coast)
+    sea_material.sample("light", map_picture("/map/light.webp", 1))
+    sea_material.sample("valleys", valleys)
+    sea_material.sample("scClimate", climate.texture)
+    ground.bind(mut sea_material)
+    sea_material.number("fine", 1.0)
+    sea_material.number("lifted", 0.0)
+    sea_material.number("mirrored", 0.0)
+    sea_material.pair("halfSize", half_w, half_h)
+
+    let swell = sultan.waves.Swell.new(move from.coast, from.wide, from.high)
+    sea_material.sample("waves", swell.texture)
+
+    // the ground is darkened by what stands on it: trees and hills of the scene, and the towns
+    let boxes = Vec.new<sultan.space.Bounds>()
+    for t in l.things {
+        let port = t.parent == "Settlements" && t.measured is .Some(_)
+        if !port && (!t.visible || !t.enabled || !sultan.layout.solid(t.material) || t.parent != "Decor") { continue }
+        boxes.push(sultan.stage.box_of(l.shapes[t.measured ?? t.shape]).through(t.world()))
+    }
+    for m in s.meshes {
+        if m.grounded && m.enabled && m.visible { boxes.push(s.geometries[m.geometry].bounds.through(m.world)) }
+    }
+    sea_material.sample("shade", sultan.contact.ground_shade(boxes, half_w, half_h))
+
+    let mountains = sultan.mountains.Mountains.new(mut s, mut l, relief, from.peaks, climate.texture)
+    let caps = sultan.caps.Caps.new(mut s, mountains.summits.clone())
+    let seasoned = Vec.new<u64>()
+    seasoned.push(mountains.material)
+    for name in ["SC_Props", "SC_Kit", "SC_Foliage", "SC_Herbs", "SC_Wild", "SC_Bare", "SC_Rock"] {
+        let .Some(i) = s.material_named(name) else { continue }
+        s.materials[i].plugins = s.materials[i].plugins | sultan.shaders.Plugin.Season.bit()
+        s.materials[i].sample("scClimate", climate.texture)
+        let kind = if name == "SC_Wild" { 1u64 } else if name == "SC_Bare" { 2 } else { 0 }
+        s.materials[i].defines.push("SCWILD $kind")
+        if name != "SC_Props" && name != "SC_Kit" && name != "SC_Rock" { s.materials[i].defines.push("SCKEYED") }
+        seasoned.push(i)
+    }
+    for i in seasoned { s.materials[i].pair("scHalf", half_w, half_h) }
+
+    let land = s.material_named("SC_MapTerrain") ?? 0
+    s.materials[land].plugins = sultan.shaders.Plugin.Ground.bit()
+    ground.bind(mut s.materials[land])
+    s.materials[land].sample("scCoast", coast)
+    s.materials[land].sample("scClimate", climate.texture)
+    s.materials[land].pair("scHalf", half_w, half_h)
+    s.materials[land].number("scFine", 1.0)
+    s.materials[land].number("scStep", 1.0)
+
+    let sea = s.add_material(move sea_material)
+    let sheet = s.shape(relief.surface(200000.0), false)
+    let sheet_mesh = s.mesh("SeaSheet", sheet, sea)
+    s.meshes[sheet_mesh].world = sultan.space.moved(0.0, SHEET_Y, 0.0)
+    s.meshes[sheet_mesh].alpha_index = 1000.0 // after the tints, borders and roads
+
+    let weather = sultan.weather.Weather.new(mut s, move palms, from.still, from.seed)
+    let daylight = sultan.daylight.Daylight.new(mut s, lights, sultan.model.FIRE)
+    let aurora = sultan.aurora.Aurora.new(mut s)
+    s.sun = sultan.stage.Light { direction: [0.0, -1.0, 0.0], diffuse: sultan.space.ONE, specular: GLEAM, intensity: 1.0, ground: sultan.space.ZERO, on: true }
+    s.fill = sultan.stage.Light { direction: [0.0, 1.0, 0.0], diffuse: [1.0, 0.93, 0.82], specular: sultan.space.ZERO, intensity: SKYLIGHT, ground: [0.42, 0.42, 0.44], on: true }
+    s.shadows.on = true
+    let air = sultan.air.Air.new()
+    air.valleys = valleys
+    air.climate = climate.texture
+    Atmosphere {
+        season: [0.0; 4], air, swell, daylight, climate, weather, time: 0.0, ground, coast, mountains, aurora, caps, sea, seasoned, land
+        low: [0.0, 0.0, 1.0, 1.0], moon: [0.0, 1.0, 0.0, 0.0], beam: 1.0, to_moon: 0.0, begun: false, rolling: true, still: from.still
+        shadow_eye: [sultan.number.INFINITY, 0.0, 0.0], shadow_age: 0.0, shadow_stale: false
+        mirror: Mirror { wanted: true, texture: 0, depth: 0, target: 0, wide: 0, high: 0, shown: 0.0 }
+    }
+}
+
+/// Marks what shows in the water: ships, gulls, and scenery by the shore. To be called once everything stands.
+pub fn Atmosphere.find_mirrored(a: Atmosphere, mut s: sultan.stage.Stage, l: sultan.layout.Layout) {
+    for i in 0..s.meshes.len() {
+        let name = s.meshes[i].name.clone()
+        if name.starts_with("TrafficGalleons") || name.starts_with("TrafficXebecs") || name.starts_with("TrafficGull") { s.meshes[i].mirrored = true }
+        if name.starts_with("Port - ") || name.starts_with("City - ") || name.starts_with("Stronghold - ") { a.mirror(mut s, i) }
+    }
+    for t in l.things {
+        if t.mesh == sultan.stage.NONE || !t.visible || (t.parent != "Decor" && t.parent != "Settlements") || !sultan.layout.solid(t.material) { continue }
+        if a.by_water(t.at[0], t.at[2]) { s.meshes[t.mesh].mirrored = true }
+    }
+}
+
+/// Whether what stands here could show in the water.
+pub fn Atmosphere.by_water(a: Atmosphere, x: f64, z: f64) -> bool { a.swell.shore(x, z) > 128 - INLAND * 2 }
+
+/// Marks a single mesh by the water.
+pub fn Atmosphere.mirror(a: Atmosphere, mut s: sultan.stage.Stage, mesh: u64) {
+    let at = s.meshes[mesh].world.place()
+    if a.by_water(at[0], at[2]) { s.meshes[mesh].mirrored = true }
+}
+
+pub fn Atmosphere.snow_at(a: Atmosphere, x: f64, z: f64) -> f64 { a.climate.snow_at(x, z) }
+
+/// Simpler waves and shadow edges for slow computers. `detail` is 0 for High, 1 for Medium and 2 for Low.
+pub fn Atmosphere.set_detail(mut a: Atmosphere, mut s: sultan.stage.Stage, detail: u64) {
+    let fine = if detail == 2 { 0.0 } else { 1.0 }
+    s.materials[a.sea].number("fine", fine)
+    s.materials[a.land].number("scFine", fine)
+    a.rolling = detail != 2
+    a.mirror.wanted = detail != 2
+    a.weather.set_detail(mut s, detail)
+    a.air.looks = if detail == 0 { 9.0 } else if detail == 1 { 6.0 } else { 0.0 }
+    s.shadows.soft = detail != 2
+    s.shadows.breadth = SOFTNESS
+    s.shadows.penumbra = 0.3
+    s.shadows.darkness = 0.22
+    s.shadows.quality = if detail == 0 { 1 } else { 2 }
+    s.shadows.stale = true
+}
+
+/// How many pixels of the screen one drawn pixel covers, for the grain of the ground.
+pub fn Atmosphere.set_step(a: Atmosphere, mut s: sultan.stage.Stage, step: f64) { s.materials[a.land].number("scStep", step) }
+
+/// Something that casts a shadow moved: draw the shadows again soon.
+pub fn Atmosphere.touch(mut a: Atmosphere) { a.shadow_stale = true }
+
+/// The state of the game that the sky follows. `day` is how much of the day has passed (0 to 1), `steady` whether days go by
+/// too fast to show dusk and dawn, `date` the day of the game, and `pace` how fast the weather moves on, 0 while paused.
+@derive(Copy)
+pub struct Moment { pub dt: f64, pub height: f64, pub season: [f64; 4], pub day: f64, pub steady: bool, pub date: f64, pub pace: f64, pub turn: f64, pub ahead: [f64; 2] }
+
+/// Called every frame, after the camera moved.
+pub fn Atmosphere.update(mut a: Atmosphere, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, lights: [sultan.daylight.LitGroup], now: Moment) needs { sultan.gl.Gl } {
+    let eye = s.eye.place
+    if !a.still { a.time += now.dt / 1000.0 }
+    // at top speed a day is a blink: ease from one to the next
+    let ease = if a.begun { sultan.number.min(1.0, now.dt * 0.004) } else { 1.0 }
+    for k in 0..4u64 { a.season[k] = a.season[k] + (now.season[k] - a.season[k]) * ease }
+    a.begun = true
+    let winter = a.season[3]
+
+    // from higher up nobody would see the water rise; ice holds the waves down
+    a.swell.share = if a.rolling { sultan.number.clamp((3400.0 - now.height) / 1400.0, 0.0, 1.0) * (1.0 - 0.88 * winter) } else { 0.0 }
+    a.swell.time = a.time
+    a.mountains.face(mut s, now.turn, now.ahead)
+    a.weather.update(mut s, relief, now.dt, a.time, now.height, now.ahead, now.turn, winter, 1.0 - a.daylight.dark, now.pace)
+    a.climate.update(now.date, now.dt / 1000.0 * now.pace, now.season[3], a.weather.cells)
+    a.daylight.update(mut s, lights, now.dt, now.day * 24.0, a.time, now.steady, winter, now.date)
+    a.follow_sun(mut s, now.day * 24.0, eye[0], now.date)
+    a.air.haze = a.daylight.haze
+    a.air.day = a.daylight.day
+    a.air.time = a.time
+    a.air.winter = winter
+    a.air.light = sultan.space.times(s.sun.diffuse, a.beam)
+
+    // the moon stands wherever its light falls on the water in the upper half of the view
+    let stand = s.eye.view.inverse()
+    let view = sultan.space.unit([stand.at(8), stand.at(9), stand.at(10)])
+    let dark = a.daylight.dark
+    a.moon = [view[0] + now.ahead[1] * a.to_moon * 0.45, -view[1] * 0.86, view[2] - now.ahead[0] * a.to_moon * 0.45, dark * (0.08 + 0.92 * sultan.sun.moonlight(now.date))]
+    a.air.reach = eye[1] / sultan.number.max(0.1, -view[1])
+    a.aurora.update(mut s, a.time, now.date, dark, winter)
+    a.caps.update(mut s, a.time)
+
+    a.mirror.shown = if a.mirror.wanted { sultan.number.clamp((GONE - now.height) / (GONE - FULL), 0.0, 1.0) } else { 0.0 }
+    let sun = s.sun
+    let sea = a.sea
+    s.materials[sea].four("scSeason", a.season)
+    s.materials[sea].number("time", a.time)
+    s.materials[sea].number("lifted", a.swell.share)
+    s.materials[sea].vector("eye", eye)
+    s.materials[sea].pair("ahead", now.ahead[0], now.ahead[1])
+    s.materials[sea].set("haze", a.daylight.haze)
+    s.materials[sea].pair("night", dark, a.aurora.strength)
+    s.materials[sea].four("moon", a.moon)
+    s.materials[sea].set("cells", a.weather.flat_cells())
+    s.materials[sea].four("flash", a.weather.flash)
+    s.materials[sea].number("mirrored", a.mirror.shown)
+    s.materials[sea].vector("sun", sun.direction)
+    s.materials[sea].number("beam", a.beam)
+    s.materials[sea].four("scSun", a.air.cloud_sun)
+    s.materials[sea].vector("sunColor", sultan.space.times(sun.diffuse, a.beam))
+    s.materials[sea].four("low", a.low)
+    for i in a.seasoned {
+        s.materials[i].four("scSeason", a.season)
+        s.materials[i].four("scSun", a.air.cloud_sun)
+        s.materials[i].number("scTime", a.time)
+    }
+    s.materials[a.land].four("scSeason", a.season)
+    s.materials[a.land].four("scSun", a.air.cloud_sun)
+    s.materials[a.land].number("scTime", a.time)
+
+    // spend the shadow map on what is in view; in steps, so that shadows do not swim with every turn of the wheel
+    let half_view = std.f64.atan(1.0 / s.eye.projection.at(5))
+    let top = std.f64.asin(sultan.number.min(1.0, -view[1])) - half_view // how far below the horizon the view ends
+    let deep = sultan.number.clamp(1.05 / std.f64.sin(sultan.number.max(0.05, top)), 2.4, 6.0)
+    let reach = 3000.0 * std.f64.pow(1.3, std.f64.ceil(std.f64.ln(now.height * deep / 3000.0) / std.f64.ln(1.3)))
+    if std.f64.abs(s.shadows.far - reach) > 1.0 { s.shadows.far = reach }
+    // nothing stands nearer than the highest peaks
+    let range = s.eye.far - s.eye.near
+    s.shadows.least = sultan.number.max(0.0, now.height * 0.85 - TALLEST - s.eye.near) / range
+    s.shadows.most = sultan.number.min(1.0, (s.shadows.far - s.eye.near) / range)
+    s.shadows.shed = sultan.seasons.shed(a.season)
+
+    // a still view keeps its shadows; the slow beat picks up new markers and scenery. Armies march and the sun turns all the
+    // time, but too slowly for anyone to see twelve steps a second
+    a.shadow_age += now.dt
+    let moved = false
+    for k in 0..3u64 { if !(std.f64.abs(eye[k] - a.shadow_eye[k]) <= 0.01) { moved = true } }
+    if moved || a.shadow_age > (if a.shadow_stale { 80.0 } else { 500.0 }) {
+        a.shadow_eye = eye
+        a.shadow_age = 0.0
+        a.shadow_stale = false
+        s.shadows.stale = true
+    }
+}
+
+/// Turns the light to where the sun stands over the place the player looks at, or the moon when it has set. In between hardly
+/// any light has a direction, so nobody sees the one take over from the other.
+priv fn Atmosphere.follow_sun(mut a: Atmosphere, mut s: sultan.stage.Stage, hour: f64, x: f64, date: f64) {
+    let share = a.daylight.share
+    let light = sultan.sun.sun_at(sultan.sun.local_hour(hour, x), date)
+    let up = light[1]
+    let east = light[0] / sultan.number.max(0.01, sultan.number.hypot(light[0], light[2]))
+    let night = up < -0.04
+    a.to_moon = -east
+    let beam = if night { (0.12 + 0.55 * sultan.sun.moonlight(date)) * sultan.daylight.ramp(-up, 0.06, 0.3) } else { sultan.daylight.ramp(up, -0.02, 0.26) }
+    if night { light = sultan.space.times(light, -1.0) }
+    let flat = sultan.number.hypot(light[0], light[2])
+    light[1] = sultan.number.max(LOWEST, light[1])
+    let squeeze = std.f64.sqrt(1.0 - sultan.number.min(1.0, light[1] * light[1])) / sultan.number.max(0.001, flat)
+    light[0] = light[0] * squeeze
+    light[2] = light[2] * squeeze
+    if share < 0.999 {
+        let still = sultan.sun.sun_at(STILL, date)
+        for k in 0..3u64 { light[k] = sultan.number.lerp(still[k], light[k], share) }
+        light[1] = sultan.number.max(LOWEST, light[1])
+        light = sultan.space.unit(light)
+        beam = 1.0 + (beam - 1.0) * share
+    }
+    a.beam = beam
+
+    // in small steps, as every one draws the shadows again
+    let way = s.sun.direction
+    if std.f64.abs(way[0] + light[0]) + std.f64.abs(way[1] + light[1]) + std.f64.abs(way[2] + light[2]) > 0.008 {
+        s.sun.direction = sultan.space.times(light, -1.0)
+        a.touch()
+    }
+    s.sun.intensity = beam * LEVEL / light[1] // stronger the flatter it falls, which leaves level ground as it is
+    s.sun.specular = sultan.space.times(GLEAM, light[1] / LEVEL)
+    // gold while it is low, silver by night
+    let low = (1.0 - sultan.daylight.ramp(up, 0.05, 0.42)) * share
+    let moonlit = if night { share } else { 0.0 }
+    s.sun.diffuse = [1.0 - 0.24 * moonlit, 0.92 - 0.12 * low + 0.10 * moonlit, 0.78 - 0.24 * low + 0.46 * moonlit]
+    s.fill.intensity = sultan.number.max(SKYLIGHT, 1.05 - beam * LEVEL)
+
+    a.air.cloud_sun = [light[0] / light[1] * sultan.air.CLOUDS, light[2] / light[1] * sultan.air.CLOUDS, sultan.number.min(1.0, beam * 1.5), 0.16 * (1.0 - beam)]
+    // ridges throw their longest shadows eastwards and westwards, see light.webp
+    let long = if night { 0.0 } else { sultan.daylight.ramp(up, 0.0, 0.1) * (1.0 - sultan.daylight.ramp(up, 0.4, 0.6)) * share }
+    let rise = sultan.number.clamp(up / sultan.number.max(0.05, flat), 0.06, 0.9)
+    a.low = [long * sultan.daylight.ramp(east, 0.25, 0.85), long * sultan.daylight.ramp(-east, 0.25, 0.85), rise, rise]
+}
+
+/// Draws the mirror image, while it can be seen, at half the breadth and height of the picture: the waves blur it anyway.
+pub fn Atmosphere.reflect(mut a: Atmosphere, mut s: sultan.stage.Stage, wide: u64, high: u64) needs { sultan.gl.Gl } {
+    if a.mirror.shown <= 0.0 { return }
+    let w = std.num.max(64, ((wide + 1) / 2).to_i64()).to_u64()
+    let h = std.num.max(64, ((high + 1) / 2).to_i64()).to_u64()
+    if w != a.mirror.wide || h != a.mirror.high {
+        if a.mirror.target != 0 {
+            sultan.gl.Gl.drop_target(a.mirror.target)
+            sultan.gl.Gl.drop_texture(a.mirror.texture)
+            sultan.gl.Gl.drop_texture(a.mirror.depth)
+        }
+        a.mirror.wide = w
+        a.mirror.high = h
+        a.mirror.texture = sultan.gl.Gl.texture(w.to_u32(), h.to_u32(), 0, sultan.gl.FORM_RGBA8)
+        sultan.gl.Gl.sampling(a.mirror.texture, sultan.gl.SMOOTH, 0, 1)
+        a.mirror.depth = sultan.gl.Gl.texture(w.to_u32(), h.to_u32(), 0, sultan.gl.FORM_DEPTH_STENCIL)
+        a.mirror.target = sultan.gl.Gl.target(a.mirror.texture, a.mirror.depth, -1, 1, w.to_u32(), h.to_u32())
+        s.materials[a.sea].sample("mirror", a.mirror.texture)
+    }
+    sultan.gl.Gl.use_target(a.mirror.target, w.to_u32(), h.to_u32())
+    sultan.gl.Gl.state(sultan.gl.BLEND_NONE, sultan.gl.DEPTH_LEQUAL, 1, 1, 1)
+    sultan.gl.Gl.clear(sultan.gl.COLOR_BIT | sultan.gl.DEPTH_BIT, 0.0, 0.0, 0.0, 0.0)
+    s.paint_mirror(SHEET_Y)
+}

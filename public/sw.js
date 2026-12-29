@@ -1,12 +1,12 @@
 /**
  * Keeps the files of the game. The page itself always comes from the network when there is one, and says which build it
- * belongs to (see next.config.js): files of another build are thrown away, so pictures and code always fit together.
+ * belongs to (see server/main.blood): files of another build are thrown away, so pictures and code always fit together.
  */
 const PAGE = "sultan-page";
 const FILES = "sultan-files-";
 let store = null;
 
-const ours = (url) => url.origin === location.origin && /^\/(_next\/static|ktx|map|models|scene|ui)\//.test(url.pathname);
+const ours = (url) => url.origin === location.origin && /^\/((data|fonts|ktx|map|models|ui)\/|(sultan\.wasm|glue\.js|unpack\.js|game\.css)$)/.test(url.pathname);
 
 async function files() {
 	store ??= (await caches.keys()).find((name) => name.startsWith(FILES)) ?? FILES + "first";

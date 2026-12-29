@@ -1,0 +1,511 @@
+/// Ships, carts and birds that bring the map to life. They follow the real roads and lanes but have no part in the rules.
+namespace sultan.traffic
+
+/// The sea and season sheet lies at 18, see atmosphere.blood.
+const GROUND: f64 = 18.0
+const SHIP_SPEED: f64 = 46.0
+const CART_SPEED: f64 = 17.0
+const RIDER_SPEED: f64 = 34.0
+const PILGRIM_SPEED: f64 = 9.0
+/// Seconds a ship lies before a port to unload, and how close its lane must come to one.
+const STAY: f64 = 26.0
+const DOCKING: f64 = 300.0
+const FLOCKS: u64 = 5
+const FLOCK_SIZE: u64 = 6
+const BIRD_HEIGHT: f64 = 330.0
+const MOST_ESCORTS: u64 = 3
+const FLEETS: u64 = 80
+
+/// A route in world units with the distance along it at every bend.
+struct Track {
+    ends: [i64; 2]
+    x: Vec<f64>
+    z: Vec<f64>
+    at: Vec<f64>
+    length: f64
+    /// Fades to 0 while war or a siege keeps travellers away.
+    open: f64
+    wanted: f64
+    /// Pier heads at the start and the end, where ships unload.
+    piers: [Option<[f64; 2]>; 2]
+}
+
+struct Traveller {
+    track: u64
+    /// Distance along the way there and back again.
+    gone: f64
+    sway: f64
+    /// How brightly its lantern burns, once it has been lit.
+    lamp: Option<f64>
+    /// Which of the models it is drawn with.
+    kind: u64
+    /// Seconds left before a port.
+    stay: f64
+    /// 0 while it stays at home for the season, 1 when it is out.
+    out: Option<f64>
+}
+
+/// An army at sea. Its flagship is a mesh of its own; here are the ships that follow it.
+@derive(Copy)
+pub struct Fleet { pub x: f64, pub z: f64, pub yaw: f64, pub size: f64, pub escorts: u64 }
+
+struct Flock { x: f64, z: f64, yaw: f64, phase: f64 }
+
+/// A traveller who can be seen in this frame.
+@derive(Copy)
+struct Sight { x: f64, z: f64, yaw: f64, size: f64, who: u64 }
+
+pub struct Traffic {
+    /// Armies that are at sea in this frame.
+    pub fleets: Vec<Fleet>
+    /// The model of the ship an army sails on, and its material.
+    pub flagship: u64
+    pub material: u64
+    lanterns: sultan.lanterns.Lanterns
+    ships: Vec<Traveller>
+    carts: Vec<Traveller>
+    riders: Vec<Traveller>
+    pilgrims: Vec<Traveller>
+    flocks: Vec<Flock>
+    tracks: Vec<Track>
+    galleons: sultan.throng.Throng
+    xebecs: sultan.throng.Throng
+    cart_crowd: sultan.throng.Throng
+    rider_crowd: sultan.throng.Throng
+    pilgrim_crowd: sultan.throng.Throng
+    lighter_crowd: sultan.throng.Throng
+    /// Bodies, then inner and outer wing of the left and of the right side.
+    birds: Vec<sultan.throng.Throng>
+    shadows: sultan.throng.Throng
+    shade: u64
+    /// How many of all travellers are out in this season: ships, carts, riders, pilgrims, flocks.
+    share: [f64; 5]
+    /// How fast they get on, at sea and on land.
+    pace: [f64; 2]
+    time: f64
+    look_in: f64
+    /// How far a shadow falls from what throws it, for every unit of height.
+    slant: [f64; 2]
+    still: bool
+    dice: sultan.chance.Dice
+}
+
+priv fn track_of(route: sultan.countryside.Route) -> Track {
+    let t = Track { ends: route.ends, x: [], z: [], at: [], length: 0.0, open: 1.0, wanted: 1.0, piers: [.None, .None] }
+    for i in 0..(route.points.len() / 2) {
+        let x = sultan.countryside.world_x(route.points[i * 2])
+        let z = sultan.countryside.world_z(route.points[i * 2 + 1])
+        if i > 0 { t.length += sultan.number.hypot(x - t.x[i - 1], z - t.z[i - 1]) }
+        t.x.push(x)
+        t.z.push(z)
+        t.at.push(t.length)
+    }
+    t
+}
+
+/// The pier head nearest to a place, if there is one within reach.
+priv fn pier_by(ports: Vec<Vec<f64>>, x: f64, z: f64) -> Option<[f64; 2]> {
+    let best: Option<[f64; 2]> = .None
+    let least = DOCKING
+    for p in ports {
+        let cos = std.f64.cos(p[2])
+        let sin = std.f64.sin(p[2])
+        let px = p[0] + cos * 8.0 + sin * 108.0
+        let pz = p[1] - sin * 8.0 + cos * 108.0
+        let far = sultan.number.hypot(px - x, pz - z)
+        if far < least {
+            best = .Some([px, pz])
+            least = far
+        }
+    }
+    best
+}
+
+priv fn Track.along(t: Track, distance: f64) -> [f64; 2] {
+    let d = sultan.number.clamp(distance, 0.0, t.length)
+    let i = 1u64
+    while i + 1 < t.at.len() && t.at[i] < d { i += 1 }
+    let s = (d - t.at[i - 1]) / sultan.number.max(0.001, t.at[i] - t.at[i - 1])
+    [t.x[i - 1] + (t.x[i] - t.x[i - 1]) * s, t.z[i - 1] + (t.z[i] - t.z[i - 1]) * s]
+}
+
+priv fn fill(tracks: Vec<Track>, from: u64, to: u64, apart: f64, most: f64, mut dice: sultan.chance.Dice) -> Vec<Traveller> {
+    let out = Vec.new<Traveller>()
+    for k in from..to {
+        let length = tracks[k].length
+        let n = sultan.number.max(1.0, sultan.number.min(most, sultan.number.round(length / apart)))
+        for i in 0..n.to_u64() {
+            let gone = (i.to_f64() + dice.roll() * 0.6) / n * length * 2.0
+            let sway = dice.roll() * 6.0
+            out.push(Traveller { track: k, gone, sway, kind: if out.len() % 5 < 3 { 0 } else { 1 }, stay: 0.0, lamp: .None, out: .None })
+        }
+    }
+    out
+}
+
+/// `still` for players who want no motion.
+pub fn Traffic.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints, land: sultan.countryside.Countryside, still: bool, seed: u64) -> Traffic needs { sultan.gl.Gl } {
+    let dice = sultan.chance.Dice.new(seed)
+    let tracks = Vec.new<Track>()
+    for lane in land.lanes {
+        let t = track_of(lane)
+        let last = t.x.len() - 1
+        t.piers = [pier_by(land.ports, t.x[0], t.z[0]), pier_by(land.ports, t.x[last], t.z[last])]
+        tracks.push(t)
+    }
+    let lanes = tracks.len()
+    // many roads share stretches: a cart on each would swarm
+    for i in 0..land.roads.len() { if i % 5 < 2 { tracks.push(track_of(land.roads[i])) } }
+    let roads = tracks.len()
+    for i in 0..land.roads.len() { if i % 5 == 2 { tracks.push(track_of(land.roads[i])) } }
+    let rides = tracks.len()
+    for i in 0..land.roads.len() { if i % 5 == 3 { tracks.push(track_of(land.roads[i])) } }
+    let ships = fill(tracks, 0, lanes, 2200.0, 3.0, mut dice)
+    let carts = fill(tracks, lanes, roads, 1900.0, 2.0, mut dice)
+    let riders = fill(tracks, roads, rides, 1500.0, 2.0, mut dice)
+    let pilgrims = fill(tracks, rides, tracks.len(), 1300.0, 2.0, mut dice)
+    let flocks = Vec.new<Flock>()
+    for _ in 0..FLOCKS {
+        let yaw = dice.roll() * 6.28
+        flocks.push(Flock { x: sultan.number.INFINITY, z: 0.0, yaw, phase: dice.roll() * 6.0 })
+    }
+
+    let solid = s.materials[paints.folk].like("SC_Traffic")
+    solid.plugins = solid.plugins | sultan.shaders.Plugin.Wind.bit()
+    let material = s.add_material(move solid)
+    let flat = sultan.stage.Material.fresh("SC_TrafficFlat")
+    flat.unlit = true
+    flat.emissive = sultan.space.ONE
+    flat.culls = false
+    flat.writes_depth = false
+    let shade = s.add_material(move flat)
+    let blot = sultan.shape.Shape.new()
+    for i in 0..12u64 {
+        let a = i.to_f64() / 6.0 * std.f64.PI
+        let b = ((i + 1) % 12).to_f64() / 6.0 * std.f64.PI
+        let base = blot.points()
+        for row36 in [[0.0f64, 0.0, 0.5], [std.f64.cos(a) * 13.0, std.f64.sin(a) * 22.0, 0.0], [std.f64.cos(b) * 13.0, std.f64.sin(b) * 22.0, 0.0]] {
+            let x = row36[0]
+            let z = row36[1]
+            let alpha = row36[2]
+            sultan.shape.push3(mut blot.positions, x, 0.0, z)
+            sultan.shape.push3(mut blot.normals, 0.0, 1.0, 0.0)
+            sultan.shape.push4(mut blot.colors, 0.08, 0.06, 0.1, alpha)
+        }
+        blot.triangle(base, base + 1, base + 2)
+    }
+    let blots = s.shape(blot, false)
+    let shadows = s.mesh("TrafficShadows", blots, shade)
+    s.meshes[shadows].vertex_alpha = true
+    s.meshes[shadows].alpha_index = 1001.0 // over the sea sheet
+
+    let galleons = sultan.throng.Throng.new(sultan.model.galleon(kit), mut s, "TrafficGalleons", material)
+    // the player can point at an army at sea, so the points of its ship are kept
+    let ship = sultan.model.galleon(kit)
+    let flagship = s.shape(ship.shape, true)
+    let birds = Vec.new<sultan.throng.Throng>()
+    birds.push(sultan.throng.Throng.new(sultan.model.gull_body(kit), mut s, "TrafficGullBodies", material))
+    for side in [-1.0f64, 1.0] {
+        birds.push(sultan.throng.Throng.new(sultan.model.gull_wing(kit, side, false), mut s, "TrafficGullInner${sultan.number.plain(side)}", material))
+        birds.push(sultan.throng.Throng.new(sultan.model.gull_wing(kit, side, true), mut s, "TrafficGullOuter${sultan.number.plain(side)}", material))
+    }
+    Traffic {
+        fleets: [], flagship, material, lanterns: sultan.lanterns.Lanterns.new(mut s, kit, paints), ships, carts, riders, pilgrims, flocks, tracks, galleons
+        xebecs: sultan.throng.Throng.new(sultan.model.xebec(kit), mut s, "TrafficXebecs", material)
+        cart_crowd: sultan.throng.Throng.new(sultan.model.wagon(kit), mut s, "TrafficCarts", material)
+        rider_crowd: sultan.throng.Throng.new(sultan.model.alone(kit, "rider"), mut s, "TrafficRiders", material)
+        pilgrim_crowd: sultan.throng.Throng.new(sultan.model.pilgrims(kit), mut s, "TrafficPilgrims", material)
+        lighter_crowd: sultan.throng.Throng.new(sultan.model.lighter(kit), mut s, "TrafficLighters", material)
+        birds, shadows: sultan.throng.Throng.of(mut s, shadows), shade, share: [1.0; 5], pace: [1.0, 1.0], time: 0.0, look_in: 0.0, slant: [0.7, 0.3], still, dice
+    }
+}
+
+/// Spring, summer, autumn and winter: few sail through ice or travel through snow, and most birds fly south.
+pub fn Traffic.set_season(mut t: Traffic, season: [f64; 4]) {
+    let row32 = season
+    let spring = row32[0]
+    let autumn = row32[2]
+    let winter = row32[3]
+    let before = t.share[0]
+    t.share = [1.0 - 0.84 * winter - 0.2 * autumn, 1.0 - 0.65 * winter - 0.1 * autumn, 1.0 - 0.5 * winter, 1.0 - 0.85 * winter - 0.3 * autumn, 1.0 - 0.7 * winter]
+    // another game was loaded: start with the traffic of its season
+    if std.f64.abs(t.share[0] - before) > 0.005 {
+        for i in 0..t.ships.len() { t.ships[i].out = .None }
+        for i in 0..t.carts.len() { t.carts[i].out = .None }
+        for i in 0..t.riders.len() { t.riders[i].out = .None }
+        for i in 0..t.pilgrims.len() { t.pilgrims[i].out = .None }
+    }
+    // ice and snow slow everyone down, and so does the mud of the thaw
+    t.pace = [1.0 - 0.4 * winter, 1.0 - 0.3 * winter - 0.1 * spring]
+}
+
+/// Moves everyone along their route and back, keeping to the right. At the ends they shrink away, or wait where there is a
+/// pier. Only a `share` of them is out; nobody turns back half way.
+priv fn travel(mut who: Vec<Traveller>, tracks: Vec<Track>, share: f64, size: f64, speed: f64, seconds: f64, aside: f64) -> Vec<Sight> {
+    let seen = Vec.new<Sight>()
+    for i in 0..who.len() {
+        let track = tracks[who[i].track]
+        let turn = i.to_f64() * 0.618034
+        let out = if turn - std.f64.floor(turn) < share { 1.0 } else { 0.0 }
+        let is_out = who[i].out ?? out
+        let gone = who[i].gone
+        let stay = who[i].stay
+        let first = track.piers[0] is .Some(_)
+        let last = track.piers[1] is .Some(_)
+        if stay > 0.0 { stay = sultan.number.max(0.0, stay - seconds) } else {
+            let before = gone
+            gone += speed * seconds
+            if before < track.length && gone >= track.length && last {
+                gone = track.length
+                stay = STAY
+            } else if gone >= track.length * 2.0 {
+                if first {
+                    gone = 0.0
+                    stay = STAY
+                } else { gone = gone - std.f64.floor(gone / (track.length * 2.0)) * track.length * 2.0 }
+            }
+        }
+        // a ship at anchor still lies as it came in, and swings round before it leaves
+        let swing = if stay > 0.0 { 1.0 - sultan.number.min(1.0, stay / 7.0) } else { 1.0 }
+        let back = gone > track.length || (gone == track.length && stay > 0.0) || (gone == track.length && last)
+        let d = if back { track.length * 2.0 - gone } else { gone }
+        // whether to travel on is settled at the end of a journey
+        if stay > 0.0 || d < 90.0 || track.length - d < 90.0 { is_out += (out - is_out) * sultan.number.min(1.0, seconds * 0.8) }
+        else if is_out < 0.98 && out > 0.0 { is_out = sultan.number.min(1.0, is_out + seconds * 0.4) }
+        who[i].gone = gone
+        who[i].stay = stay
+        who[i].out = .Some(is_out)
+        let ends = sultan.number.min(1.0, sultan.number.min(if first { 1.0 } else { d / 70.0 }, if last { 1.0 } else { (track.length - d) / 70.0 }))
+        let s = size * is_out * track.open * ends
+        if s < 0.02 { continue }
+        // facing from a little behind to a little ahead rounds off the bends
+        let bend = 45.0
+        let row33 = track.along(d - bend)
+        let x0 = row33[0]
+        let z0 = row33[1]
+        let row34 = track.along(d + bend)
+        let x1 = row34[0]
+        let z1 = row34[1]
+        let row35 = track.along(d)
+        let x = row35[0]
+        let z = row35[1]
+        let yaw = std.f64.atan2(x1 - x0, z1 - z0) + (if back { std.f64.PI } else { 0.0 }) + std.f64.PI * (1.0 - swing)
+        seen.push(Sight { x: x + std.f64.cos(yaw) * aside * size, z: z - std.f64.sin(yaw) * aside * size, yaw, size: s, who: i })
+    }
+    seen
+}
+
+/// What the travellers have to know about the world around them.
+pub struct Around {
+    pub height: f64
+    pub focus: [f64; 2]
+}
+
+pub fn Traffic.update(mut t: Traffic, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, land: sultan.countryside.Countryside, sky: sultan.atmosphere.Atmosphere, sim: sultan.sim.Sim, dt: f64, around: Around) {
+    let step = if t.still { 0.0 } else { dt / 1000.0 }
+    let height = around.height
+    t.time += step
+    sultan.wind.blow(mut s, t.material, t.time)
+    t.look_in -= dt
+    if t.look_in <= 0.0 {
+        t.look_in = 500.0
+        for i in 0..t.tracks.len() {
+            let a = sultan.number.at(t.tracks[i].ends[0])
+            let b = sultan.number.at(t.tracks[i].ends[1])
+            let ca = sim.provinces[a].controller
+            let cb = sim.provinces[b].controller
+            let war = ca >= 0 && cb >= 0 && ca != cb && sim.hostile(ca, cb)
+            t.tracks[i].wanted = if war || sim.provinces[a].siege is .Some(_) || sim.provinces[b].siege is .Some(_) { 0.0 } else { 1.0 }
+        }
+    }
+    for i in 0..t.tracks.len() { t.tracks[i].open = t.tracks[i].open + (t.tracks[i].wanted - t.tracks[i].open) * sultan.number.min(1.0, dt * 0.002) }
+
+    let way = s.sun.direction
+    if way[1] != 0.0 {
+        t.slant = [way[0] / -way[1], way[2] / -way[1]]
+        // at dusk nothing throws a clear shadow
+        s.materials[t.shade].alpha = sultan.number.min(1.0, s.sun.intensity * -way[1] / 0.9)
+        s.materials[t.shade].touch()
+    }
+
+    t.galleons.begin()
+    t.xebecs.begin()
+    t.cart_crowd.begin()
+    t.rider_crowd.begin()
+    t.pilgrim_crowd.begin()
+    t.lighter_crowd.begin()
+    for i in 0..t.birds.len() { t.birds[i].begin() }
+    t.shadows.begin()
+    t.lanterns.begin()
+    // drawn larger from high up, like the armies, but always smaller than them
+    let grown = sultan.number.clamp(height / 3000.0, 1.0, 2.4)
+    let ship_size = sultan.heading.near(height, 9000.0, 12000.0) * grown * 1.2
+    let cart_size = sultan.heading.near(height, 4600.0, 6200.0) * grown * 0.9 * sultan.heading.true_size(height)
+
+    let time = t.time
+    let slant = t.slant
+    let rolling = sky.swell.share
+    for v in travel(mut t.ships, t.tracks, t.share[0], ship_size, SHIP_SPEED * t.pace[0], step, 16.0) {
+        let sway = t.ships[v.who].sway
+        let stay = t.ships[v.who].stay
+        let size = v.size
+        let sin = std.f64.sin(v.yaw)
+        let cos = std.f64.cos(v.yaw)
+        // rolls, and nods into the swell; close up it follows the water under its bow and stern
+        let bow = sky.swell.lift(v.x + sin * 22.0 * size, v.z + cos * 22.0 * size)
+        let stern = sky.swell.lift(v.x - sin * 22.0 * size, v.z - cos * 22.0 * size)
+        let afloat = GROUND + (bow + stern) / 2.0
+        let y = afloat + std.f64.sin(time * 1.3 + sway) * 0.9 * size * (1.0 - rolling * 0.7)
+        let roll = std.f64.sin(time * 0.9 + sway) * 0.05
+        let pitch = std.f64.sin(time * 1.3 + sway + 1.2) * 0.025 * (1.0 - rolling * 0.6) - std.f64.atan2(bow - stern, 44.0 * size)
+        if t.ships[v.who].kind == 0 { t.galleons.lean(v.x, y, v.z, v.yaw, size, roll, pitch) } else { t.xebecs.lean(v.x, y, v.z, v.yaw, size, roll, pitch) }
+        t.shadows.add(v.x + slant[0] * 26.0 * size, afloat + 0.5, v.z + slant[1] * 26.0 * size, v.yaw, size * 1.5)
+        if stay == 0.0 { continue }
+        // at anchor: a lighter rows the cargo to the pier and comes back for more
+        let end = if t.ships[v.who].gone == 0.0 { 0u64 } else { 1 }
+        let .Some(pier) = t.tracks[t.ships[v.who].track].piers[end] else { continue }
+        let trip = (STAY - stay) / (STAY / 2.0)
+        let phase = trip - std.f64.floor(trip)
+        let out = sultan.number.clamp(if phase < 0.5 { phase * 2.3 - 0.08 } else { (1.0 - phase) * 2.3 - 0.08 }, 0.0, 1.0)
+        let fx = v.x + cos * 20.0 * size
+        let fz = v.z - sin * 20.0 * size
+        let bx = fx + (pier[0] - fx) * out
+        let bz = fz + (pier[1] - fz) * out
+        if relief.height(bx, bz) < 0.5 {
+            t.lighter_crowd.lean(bx, GROUND + sky.swell.lift(bx, bz) + std.f64.sin(time * 1.7) * 0.4, bz, std.f64.atan2(pier[0] - fx, pier[1] - fz) + (if phase < 0.5 { 0.0 } else { std.f64.PI }), size * 0.9, std.f64.sin(time * 1.4 + sway) * 0.04, 0.0)
+        }
+    }
+    for f in 0..t.fleets.len() {
+        if f >= FLEETS { break }
+        let fleet = t.fleets[f]
+        let sin = std.f64.sin(fleet.yaw)
+        let cos = std.f64.cos(fleet.yaw)
+        let last = if fleet.escorts < MOST_ESCORTS { fleet.escorts } else { MOST_ESCORTS }
+        for i in 0..(last + 1) {
+            let n = i.to_f64()
+            // the flagship leads, the others follow on both sides
+            let aside = if i == 0 { 0.0 } else { (if i % 2 == 1 { 1.0 } else { -1.0 }) * (if i > 2 { 14.0 } else { 44.0 }) * fleet.size }
+            let behind = if i == 0 { 0.0 } else { (if i > 2 { 112.0 } else { 48.0 + n * 9.0 }) * fleet.size }
+            let sx = fleet.x + cos * aside - sin * behind
+            let sz = fleet.z - sin * aside - cos * behind
+            if i > 0 && relief.height(sx, sz) > 0.5 { continue }
+            let y = GROUND + sky.swell.lift(sx, sz)
+            let size = if i > 0 { fleet.size * 0.85 } else { fleet.size }
+            if i > 0 {
+                let up = y + std.f64.sin(time * 1.3 + n * 2.0) * 0.9 * size
+                let roll = std.f64.sin(time * 0.9 + n * 2.0) * 0.05
+                if i % 2 == 0 { t.galleons.lean(sx, up, sz, fleet.yaw, size, roll, 0.0) } else { t.xebecs.lean(sx, up, sz, fleet.yaw, size, roll, 0.0) }
+            }
+            t.shadows.add(sx + slant[0] * 26.0 * size, y + 0.5, sz + slant[1] * 26.0 * size, fleet.yaw, size * 1.5)
+        }
+    }
+
+    for v in travel(mut t.riders, t.tracks, t.share[2], cart_size, RIDER_SPEED * t.pace[1], step, 5.0) {
+        let y = GROUND + relief.height(v.x, v.z) + land.rise(v.x, v.z)
+        // a little up and down with every step
+        let foot = y - 2.0 + std.f64.abs(std.f64.sin(time * 5.0 + t.riders[v.who].sway)) * 0.5 * v.size
+        t.rider_crowd.add(v.x, foot, v.z, v.yaw, v.size)
+        light(mut t.lanterns, mut t.riders[v.who], relief, sky, .Rider, sultan.lanterns.Walker { x: v.x, y: foot, z: v.z, yaw: v.yaw, size: v.size }, step, time)
+        t.shadows.add(v.x + 3.0 * v.size, y + 0.6, v.z + v.size, v.yaw, v.size * 0.6)
+    }
+    for v in travel(mut t.pilgrims, t.tracks, t.share[3], cart_size, PILGRIM_SPEED * t.pace[1], step, 6.0) {
+        let y = GROUND + relief.height(v.x, v.z) + land.rise(v.x, v.z)
+        let foot = y - 2.0 + std.f64.abs(std.f64.sin(time * 5.0 + t.pilgrims[v.who].sway)) * 0.5 * v.size
+        t.pilgrim_crowd.add(v.x, foot, v.z, v.yaw, v.size)
+        t.shadows.add(v.x + 3.0 * v.size, y + 0.6, v.z + v.size, v.yaw, v.size * 0.65)
+    }
+    for v in travel(mut t.carts, t.tracks, t.share[1], cart_size, CART_SPEED * t.pace[1], step, 5.0) {
+        let y = GROUND + relief.height(v.x, v.z) + land.rise(v.x, v.z)
+        t.cart_crowd.add(v.x, y - 2.0, v.z, v.yaw, v.size)
+        light(mut t.lanterns, mut t.carts[v.who], relief, sky, .Cart, sultan.lanterns.Walker { x: v.x, y: y - 2.0, z: v.z, yaw: v.yaw, size: v.size }, step, time)
+        t.shadows.add(v.x + 5.0 * v.size, y + 0.6, v.z + 2.0 * v.size, v.yaw, v.size * 1.25)
+    }
+    if !t.still { t.fly(relief, step, sultan.heading.near(height, 5200.0, 7000.0) * sultan.number.clamp(if height < 1400.0 { height / 1400.0 } else { height / 2800.0 + 0.5 }, 0.2, 1.8), around) }
+
+    t.lanterns.end(mut s)
+    t.galleons.end(mut s)
+    t.xebecs.end(mut s)
+    t.cart_crowd.end(mut s)
+    t.rider_crowd.end(mut s)
+    t.pilgrim_crowd.end(mut s)
+    t.lighter_crowd.end(mut s)
+    for i in 0..t.birds.len() { t.birds[i].end(mut s) }
+    t.shadows.end(mut s)
+}
+
+/// Lit at dusk, and by day where snow lies.
+priv fn light(mut lanterns: sultan.lanterns.Lanterns, mut one: Traveller, relief: sultan.relief.Relief, sky: sultan.atmosphere.Atmosphere, who: sultan.lanterns.Bearer, at: sultan.lanterns.Walker, step: f64, time: f64) {
+    let dark = sultan.number.min(1.0, sky.daylight.dark_at(at.x) * 2.5)
+    let wanted = sultan.number.max(dark, 0.75 * sultan.heading.near(1.0 - sky.snow_at(at.x, at.z), 0.4, 0.8))
+    let lamp = match one.lamp {
+        .Some(l) => l + (wanted - l) * sultan.number.min(1.0, step * 1.5)
+        .None => wanted
+    }
+    one.lamp = .Some(lamp)
+    lanterns.add(relief, who, at, lamp, dark, time, one.sway)
+}
+
+priv fn Traffic.fly(mut t: Traffic, relief: sultan.relief.Relief, step: f64, size: f64, around: Around) {
+    if size < 0.02 { return }
+    let reach = around.height * 2.4
+    // always well below the camera
+    let level = sultan.number.min(BIRD_HEIGHT, 70.0 + around.height * 0.19)
+    let time = t.time
+    for i in 0..t.flocks.len() {
+        let first = t.flocks[i].x == sultan.number.INFINITY
+        if first || !(sultan.number.hypot(t.flocks[i].x - around.focus[0], t.flocks[i].z - around.focus[1]) < reach * 1.15) {
+            // out of sight: come in again from another side
+            if i > 0 && i.to_f64() / FLOCKS.to_f64() >= t.share[4] {
+                t.flocks[i].x = 1000000000.0 // gone south
+                continue
+            }
+            let side = t.dice.roll() * std.f64.PI * 2.0
+            let far = reach * (if first { t.dice.roll() } else { 1.05 })
+            t.flocks[i].x = around.focus[0] + std.f64.sin(side) * far
+            t.flocks[i].z = around.focus[1] + std.f64.cos(side) * far
+            t.flocks[i].yaw = side + std.f64.PI + (t.dice.roll() - 0.5)
+        }
+        let phase = t.flocks[i].phase
+        let yaw = t.flocks[i].yaw + std.f64.sin(time * 0.13 + phase) * 0.06 * step
+        let sin = std.f64.sin(yaw)
+        let cos = std.f64.cos(yaw)
+        let fx = t.flocks[i].x + sin * 125.0 * step
+        let fz = t.flocks[i].z + cos * 125.0 * step
+        t.flocks[i].yaw = yaw
+        t.flocks[i].x = fx
+        t.flocks[i].z = fz
+        for k in 0..FLOCK_SIZE {
+            // a loose V: one leads, the others trail left and right
+            let rank = ((k + 1) / 2).to_f64()
+            let own = phase + k.to_f64() * 1.7
+            let right = (if k % 2 == 1 { 1.0 } else { -1.0 }) * rank * 40.0 * size + std.f64.sin(time * 0.7 + own) * 7.0
+            let behind = rank * 36.0 * size + std.f64.sin(time * 0.5 + own * 2.0) * 8.0
+            let x = fx + cos * right - sin * behind
+            let z = fz - sin * right - cos * behind
+            let y = level + std.f64.sin(time * 0.8 + own) * 10.0
+            // a few wingbeats, then a glide: one runs into the other
+            let effort = sultan.heading.near(std.f64.sin(time * 0.6 + own), -0.1, 0.45)
+            t.gull([x, y, z], yaw + std.f64.sin(time * 0.5 + own) * 0.12, size, time * 8.0 + own, effort, std.f64.cos(time * 0.5 + own) * 0.22)
+            let sx = x + t.slant[0] * y
+            let sz = z + t.slant[1] * y
+            t.shadows.add(sx, GROUND + 0.6 + relief.height(sx, sz), sz, yaw + std.f64.PI / 2.0, size * 0.6)
+        }
+    }
+}
+
+/// Sets one gull: the inner wing beats from the shoulder, the outer one follows a little later from the wrist.
+priv fn Traffic.gull(mut t: Traffic, at: [f64; 3], yaw: f64, size: f64, beat: f64, effort: f64, bank: f64) {
+    let lift = std.f64.sin(beat) * effort
+    let body = sultan.space.compose([size, size, size], sultan.space.turn_of(yaw, -0.05 * effort, bank), [at[0], at[1] - lift * 1.6 * size, at[2]])
+    t.birds[0].place(body)
+    let inner = 0.16 + lift * 0.62
+    // stretched on the way down, folded on the way up
+    let outer = -0.2 + std.f64.sin(beat - 1.1) * effort * 0.6 - sultan.number.max(0.0, std.f64.cos(beat)) * effort * 0.3
+    let shoulder = sultan.model.SHOULDER
+    for i in 0..2u64 {
+        let side = if i == 0 { -1.0 } else { 1.0 }
+        let wing = sultan.space.compose(sultan.space.ONE, sultan.space.turn_of(0.0, 0.0, side * inner), [side * shoulder[0], shoulder[1], shoulder[2]]).then(body)
+        t.birds[1 + i * 2].place(wing)
+        t.birds[2 + i * 2].place(sultan.space.compose(sultan.space.ONE, sultan.space.turn_of(side * 0.12, 0.0, side * outer), [side * (sultan.model.WRIST - 0.5), 0.0, 0.0]).then(wing))
+    }
+}

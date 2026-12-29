@@ -1,0 +1,140 @@
+/// Applies the graphics settings and, where the player leaves it to the game, trades sharpness for speed.
+namespace sultan.graphics
+
+/// Below this many frames a second the game gives up some sharpness or detail.
+const TOO_SLOW: f64 = 48.0
+/// Below this it does so too when the graphics card is what holds it up. A screen that shows no more than 50 has a card with time to spare.
+const NOT_SMOOTH: f64 = 55.0
+/// At or above this it may try for more. Screens that refresh 60 times a second never show much higher.
+const SMOOTH: f64 = 57.0
+const WINDOW: f64 = 1500.0
+/// When the graphics card is busy for less than this share of a frame, a slow game is not its fault.
+const IDLE: f64 = 0.55
+/// How long the card may take for a frame at 60 a second, with a little to spare.
+const ROOM: f64 = 14.0
+/// A better step that the card would probably not manage is tried this much later.
+const DOUBT: f64 = 8.0
+/// One that would take longer than a frame at 60 a second is not tried at all: every such try would be seen as a stutter.
+const HOPELESS: f64 = 1000.0 / 60.0
+/// How much of the hardest stretch is remembered from window to window: a camera at rest says little about one that moves.
+const MEMORY: f64 = 0.985
+
+pub struct Tuner {
+    pub choice: sultan.settings.Choice
+    steps: Vec<sultan.settings.Graphics>
+    at: u64
+    frames: f64
+    elapsed: f64
+    /// Time to let the picture settle before judging it: loading and changes cause slow frames of their own.
+    settle: f64
+    smooth_for: f64
+    /// How long it must run smoothly before trying a better step. Four times as long each time that fails, for every try shows.
+    patience: f64
+    climbed: bool
+    /// Time the graphics card spent on the frames of this window, where the browser tells.
+    worked: f64
+    timed: f64
+    /// The most it took lately at this step.
+    hardest: f64
+    /// Set when the picture has to be made anew; whoever does so clears it.
+    pub changed: bool
+}
+
+/// `settled` is where Automatic ended up last time.
+pub fn Tuner.new(choice: sultan.settings.Choice, settled: str) -> Tuner {
+    let steps = sultan.settings.ladder_of(choice)
+    let at = 0u64
+    for i in 0..steps.len() { if steps[i].name() == settled { at = i } }
+    Tuner { choice, steps, at, frames: 0.0, elapsed: 0.0, settle: 3000.0, smooth_for: 0.0, patience: 8000.0, climbed: false, worked: 0.0, timed: 0.0, hardest: 0.0, changed: true }
+}
+
+pub fn Tuner.state(t: Tuner) -> sultan.settings.Graphics { t.steps[t.at] }
+
+/// Whether the player has left anything to the game.
+pub fn Tuner.free(t: Tuner) -> bool { t.steps.len() > 1 }
+
+pub fn Tuner.choose(mut t: Tuner, choice: sultan.settings.Choice) {
+    t.choice = choice
+    t.steps = sultan.settings.ladder_of(choice)
+    t.at = 0 // a new choice starts with the best it allows
+    t.patience = 8000.0
+    t.climbed = false
+    t.apply()
+}
+
+priv fn Tuner.apply(mut t: Tuner) {
+    t.changed = true
+    t.restart(1500.0)
+}
+
+priv fn Tuner.restart(mut t: Tuner, settle: f64) {
+    t.settle = settle
+    t.frames = 0.0
+    t.elapsed = 0.0
+    t.smooth_for = 0.0
+    t.worked = 0.0
+    t.timed = 0.0
+    t.hardest = 0.0
+}
+
+/// How long the card would take one step up. Three tenths of its work, such as the shadows, do not depend on the size of the picture.
+priv fn Tuner.above(t: Tuner, work: f64) -> f64 {
+    let now = t.steps[t.at]
+    let next = t.steps[t.at - 1]
+    let larger = now.factor / next.factor
+    work * (0.3 + 0.7 * larger * larger) * (if next.detail == now.detail { 1.0 } else { 1.2 })
+}
+
+/// Called every frame with the time since the last one, not capped. `busy` is how long the card worked, 0 if unknown.
+pub fn Tuner.update(mut t: Tuner, ms: f64, hidden: bool, busy: f64) {
+    if t.steps.len() < 2 { return }
+    // a hidden tab or a hitch says nothing about the graphics
+    if ms > 400.0 || hidden {
+        t.restart(1000.0)
+        return
+    }
+    if t.settle > 0.0 {
+        t.settle -= ms
+        return
+    }
+    t.frames += 1.0
+    t.elapsed += ms
+    if busy > 0.0 {
+        t.worked += busy
+        t.timed += 1.0
+    }
+    if t.elapsed < WINDOW { return }
+    let work: Option<f64> = if t.timed > 5.0 { .Some(t.worked / t.timed) } else { .None }
+    t.worked = 0.0
+    t.timed = 0.0
+    t.hardest = sultan.number.max(work ?? 0.0, t.hardest * MEMORY)
+    let rate = t.frames * 1000.0 / t.elapsed
+    t.smooth_for = if rate >= SMOOTH { t.smooth_for + t.elapsed } else { 0.0 }
+    t.frames = 0.0
+    t.elapsed = 0.0
+
+    let last = t.steps.len() - 1
+    let held_up = if work is .Some(w) { w > 1000.0 / rate * 0.8 } else { false }
+    let doubtful = if t.at > 0 { t.above(t.hardest) > ROOM } else { false }
+    let hopeless = if t.at > 0 { t.above(t.hardest) > HOPELESS } else { false }
+    if (rate < TOO_SLOW || rate < NOT_SMOOTH && held_up) && t.at < last {
+        // the better step was too much: wait longer before the next try
+        if t.climbed { t.patience = sultan.number.min(600000.0, t.patience * 4.0) }
+        t.climbed = false
+        let wanted = t.at + (if rate < TOO_SLOW * 0.6 { 2 } else { 1 })
+        let next = if wanted > last { last } else { wanted }
+        // the processor is what holds it up: a blurrier picture would not help, only fewer things to draw
+        if work is .Some(w) && w < 1000.0 / rate * IDLE {
+            let found: Option<u64> = .None
+            for i in (t.at + 1)..t.steps.len() { if found is .None && t.steps[i].detail != t.steps[t.at].detail { found = .Some(i) } }
+            let .Some(i) = found else { return }
+            next = i
+        }
+        t.at = next
+        t.apply()
+    } else if !hopeless && t.smooth_for >= t.patience * (if doubtful { DOUBT } else { 1.0 }) && t.at > 0 {
+        t.climbed = true
+        t.at -= 1
+        t.apply()
+    }
+}

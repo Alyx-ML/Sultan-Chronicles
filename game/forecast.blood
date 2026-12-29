@@ -1,0 +1,134 @@
+/// What an order would lead to, worked out before it is given. Nothing here changes the game or draws on its dice.
+namespace sultan.forecast
+
+@derive(Copy)
+pub struct Forecast {
+    /// Hours of marching; missing when there is no way there.
+    pub hours: Option<f64>
+    /// The army may set foot there.
+    pub allowed: bool
+    pub enemies: f64
+    /// Chance of winning the field, 0..1.
+    pub odds: f64
+    /// Men lost on average, won or not.
+    pub losses: f64
+    /// Hours of siege after a victory, by the men who are left.
+    pub siege: f64
+}
+
+/// Remembers its last answer, which is asked for again on every frame.
+pub struct Oracle {
+    priv dice: sultan.chance.Chance
+    priv key: str
+    priv last: Option<Forecast>
+}
+
+@derive(Copy)
+struct Band { men: f64, morale: f64, lead: f64 }
+
+const RUNS: u64 = 60
+
+pub fn Oracle.new(seed: u64) -> Oracle { Oracle { dice: sultan.chance.Chance.new(seed), key: "", last: .None } }
+
+/// `army` is a place in `sim.armies`.
+pub fn Oracle.ask(mut o: Oracle, sim: sultan.sim.Sim, army: u64, target: i64) -> Forecast {
+    let a = sim.armies[army]
+    let t = target.to_u64()
+    let p = sim.provinces[t]
+    let foes: Vec<u64> = []
+    for i in 0..sim.armies.len() {
+        let b = sim.armies[i]
+        if b.province != target || b.retreating { continue }
+        if sim.hostile(a.realm, b.realm) || (!sim.friendly(a.realm, b.realm) && sim.friendly(b.realm, p.controller)) { foes.push(i) }
+    }
+    let first = if a.path.is_empty() { -1 } else { a.path[0] }
+    let key = "${sim.hour}|${a.id}|${a.province}|$first|${sultan.number.plain(sultan.number.round(a.men))}|$target|${p.controller}"
+    for i in foes { key.push("|${sim.armies[i].id}:${sultan.number.plain(sultan.number.round(sim.armies[i].men))}") }
+    if key == o.key && o.last is .Some(known) { return known }
+
+    let hours: Option<f64> = .None
+    if !a.in_battle && !a.retreating && sim.find_path(a.realm, a.province, target, []) is .Some(path) {
+        let next = if path.is_empty() { -1 } else { path[0] }
+        hours = .Some(sim.path_hours(a.province, path) - (if next == first { a.progress } else { 0.0 }))
+    }
+    let fresh = sultan.number.min(1.0, a.morale + (hours ?? 0.0) * 0.012)
+    let guarded = if foes.any({ i => sim.friendly(sim.armies[i].realm, p.controller) }) { sim.ground(target) } else { 1.0 }
+    let enemies: f64 = 0.0
+    for i in foes { enemies += sim.armies[i].men }
+
+    let won: f64 = 0.0
+    let lost: f64 = 0.0
+    if enemies > 0.0 {
+        let them: Vec<Band> = [band(sim.armies[i], sim.armies[i].morale) for i in foes]
+        for _ in 0..RUNS {
+            let end = battle(mut o.dice, band(a, fresh), them.clone(), guarded)
+            if end > 0.0 { won += 1.0 }
+            lost += a.men - std.f64.abs(end)
+        }
+    }
+    let losses = if enemies > 0.0 { lost / RUNS.to_f64() } else { 0.0 }
+    // the same sum as Sim.sieges
+    let seat = p.controller >= 0 && sim.realms[p.controller.to_u64()].capital == target
+    let work = (10 + p.forts * 25 + sim.world.provinces[t].cities * 6 + (if seat { 10 } else { 0 })).to_f64()
+    let answer = Forecast {
+        hours,
+        allowed: sim.can_enter(a.realm, target),
+        enemies,
+        odds: if enemies > 0.0 { won / RUNS.to_f64() } else { 1.0 },
+        losses,
+        siege: work / sultan.number.min(3.0, std.f64.sqrt(sultan.number.max(100.0, a.men - losses) / sultan.sim.REGIMENT)),
+    }
+    o.key = key
+    o.last = .Some(answer)
+    answer
+}
+
+priv fn band(a: sultan.sim.Army, morale: f64) -> Band { Band { men: a.men, morale, lead: if a.general is .Some(_) { 1.2 } else { 1.0 } } }
+
+priv fn count(side: Vec<Band>) -> f64 {
+    let sum: f64 = 0.0
+    for b in side { sum += b.men }
+    sum
+}
+
+priv fn power(mut dice: sultan.chance.Chance, side: Vec<Band>) -> f64 {
+    let sum: f64 = 0.0
+    for b in side { sum += b.men * (0.35 + 0.65 * b.morale) * b.lead }
+    sum * 0.012 * (0.8 + dice.next() * 0.4)
+}
+
+priv fn suffer(mut side: Vec<Band>, harm: f64) {
+    let total = sultan.number.max(1.0, count(side))
+    for b in mut side {
+        let loss = sultan.number.min(b.men, harm * b.men / total)
+        b.men -= loss
+        b.morale = sultan.number.max(0.0, b.morale - loss / sultan.number.max(1.0, b.men + loss) * 3.2 - 0.02)
+    }
+}
+
+priv fn broken(side: Vec<Band>) -> bool {
+    let men = count(side)
+    if men < 80.0 { return true }
+    let heart: f64 = 0.0
+    for b in side { heart += b.morale * b.men }
+    heart / sultan.number.max(1.0, men) < 0.18
+}
+
+/// One battle by the rules of Sim.fight. The men left, negative after a defeat.
+priv fn battle(mut dice: sultan.chance.Chance, own: Band, move them: Vec<Band>, guarded: f64) -> f64 {
+    let us: Vec<Band> = [own]
+    let foes = them
+    for _ in 0..500u64 {
+        let ours_before = count(us)
+        let theirs_before = count(foes)
+        let to_them = power(mut dice, us) / guarded
+        let to_us = power(mut dice, foes)
+        suffer(mut us, to_us)
+        suffer(mut foes, to_them)
+        let ours = broken(us)
+        let theirs = broken(foes)
+        if ours && (!theirs || ours_before < theirs_before) { return -count(us) }
+        if theirs { return count(us) }
+    }
+    count(us)
+}

@@ -1,0 +1,65 @@
+/// Clouds that cling to the highest summits and drift slowly past them. They move by themselves on the graphics card.
+namespace sultan.caps
+
+@derive(Copy)
+pub struct Summit { pub x: f64, pub y: f64, pub z: f64, pub half: f64 }
+
+const SUMMITS: u64 = 46
+const PUFFS: u64 = 7
+
+pub struct Caps { priv material: u64 }
+
+priv fn part(x: f64) -> f64 { x - std.f64.floor(x) }
+
+pub fn Caps.new(mut s: sultan.stage.Stage, move summits: Vec<Summit>) -> Caps needs { sultan.gl.Gl } {
+    let m = sultan.stage.Material.own("SultanCaps", "sultanCap")
+    m.blended = true
+    m.culls = false
+    m.writes_depth = false
+    m.number("strength", 0.62)
+    let material = s.add_material(move m)
+    let shape = sultan.shape.Shape.new()
+    for row52 in [[-1.0f64, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]] {
+        let x = row52[0]
+        let y = row52[1]
+        sultan.shape.push3(mut shape.positions, x, y, 0.0) }
+    shape.triangle(0, 1, 2)
+    shape.triangle(0, 2, 3)
+    let geometry = s.shape(shape, false)
+    let mesh = s.mesh("CloudCaps", geometry, material)
+    s.meshes[mesh].always = true
+    s.meshes[mesh].alpha_index = 1003.0 // over the mountains
+    // not two for neighbours: one bank between them is enough
+    summits.sort_by({ a, b => if a.y > b.y { .Less } else if a.y < b.y { .Greater } else { .Equal } })
+    let chosen = Vec.new<Summit>()
+    for p in summits {
+        if chosen.len() >= SUMMITS { break }
+        let near = false
+        for c in chosen { if sultan.number.hypot(c.x - p.x, c.z - p.z) <= 330.0 { near = true } }
+        if !near { chosen.push(p) }
+    }
+    let places = Vec.with_capacity<f32>(chosen.len() * PUFFS * 16)
+    for i in 0..chosen.len() {
+        let c = chosen[i]
+        for k in 0..PUFFS {
+            let own = part(std.f64.abs(std.f64.sin((i * PUFFS + k + 1).to_f64() * 12.9898) * 43758.5453))
+            let at = sultan.space.packed([
+                c.half * (0.24 + 0.16 * own), 0.0, 0.0, 0.0, 0.0, own + 0.001, 0.0, 0.0, 0.0, 0.0, c.half, 0.0,
+                c.x + (own - 0.5) * c.half * 0.25, c.y - c.half * 0.1, c.z + (part(own * 7.0) - 0.5) * c.half * 0.5, 1.0,
+            ])
+            for n in at.m { places.push(n) }
+        }
+    }
+    s.meshes[mesh].enabled = chosen.len() > 0
+    if chosen.len() > 0 { s.crowd(mesh, move places, [], false) }
+    Caps { material }
+}
+
+pub fn Caps.update(c: Caps, mut s: sultan.stage.Stage, time: f64) {
+    let stand = s.eye.view.inverse()
+    let place = s.eye.place
+    s.materials[c.material].vector("eye", place)
+    s.materials[c.material].vector("right", [stand.at(0), stand.at(1), stand.at(2)])
+    s.materials[c.material].vector("up", [stand.at(4), stand.at(5), stand.at(6)])
+    s.materials[c.material].number("time", time)
+}
