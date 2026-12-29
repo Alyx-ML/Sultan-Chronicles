@@ -17,7 +17,27 @@
 	<link rel="preload" href="fonts/fira-sans-600-latin.woff2" as="font" type="font/woff2" crossorigin>
 	<link rel="icon" href="favicon.ico">
 	<link rel="stylesheet" href="game.css">
-	<script src="glue.js" defer></script>
+	<script src="glue.js" defer fetchpriority="high"></script>
+	<!-- what glue.js fetches first, and the pictures of the opening screen -->
+	<link rel="preload" href="sultan.wasm" as="fetch" type="application/wasm" crossorigin>
+	<link rel="preload" href="data/shaders.glsl" as="fetch" crossorigin>
+	<link rel="preload" href="data/world.json" as="fetch" crossorigin>
+	<link rel="preload" href="data/relief.bin" as="fetch" crossorigin>
+	<link rel="preload" href="data/building-kit.json" as="fetch" crossorigin>
+	<link rel="preload" href="data/folk-models.json" as="fetch" crossorigin>
+	<link rel="preload" href="data/rock-models.json" as="fetch" crossorigin>
+	<link rel="preload" href="data/countryside.json" as="fetch" crossorigin>
+	<link rel="preload" href="data/landscape.bin" as="fetch" crossorigin>
+	<link rel="preload" href="data/coast.bin" as="fetch" crossorigin>
+	<link rel="preload" href="data/mountains.bin" as="fetch" crossorigin>
+	<link rel="preload" href="data/scene.json" as="fetch" crossorigin>
+	<link rel="preload" href="data/scene.bin" as="fetch" crossorigin>
+	<link rel="preload" href="ui/art/ground.webp" as="image" fetchpriority="low">
+	<link rel="preload" href="ui/art/frame.webp" as="image" fetchpriority="low">
+	<link rel="preload" href="ui/art/primary.webp" as="image" fetchpriority="low">
+	<link rel="preload" href="ui/art/icons.webp" as="image" fetchpriority="low">
+	<link rel="preload" href="ui/ornament/tilework.svg" as="image" fetchpriority="low">
+	<link rel="preload" href="ui/ornament/finial.svg" as="image" fetchpriority="low">
 </head>
 <body>
 	<main>
