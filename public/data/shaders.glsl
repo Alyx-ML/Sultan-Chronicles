@@ -5770,6 +5770,17 @@ vec3(-0.07367,-0.00605, 1.07602)
 vec3 ACESFitted(vec3 color)
 {color=ACESInputMat*color;color=RRTAndODTFit(color);color=ACESOutputMat*color;color=saturate(color);return color;}
 #endif
+#if TONEMAPPING==4
+// Gran Turismo 7: everything is worked out in tones.blood, which has the same numbers. Red along a row, green down, blue from square to square
+uniform sampler2D toneTable;
+vec3 GT7ToneMapping(vec3 color) {
+	const float SIDE = 48.0, BRIGHTEST = 8.0, FINE = 100.0;
+	vec3 at = log2(1.0 + FINE * clamp(color, 0.0, BRIGHTEST)) / log2(1.0 + FINE * BRIGHTEST) * (SIDE - 1.0);
+	float square_ = min(floor(at.b), SIDE - 2.0);
+	vec2 near = vec2((square_ * SIDE + at.r + 0.5) / (SIDE * SIDE), (at.g + 0.5) / SIDE);
+	return max(mix(textureLod(toneTable, near, 0.0).rgb, textureLod(toneTable, near + vec2(1.0 / SIDE, 0.0), 0.0).rgb, at.b - square_), 0.0);
+}
+#endif
 #define CUSTOM_IMAGEPROCESSINGFUNCTIONS_DEFINITIONS
 vec4 applyImageProcessing(vec4 result) {
 #define CUSTOM_IMAGEPROCESSINGFUNCTIONS_UPDATERESULT_ATSTART
@@ -5788,7 +5799,9 @@ vec3 vignetteColorMultiplier=mix(vignetteColor,vec3(1,1,1),vignette);result.rgb*
 result.rgb=mix(vignetteColor,result.rgb,vignette);
 #endif
 #endif
-#if TONEMAPPING==3
+#if TONEMAPPING==4
+result.rgb=GT7ToneMapping(result.rgb);
+#elif TONEMAPPING==3
 result.rgb=PBRNeutralToneMapping(result.rgb);
 #elif TONEMAPPING==2
 result.rgb=ACESFitted(result.rgb);
@@ -7014,6 +7027,7 @@ uniform float scTime;
 uniform vec4 state; // distance to the middle of the view, winter, looks along a sunbeam
 uniform vec3 light;
 uniform float haze[9];
+uniform float fog[9]; // on open ground
 uniform vec4 day[9];
 
 float scHash(vec2 p) {
@@ -7114,6 +7128,30 @@ void main(void) {
 	float away = max(0.0, long_ / state.x - 0.95);
 	float pale = (1.0 - exp(-away * (0.42 + 0.35 * misty + 0.12 * state.y))) * mix(1.0, 0.62, smoothstep(60.0, 320.0, p.y)) * 0.72;
 	color.rgb = mix(color.rgb, vec3(0.60, 0.71, 0.83) * hour.rgb, pale);
+
+	// fog on open ground: a low sheet that drifts and tears, thicker where one looks through it at a slant and where it is wet
+	float lying = mix(fog[west], fog[west + 1], column - float(west));
+	if (lying > 0.004 && inside > 0.0) {
+		float deep = 30.0, ground = 10.0 + valley.g * 400.0;
+		float above = max(0.0, p.y - ground);
+		// two heights drift past each other, which gives it body when the camera moves
+		float rise = 1.0 / max(-ray.y, 0.25);
+		vec2 low = p.xz, high = p.xz - ray.xz * rise * 34.0, wind = scTime * vec2(-13.0, 6.0);
+		vec2 bend = vec2(scNoise((low + wind) / 430.0), scNoise((low + wind) / 430.0 + 17.0)) * 260.0;
+		float sheet = scNoise((low + bend + wind) / 760.0) * 0.6 + scNoise((low + bend * 0.6 + wind * 1.5) / 270.0) * 0.4;
+		float wisps = scNoise((high + bend + wind * 2.0) / 125.0) * 0.6 + scNoise((high - wind) / 58.0) * 0.4;
+		float body = smoothstep(0.36, 0.78, sheet + (wisps - 0.5) * 0.36 + (lying - 0.6) * 0.3);
+		body *= 0.72 + 0.5 * valley.r + 0.35 * scWet(p.xz);
+		body *= mix(0.6, 1.0, smoothstep(1.0, 10.0, valley.g * 400.0)); // less over the water
+		float through = body * lying * exp(-above / deep) * min(rise, 2.6) * 1.9;
+		float most = mix(0.66, 0.32, smoothstep(2200.0, 9000.0, state.x)); // realm colours and names stay readable from high up
+		float cover = (1.0 - exp(-through)) * most * inside;
+		// grey-blue in the shade, and gold towards the low sun
+		vec3 toSun = normalize(vec3(scSun.x, 620.0, scSun.y));
+		float glow = pow(0.5 + 0.5 * dot(ray, toSun), 3.0) * scSun.z;
+		vec3 milk = mix(vec3(0.74, 0.79, 0.86), vec3(0.92, 0.93, 0.93), hour.g) * hour.rgb + light * glow * 0.45;
+		color.rgb = mix(color.rgb, milk, cover) + color.rgb * cover * smoothstep(0.75, 1.3, max(color.r, color.g)) * 0.7; // lamps shine through
+	}
 
 	// where the sun finds a gap in the clouds its light shows in the air
 	int looks = int(state.z);
@@ -7361,6 +7399,8 @@ uniform vec3 eye;
 uniform vec2 focus;
 uniform float span;
 uniform float time;
+uniform sampler2D valleys; // its green is the height of the land
+uniform vec2 half_;
 out vec2 vFall;
 out vec2 vPlace;
 
@@ -7384,15 +7424,18 @@ void main(void) {
 	float snow = step(fall.x, fall.y);
 	float tall = span * 0.32;
 	float rate = mix(1.5, 0.16, snow) * (0.85 + 0.3 * uv.x);
-	float drop = fract(position.z - time * rate);
+	float fallen = fract(position.z - time * rate);
+	// flakes come down to the ground and lie there for a moment before they are gone
+	float drop = mix(fallen, max(0.0, fallen - 0.05) / 0.95, snow);
+	float land = 18.0 + 400.0 * textureLod(valleys, clamp(ground / half_ * 0.5 + 0.5, 0.0, 1.0), 0.0).g;
 	vec3 wind = normalize(mix(vec3(-0.22, 1.0, -0.10), vec3(-0.10, 1.0, -0.05), snow));
-	vec3 p = vec3(ground.x, 18.0, ground.y) + wind * drop * tall;
-	p.xz += snow * span * 0.006 * vec2(sin(time * 1.1 + uv.x * 40.0), cos(time * 0.9 + uv.y * 40.0));
+	vec3 p = vec3(ground.x, land, ground.y) + wind * drop * tall;
+	p.xz += snow * smoothstep(0.0, 0.05, drop) * span * 0.006 * vec2(sin(time * 1.1 + uv.x * 40.0), cos(time * 0.9 + uv.y * 40.0));
 	vec3 side = normalize(cross(wind, eye - p));
 	float size = span * (0.8 + 0.4 * uv.y);
 	p += wind * position.y * size * mix(0.012, 0.0022, snow) + side * position.x * size * mix(0.00022, 0.0011, snow);
 	vec2 edge = abs(ground - focus) / span * 2.0;
-	vFall = max(fall.x, fall.y) * (1.0 - smoothstep(0.8, 1.0, max(edge.x, edge.y))) * smoothstep(0.0, 0.08, drop) * (1.0 - smoothstep(0.85, 1.0, drop)) * vec2(1.0 - snow, snow);
+	vFall = max(fall.x, fall.y) * (1.0 - smoothstep(0.8, 1.0, max(edge.x, edge.y))) * mix(smoothstep(0.0, 0.08, drop), smoothstep(0.0, 0.035, fallen), snow) * (1.0 - smoothstep(0.85, 1.0, drop)) * vec2(1.0 - snow, snow);
 	vPlace = vec2(position.x, position.y * 2.0 - 1.0);
 	gl_Position = viewProjection * vec4(p, 1.0);
 	if (vFall.x + vFall.y < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);

@@ -52,16 +52,22 @@ pub fn Climate.new(relief: sultan.relief.Relief, signs: [Sign], half_w: f64, hal
 
 priv fn least_one(x: f64) -> f32 { sultan.number.min(1.0, x).to_f32() }
 
+/// Whether the calendar jumps to this day: another game begins, or a saved one goes on.
+pub fn Climate.leaps(c: Climate, day: f64) -> bool {
+    match c.day {
+        .Some(before) => !(day - before >= 0.0 && day - before < 2.0)
+        .None => true
+    }
+}
+
 /// `day` is the day of the game with its part, `seconds` how long the weather went on since the last call (0 while the
 /// game is paused), `winter` runs from 0 to 1, and `cells` are the showers: place, reach and force, below 0 for snow.
 pub fn Climate.update(mut c: Climate, day: f64, seconds: f64, winter: f64, cells: [[f64; 4]]) needs { sultan.gl.Gl } {
-    let passed = match c.day {
-        .Some(before) => day - before
-        .None => -1.0
-    }
+    let leaps = c.leaps(day)
+    let passed = day - (c.day ?? day)
     c.day = .Some(day)
     // a new game, or a saved one: the snow lies as the season has it
-    if !(passed >= 0.0 && passed < 2.0) {
+    if leaps {
         for i in 0..CELLS {
             c.snow[i] = c.pack(i, winter).to_f32()
             c.wet[i] = 0.0

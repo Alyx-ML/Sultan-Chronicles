@@ -9,6 +9,9 @@ const BLOOM_WEIGHT: f64 = 0.5
 const BLOOM_KERNEL: f64 = 72.0
 const EXPOSURE: f64 = 1.15
 const CONTRAST: f64 = 1.08
+/// GT7's curve deepens the shadows by itself; more light keeps the map readable at night.
+const GT7_CONTRAST: f64 = 1.0
+const GT7_EXPOSURE: f64 = 1.3
 const DITHER: f64 = 0.004
 const VIGNETTE: f64 = 2.2
 const VIGNETTE_COLOR: [f64; 3] = [0.02, 0.03, 0.05]
@@ -54,6 +57,9 @@ pub struct Picture {
     moved: bool
     back: [f32; 16]
     curves: [[f32; 4]; 3]
+    pub tones: sultan.settings.Tones
+    /// The colours of GT7's tone mapping, 0 until it is chosen for the first time.
+    table: u32
 }
 
 priv fn no_sheet() -> Sheet { Sheet { color: 0, depth: 0, target: 0, wide: 0, high: 0, samples: 1, lent: false } }
@@ -72,7 +78,7 @@ pub fn Picture.new() -> Picture needs { sultan.gl.Gl } {
         wide: 0, high: 0, dense: 1.0, detail: .High, factor: 1.0, gather: false, samples: 1, quad, corners, stale: true
         scene: no_sheet(), aired: no_sheet(), past: [no_sheet(), no_sheet()], enlarged: no_sheet(), sharp: no_sheet(), bright: no_sheet(), across: no_sheet()
         down: no_sheet(), graded: no_sheet(), blur: "", writing: 0, fresh: true, frame: 0, shake: [0.0, 0.0], last: .None, moved: false
-        back: [0.0; 16], curves: color_curves()
+        back: [0.0; 16], curves: color_curves(), tones: .Gt7, table: 0
     }
 }
 
@@ -281,7 +287,7 @@ priv fn color_curves() -> [[f32; 4]; 3] {
     out
 }
 
-const GRADING: [str; 9] = ["VIGNETTE", "VIGNETTEBLENDMODEMULTIPLY", "TONEMAPPING 3", "CONTRAST", "EXPOSURE", "COLORCURVES", "DITHER", "IMAGEPROCESSING", "IMAGEPROCESSINGPOSTPROCESS"]
+const GRADING: [str; 8] = ["VIGNETTE", "VIGNETTEBLENDMODEMULTIPLY", "CONTRAST", "EXPOSURE", "COLORCURVES", "DITHER", "IMAGEPROCESSING", "IMAGEPROCESSINGPOSTPROCESS"]
 
 // ---- steps ---------------------------------------------------------------------------------------------------------
 
@@ -303,6 +309,7 @@ priv fn Picture.steps(p: Picture, mut s: sultan.stage.Stage) -> Option<Steps> ne
     }
     let grading = Vec.new<str>()
     for d in GRADING { grading.push(d.clone()) }
+    grading.push(if p.tones == .Gt7 { "TONEMAPPING 4" } else { "TONEMAPPING 3" })
     if p.glows() { grading.push("GLOWS") }
     match s.find_program("imageProcessing", grading, 0) { .Some(i) => { out.grade = i }, .None => { missing = true } }
     if p.smooths() { match s.find_program("fxaa", [], 0) { .Some(i) => { out.smooth = i }, .None => { missing = true } } }
@@ -427,6 +434,10 @@ pub fn Picture.show(mut p: Picture, mut s: sultan.stage.Stage, air: sultan.air.A
         s.show(grade, "bloomBlur", p.down.color)
         s.send(grade, "bloomWeight", [BLOOM_WEIGHT.to_f32()])
     }
+    if p.tones == .Gt7 {
+        if p.table == 0 { p.table = sultan.tones.table() }
+        s.show(grade, "toneTable", p.table)
+    }
     let w = p.wide.to_f64()
     let h = p.high.to_f64()
     let tall = std.f64.tan(VIGNETTE_FOV * 0.5)
@@ -434,8 +445,8 @@ pub fn Picture.show(mut p: Picture, mut s: sultan.stage.Stage, air: sultan.air.A
     s.send(grade, "ditherIntensity", [(0.5 * DITHER).to_f32()])
     s.send(grade, "vignetteSettings1", four(tall * w / h, tall, 0.0, 0.0))
     s.send(grade, "vignetteSettings2", four(VIGNETTE_COLOR[0], VIGNETTE_COLOR[1], VIGNETTE_COLOR[2], -2.0 * VIGNETTE))
-    s.send(grade, "exposureLinear", [EXPOSURE.to_f32()])
-    s.send(grade, "contrast", [CONTRAST.to_f32()])
+    s.send(grade, "exposureLinear", [(if p.tones == .Gt7 { GT7_EXPOSURE } else { EXPOSURE }).to_f32()])
+    s.send(grade, "contrast", [(if p.tones == .Gt7 { GT7_CONTRAST } else { CONTRAST }).to_f32()])
     s.send(grade, "vCameraColorCurveNeutral", p.curves[0])
     s.send(grade, "vCameraColorCurvePositive", p.curves[1])
     s.send(grade, "vCameraColorCurveNegative", p.curves[2])

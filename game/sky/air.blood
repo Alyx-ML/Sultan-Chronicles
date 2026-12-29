@@ -1,5 +1,5 @@
 /// What the weather and the hour make of the air, for the pass that lays it over the finished picture: distance that turns
-/// paler and bluer, morning mist, banks at the foot of the mountains and sunbeams. See the shader `sultanAir`.
+/// paler and bluer, morning mist, fog on the ground, banks at the foot of the mountains and sunbeams. See the shader `sultanAir`.
 namespace sultan.air
 
 /// Clouds hang this high, in units of the map.
@@ -11,6 +11,7 @@ pub struct Air {
     pub valleys: u32
     pub climate: u32
     pub haze: [f32; 9]
+    pub fog: [f32; 9]
     pub day: [f32; 36]
     /// Colour and strength of the light that comes straight from the sun or the moon.
     pub light: [f64; 3]
@@ -24,7 +25,7 @@ pub struct Air {
     pub looks: f64
 }
 
-pub fn Air.new() -> Air { Air { valleys: 0, climate: 0, haze: [0.0; 9], day: [1.0; 36], light: sultan.space.ONE, cloud_sun: [0.0; 4], winter: 0.0, time: 0.0, reach: 3000.0, looks: 8.0 } }
+pub fn Air.new() -> Air { Air { valleys: 0, climate: 0, haze: [0.0; 9], fog: [0.0; 9], day: [1.0; 36], light: sultan.space.ONE, cloud_sun: [0.0; 4], winter: 0.0, time: 0.0, reach: 3000.0, looks: 8.0 } }
 
 pub fn Air.bind(a: Air, mut s: sultan.stage.Stage, program: u64) needs { sultan.gl.Gl } {
     s.send(program, "stand", s.eye.view.inverse().m)
@@ -36,5 +37,6 @@ pub fn Air.bind(a: Air, mut s: sultan.stage.Stage, program: u64) needs { sultan.
     s.send(program, "state", [a.reach.to_f32(), a.winter.to_f32(), a.looks.to_f32(), 0.0f32])
     s.send(program, "light", [a.light[0].to_f32(), a.light[1].to_f32(), a.light[2].to_f32()])
     s.send(program, "haze", a.haze)
+    s.send(program, "fog", a.fog)
     s.send(program, "day", a.day)
 }

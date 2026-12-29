@@ -11,12 +11,16 @@ pub enum Detail { Low, Medium, High }
 @derive(Copy, Eq)
 pub enum Upscaler { Taa, Fsr1 }
 
+/// How bright light is brought down to what a screen can show: true to the colours, or like film as in Gran Turismo 7.
+@derive(Copy, Eq)
+pub enum Tones { Neutral, Gt7 }
+
 /// How much smaller than the window the map is drawn before it is enlarged.
 @derive(Copy, Eq)
 pub enum Upscaling { Automatic, Off, Sharp, Balanced, Fast }
 
 @derive(Copy, Eq)
-pub struct Choice { pub quality: Quality, pub upscaling: Upscaling, pub upscaler: Upscaler }
+pub struct Choice { pub quality: Quality, pub upscaling: Upscaling, pub upscaler: Upscaler, pub tones: Tones }
 
 /// What is on screen at this moment.
 @derive(Copy, Eq)
@@ -30,6 +34,7 @@ pub enum Volume { Off, Quiet, Normal }
 
 pub fn qualities() -> Vec<Quality> { [.Automatic, .Low, .Medium, .High] }
 pub fn upscalers() -> Vec<Upscaler> { [.Taa, .Fsr1] }
+pub fn tones() -> Vec<Tones> { [.Gt7, .Neutral] }
 pub fn upscalings() -> Vec<Upscaling> { [.Automatic, .Off, .Sharp, .Balanced, .Fast] }
 pub fn scales() -> Vec<Scale> { [.Automatic, .Small, .Normal, .Large] }
 pub fn volumes() -> Vec<Volume> { [.Off, .Quiet, .Normal] }
@@ -55,6 +60,13 @@ pub fn Upscaler.label(u: Upscaler) -> str {
     match u {
         .Taa => "TAA",
         .Fsr1 => "FSR 1",
+    }
+}
+
+pub fn Tones.label(t: Tones) -> str {
+    match t {
+        .Neutral => "Neutral",
+        .Gt7 => "GT7",
     }
 }
 
@@ -107,15 +119,17 @@ pub fn Volume.loudness(v: Volume) -> f64 {
 // ---------- graphics ----------
 
 pub fn read_choice(text: str) -> Choice {
-    let out = Choice { quality: .Automatic, upscaling: .Automatic, upscaler: .Taa }
+    let out = Choice { quality: .Automatic, upscaling: .Automatic, upscaler: .Taa, tones: .Gt7 }
     let bytes: [u8] = text
     let c = std.json.Cursor.new(bytes)
     let quality = field(c, "quality")
     let upscaling = field(c, "upscaling")
     let upscaler = field(c, "upscaler")
+    let toned = field(c, "tones")
     for q in qualities() { if q.label() == quality { out.quality = q } }
     for u in upscalings() { if u.label() == upscaling { out.upscaling = u } }
     for u in upscalers() { if u.label() == upscaler { out.upscaler = u } }
+    for t in tones() { if t.label() == toned { out.tones = t } }
     out
 }
 
@@ -123,7 +137,7 @@ pub fn read_choice(text: str) -> Choice {
 priv fn field(c: std.json.Cursor, key: str) -> str { try { c.str_or(key, "")? } catch { std.json.Bad { .. } => "" } }
 
 pub fn write_choice(c: Choice) -> str {
-    "{\"quality\":\"${c.quality.label()}\",\"upscaling\":\"${c.upscaling.label()}\",\"upscaler\":\"${c.upscaler.label()}\"}"
+    "{\"quality\":\"${c.quality.label()}\",\"upscaling\":\"${c.upscaling.label()}\",\"upscaler\":\"${c.upscaler.label()}\",\"tones\":\"${c.tones.label()}\"}"
 }
 
 /// The name under which it is remembered where Automatic ended up last time, so that a slow computer does not start

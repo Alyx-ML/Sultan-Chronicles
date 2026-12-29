@@ -1,0 +1,149 @@
+/// The tone mapping of Gran Turismo 7: how light that is brighter than a screen can show is brought down to it. Bright
+/// colours fade towards white like on film and keep their hue, as the brightness is bent apart from the colour.
+///
+/// Written after "Driving Toward Reality: Physically Based Tone Mapping and Perceptual Fidelity in Gran Turismo 7"
+/// (SIGGRAPH 2025) and its sample code, Copyright (c) 2025 Polyphony Digital Inc., MIT License, see public/licenses.txt.
+/// The whole of it is worked out once for a table of colours, from which the graphics card reads.
+namespace sultan.tones
+
+/// Colours along each side of the table. The shader has the same number.
+pub const SIDE: u64 = 48
+/// The brightest light in the table, 1 being the white of the page, and how much finer its dark end is. As in the shader.
+const BRIGHTEST: f64 = 8.0
+const FINE: f64 = 100.0
+
+/// The white of the screen in units of 100 candela to the square metre.
+const PEAK: f64 = 2.5
+/// The curve: how hard its shoulder bends, where its toe ends, from which share of the peak it bends, how deep the toe is.
+const ALPHA: f64 = 0.25
+const MIDDLE: f64 = 0.538
+const LINEAR: f64 = 0.444
+const TOE: f64 = 1.28
+/// How much of the colour comes from the way that keeps the hue; the rest goes through the curve channel by channel.
+const KEPT: f64 = 0.6
+/// Between these shares of the brightest, colour fades to white.
+const FADE_FROM: f64 = 0.98
+const FADE_TO: f64 = 1.16
+
+/// From the colours of the page to the wider ones of Rec. 2020, in which the operator works.
+const WIDER: [[f64; 3]; 3] = [
+    [0.627403896, 0.329283038, 0.043313066],
+    [0.069097289, 0.919540395, 0.011362316],
+    [0.016391439, 0.088013308, 0.895595253],
+]
+/// To the three receptors of the eye and on to brightness and two colour differences, ICtCp of Rec. 2100; in 4096ths.
+const EYE: [[f64; 3]; 3] = [[1688.0, 2146.0, 262.0], [683.0, 2951.0, 462.0], [99.0, 309.0, 3688.0]]
+const APART: [[f64; 3]; 3] = [[2048.0, 2048.0, 0.0], [6610.0, -13613.0, 7003.0], [17933.0, -17390.0, -543.0]]
+
+/// The PQ curve, on which equal steps look equally large.
+const M1: f64 = 0.1593017578125
+const M2: f64 = 78.84375
+const C1: f64 = 0.8359375
+const C2: f64 = 18.8515625
+const C3: f64 = 18.6875
+
+priv fn seen(light: f64) -> f64 {
+    let y = std.f64.pow(sultan.number.max(0.0, light) / 100.0, M1)
+    std.f64.pow((C1 + C2 * y) / (1.0 + C3 * y), M2)
+}
+
+priv fn light_of(seen: f64) -> f64 {
+    let p = std.f64.pow(sultan.number.max(0.0, seen), 1.0 / M2)
+    100.0 * std.f64.pow(sultan.number.max(0.0, p - C1) / (C2 - C3 * p), 1.0 / M1)
+}
+
+priv fn through(m: [[f64; 3]; 3], c: [f64; 3]) -> [f64; 3] {
+    let out: [f64; 3] = [0.0; 3]
+    for i in 0..3u64 { out[i] = m[i][0] * c[0] + m[i][1] * c[1] + m[i][2] * c[2] }
+    out
+}
+
+priv fn shared(m: [[f64; 3]; 3], by: f64) -> [[f64; 3]; 3] {
+    let out = m
+    for i in 0..3u64 { for j in 0..3u64 { out[i][j] = m[i][j] / by } }
+    out
+}
+
+priv fn inverse(m: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    let out: [[f64; 3]; 3] = [[0.0; 3]; 3]
+    for i in 0..3u64 {
+        for j in 0..3u64 {
+            let (a, b) = ((j + 1) % 3, (j + 2) % 3)
+            let (c, d) = ((i + 1) % 3, (i + 2) % 3)
+            out[i][j] = m[a][c] * m[b][d] - m[a][d] * m[b][c]
+        }
+    }
+    shared(out, m[0][0] * out[0][0] + m[0][1] * out[1][0] + m[0][2] * out[2][0])
+}
+
+priv fn smooth(x: f64, from: f64, to: f64) -> f64 {
+    let t = sultan.number.clamp((x - from) / (to - from), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Dark tones sink a little, the middle stays as it is, and the lights bend towards the peak without a kink.
+priv fn curve(light: f64) -> f64 {
+    if light <= 0.0 { return 0.0 }
+    if light < LINEAR * PEAK {
+        let plain = smooth(light, 0.0, MIDDLE)
+        return (1.0 - plain) * MIDDLE * std.f64.pow(light / MIDDLE, TOE) + plain * light
+    }
+    let k = (LINEAR - 1.0) / (ALPHA - 1.0)
+    PEAK * (LINEAR + k) - PEAK * k * std.f64.exp((LINEAR - light / PEAK) / k)
+}
+
+struct Ways { eye: [[f64; 3]; 3], apart: [[f64; 3]; 3], from_eye: [[f64; 3]; 3], together: [[f64; 3]; 3], narrower: [[f64; 3]; 3], top: f64 }
+
+priv fn Ways.new() -> Ways {
+    let w = Ways { eye: shared(EYE, 4096.0), apart: shared(APART, 4096.0), from_eye: [[0.0; 3]; 3], together: [[0.0; 3]; 3], narrower: inverse(WIDER), top: 0.0 }
+    w.from_eye = inverse(w.eye)
+    w.together = inverse(w.apart)
+    w.top = w.parted([PEAK, PEAK, PEAK])[0]
+    w
+}
+
+/// Brightness and the two colour differences.
+priv fn Ways.parted(w: Ways, c: [f64; 3]) -> [f64; 3] {
+    let e = through(w.eye, c)
+    through(w.apart, [seen(e[0]), seen(e[1]), seen(e[2])])
+}
+
+priv fn Ways.joined(w: Ways, c: [f64; 3]) -> [f64; 3] {
+    let e = through(w.together, c)
+    through(w.from_eye, [light_of(e[0]), light_of(e[1]), light_of(e[2])])
+}
+
+/// What becomes of a light, given and returned in the colours of the page, 1 being its white. Colours that the page cannot
+/// show come out below 0 or above 1; they are cut off only after the table has been read, or its steps would show.
+priv fn Ways.mapped(w: Ways, light: [f64; 3]) -> [f64; 3] {
+    let c = through(WIDER, sultan.space.times(light, PEAK))
+    let bent: [f64; 3] = [curve(c[0]), curve(c[1]), curve(c[2])]
+    let own = w.parted(c)
+    let colour = 1.0 - smooth(own[0] / w.top, FADE_FROM, FADE_TO)
+    let kept = w.joined([w.parted(bent)[0], own[1] * colour, own[2] * colour])
+    let out: [f64; 3] = [0.0; 3]
+    for k in 0..3u64 { out[k] = sultan.number.min(PEAK, (1.0 - KEPT) * bent[k] + KEPT * sultan.number.max(0.0, kept[k])) / PEAK }
+    through(w.narrower, out)
+}
+
+/// The table: red runs along a row, green down, and the squares for blue lie side by side.
+pub fn table() -> u32 needs { sultan.gl.Gl } {
+    let w = Ways.new()
+    let axis = Vec.with_capacity<f64>(SIDE)
+    let whole = std.f64.ln(1.0 + FINE * BRIGHTEST)
+    for i in 0..SIDE { axis.push((std.f64.exp(i.to_f64() / (SIDE - 1).to_f64() * whole) - 1.0) / FINE) }
+    let out = Vec.with_capacity<f32>(SIDE * SIDE * SIDE * 4)
+    for g in 0..SIDE {
+        for b in 0..SIDE {
+            for r in 0..SIDE {
+                let c = w.mapped([axis[r], axis[g], axis[b]])
+                for k in 0..3u64 { out.push(c[k].to_f32()) }
+                out.push(1.0)
+            }
+        }
+    }
+    let texture = sultan.gl.Gl.texture((SIDE * SIDE).to_u32(), SIDE.to_u32(), 0, sultan.gl.FORM_RGBA16F)
+    sultan.gl.Gl.fill_texture_floats(texture, 0, (SIDE * SIDE).to_u32(), SIDE.to_u32(), out)
+    sultan.gl.Gl.sampling(texture, sultan.gl.SMOOTH, 0, 1)
+    texture
+}

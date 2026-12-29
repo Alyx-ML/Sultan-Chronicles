@@ -193,7 +193,7 @@ pub fn Atmosphere.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, re
     s.meshes[sheet_mesh].world = sultan.space.moved(0.0, SHEET_Y, 0.0)
     s.meshes[sheet_mesh].alpha_index = 1000.0 // after the tints, borders and roads
 
-    let weather = sultan.weather.Weather.new(mut s, move palms, from.still, from.seed)
+    let weather = sultan.weather.Weather.new(mut s, move palms, from.still, from.seed, valleys)
     let daylight = sultan.daylight.Daylight.new(mut s, lights, sultan.model.FIRE)
     let aurora = sultan.aurora.Aurora.new(mut s)
     s.sun = sultan.stage.Light { direction: [0.0, -1.0, 0.0], diffuse: sultan.space.ONE, specular: GLEAM, intensity: 1.0, ground: sultan.space.ZERO, on: true }
@@ -270,6 +270,12 @@ pub fn Atmosphere.update(mut a: Atmosphere, mut s: sultan.stage.Stage, relief: s
     let ease = if a.begun { sultan.number.min(1.0, now.dt * 0.004) } else { 1.0 }
     for k in 0..4u64 { a.season[k] = a.season[k] + (now.season[k] - a.season[k]) * ease }
     a.begun = true
+    // the title screen shows the end of winter: its snow has no place in a game that goes on in June
+    let leaps = a.climate.leaps(now.date)
+    if leaps {
+        a.season = now.season
+        a.weather.clear()
+    }
     let winter = a.season[3]
 
     // from higher up nobody would see the water rise; ice holds the waves down
@@ -278,9 +284,10 @@ pub fn Atmosphere.update(mut a: Atmosphere, mut s: sultan.stage.Stage, relief: s
     a.mountains.face(mut s, now.turn, now.ahead)
     a.weather.update(mut s, relief, now.dt, a.time, now.height, now.ahead, now.turn, winter, 1.0 - a.daylight.dark, now.pace)
     a.climate.update(now.date, now.dt / 1000.0 * now.pace, now.season[3], a.weather.cells)
-    a.daylight.update(mut s, lights, now.dt, now.day * 24.0, a.time, now.steady, winter, now.date)
+    a.daylight.update(mut s, lights, now.dt, now.day * 24.0, a.time, now.steady, a.season, now.date)
     a.follow_sun(mut s, now.day * 24.0, eye[0], now.date)
     a.air.haze = a.daylight.haze
+    a.air.fog = a.daylight.fog
     a.air.day = a.daylight.day
     a.air.time = a.time
     a.air.winter = winter

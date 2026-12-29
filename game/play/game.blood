@@ -489,6 +489,7 @@ priv fn Game.apply_graphics(mut g: Game) needs { sultan.gl.Gl, sultan.page.Page 
     let now = g.tuner.state()
     let gather = g.temporal()
     g.picture.choose(now.detail, now.factor, gather)
+    g.picture.tones = g.tuner.choice.tones
     let step = if gather { 1.0 / now.factor } else { 1.0 }
     g.built.air[0].set_step(mut g.stage, step)
     let low = now.detail == .Low

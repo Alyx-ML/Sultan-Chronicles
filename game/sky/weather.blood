@@ -91,12 +91,15 @@ pub struct Weather {
     priv dice: sultan.chance.Dice
 }
 
-pub fn Weather.new(mut s: sultan.stage.Stage, move palms: Vec<[f64; 2]>, still: bool, seed: u64) -> Weather needs { sultan.gl.Gl } {
+/// `valleys` is the picture that `valleys` below makes; drops and flakes read from it where the ground is.
+pub fn Weather.new(mut s: sultan.stage.Stage, move palms: Vec<[f64; 2]>, still: bool, seed: u64, valleys: u32) -> Weather needs { sultan.gl.Gl } {
     let dice = sultan.chance.Dice.new(seed)
     let m = sultan.stage.Material.own("SultanRain", "sultanRain")
     m.blended = true
     m.culls = false
     m.writes_depth = false
+    m.sample("valleys", valleys)
+    m.pair("half_", sultan.relief.HALF_W, sultan.relief.HALF_H)
     let rain_material = s.add_material(move m)
     let full = sultan.shape.Shape.new()
     for i in 0..DROPS {
@@ -142,6 +145,12 @@ pub fn Weather.set_detail(mut w: Weather, mut s: sultan.stage.Stage, detail: u64
     if w.share > 0.0 { s.geometries[w.rain_shape].count = std.f64.floor(DROPS.to_f64() * w.share).to_u64() * 6 }
 }
 
+/// Drops every shower, so that new ones gather for the season of today.
+pub fn Weather.clear(mut w: Weather) {
+    w.showers.clear()
+    w.arched = LONG_AGO
+}
+
 /// `ahead` is the way the player looks and `turn` the same as an angle; `pace` is how fast the weather moves on, 0 while
 /// the game is paused.
 pub fn Weather.update(mut w: Weather, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, dt: f64, time: f64, height: f64, ahead: [f64; 2], turn: f64, winter: f64, daylight: f64, pace: f64) {
@@ -159,6 +168,8 @@ pub fn Weather.update(mut w: Weather, mut s: sultan.stage.Stage, relief: sultan.
             c.x += DRIFT_X * seconds
             c.z += DRIFT_Z * seconds
             c.age += seconds
+            // no snowfall outlasts the winter
+            if c.snow && winter < 0.1 { c.life = sultan.number.min(c.life, c.age + 14.0) }
             // the sun breaks through while the last of the rain drifts off
             if !c.snow && daylight > 0.75 && w.arched > RAINBOW && c.age > c.life - 13.0 && c.age < c.life && std.f64.abs(c.x - focus[0]) < height * 0.8 && std.f64.abs(c.z - focus[1]) < height * 0.7 {
                 w.arched = 0.0

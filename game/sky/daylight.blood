@@ -40,6 +40,8 @@ pub struct Daylight {
     pub dark: f64
     /// How much of the morning mist lies in the valleys, from west to east.
     pub haze: [f32; 9]
+    /// How thick the fog lies on open ground, from west to east.
+    pub fog: [f32; 9]
     /// Tint and darkness from west to east.
     pub day: [f32; 36]
     /// How much of the course of the day shows: 0 while days go by too fast for it.
@@ -126,15 +128,29 @@ pub fn Daylight.new(mut s: sultan.stage.Stage, groups: [LitGroup], fire_at: [f64
         }
         fires = .Some(shape.build(mut s, "BeaconFires", fire, 1012.0))
     }
-    Daylight { dark: 0.0, haze: [0.0; 9], day: [1.0; 36], share: 0.0, veil, veil_material, windows, halo, fire, lit: move lit, fires, towers: move towers }
+    Daylight { dark: 0.0, haze: [0.0; 9], fog: [0.0; 9], day: [1.0; 36], share: 0.0, veil, veil_material, windows, halo, fire, lit: move lit, fires, towers: move towers }
+}
+
+/// Fog gathers when the ground cools after sunset, is thickest just before the sun comes up and gone by the middle of the
+/// morning. No two nights are alike: some are nearly clear. `up` is how high the sun stands, `here` the local time.
+priv fn fog_of(up: f64, here: f64, date: f64) -> f64 {
+    // a night belongs to the day on which it ends; the change comes at noon, when there is none
+    let night = std.f64.floor(date) + (if date - std.f64.floor(date) >= 0.5 { 1.0 } else { 0.0 })
+    let odd = std.f64.sin(night * 12.9898) * 43758.5453
+    let thick = 0.3 + 0.7 * ramp(odd - std.f64.floor(odd), 0.1, 0.75)
+    let gathered = if here < 12.0 { 0.45 + 0.55 * ramp(up, -0.55, -0.1) } else { 0.45 * ramp(-up, -0.08, 0.3) }
+    gathered * (if here < 12.0 { 1.0 - ramp(up, 0.12, 0.42) } else { 1.0 }) * thick
 }
 
 priv fn dark_of(up: f64, share: f64) -> f64 { (1.0 - ramp(up, -0.3, 0.06)) * share }
 
-/// `steady` keeps plain daylight: at high speed the days would flicker past. `winter` runs from 0 to 1. The camera's place
+/// `steady` keeps plain daylight: at high speed the days would flicker past. `season` holds the shares of the four seasons. The camera's place
 /// counts because the glow over a town is fainter close by, where the windows show. `date` is the day of the game.
-pub fn Daylight.update(mut d: Daylight, mut s: sultan.stage.Stage, groups: [LitGroup], dt: f64, hour: f64, time: f64, steady: bool, winter: f64, date: f64) needs { sultan.gl.Gl } {
+pub fn Daylight.update(mut d: Daylight, mut s: sultan.stage.Stage, groups: [LitGroup], dt: f64, hour: f64, time: f64, steady: bool, season: [f64; 4], date: f64) needs { sultan.gl.Gl } {
     let eye = s.eye.place
+    let winter = season[3]
+    // autumn is the time of fog; on summer nights the ground hardly cools
+    let damp = sultan.number.clamp(0.55 + 0.25 * season[0] - 0.1 * season[1] + 0.45 * season[2] + 0.25 * winter, 0.0, 1.0)
     let wanted = if steady { 0.0 } else { 1.0 }
     d.share += (wanted - d.share) * sultan.number.min(1.0, dt * 0.0015)
     let share = d.share
@@ -158,6 +174,7 @@ pub fn Daylight.update(mut d: Daylight, mut s: sultan.stage.Stage, groups: [LitG
         d.day[k * 4 + 3] = dark.to_f32()
         most = sultan.number.max(most, dark)
         d.haze[k] = (if here < 12.0 { ramp(up, -0.18, 0.06) * (1.0 - ramp(up, 0.2, 0.42)) * share } else { 0.0 }).to_f32()
+        d.fog[k] = (fog_of(up, here, date) * damp * share).to_f32()
     }
     for m in [d.veil_material, d.windows, d.halo, d.fire] { s.materials[m].set("day", d.day) }
     let back = s.eye.sight().inverse()

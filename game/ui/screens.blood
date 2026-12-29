@@ -300,6 +300,10 @@ priv fn graphics(mut s: sultan.dom.Sheet, g: sultan.game.Game) needs { sultan.gl
         for u in sultan.settings.upscalers() { sultan.parts.tab(mut s, u.label(), u == choice.upscaler, .Graphics(sultan.settings.Choice { upscaler: u, ..choice })) }
         s.close()
     }
+    s.leaf("span", "", "Tone mapping")
+    sultan.parts.tabs(mut s, "Tone mapping")
+    for t in sultan.settings.tones() { sultan.parts.tab(mut s, t.label(), t == choice.tones, .Graphics(sultan.settings.Choice { tones: t, ..choice })) }
+    s.close()
     s.close()
     let part = sultan.number.round(100.0 / state.factor)
     let size = if part == 100.0 { "map at full size" } else { "map drawn at ${sultan.number.plain(part)}% size and ${if temporal { "rebuilt" } else { "sharpened" }}" }
