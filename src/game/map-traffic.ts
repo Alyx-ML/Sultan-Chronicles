@@ -146,7 +146,7 @@ interface Traveller {
 	out?: number;
 }
 
-/** An army at sea. Its flagship is a mesh of its own, see ARMY_SHIP; here are the ships that follow it, and the wakes. */
+/** An army at sea. Its flagship is a mesh of its own, see ARMY_SHIP; here are the ships that follow it. */
 export interface Fleet {
 	x: number;
 	z: number;
@@ -222,7 +222,6 @@ export class MapTraffic {
 	private _flocks: Flock[] = [];
 	private _tracks: Track[];
 	private _shipCrowds: Crowd[];
-	private _wakeCrowd: Crowd;
 	private _cartCrowd: Crowd;
 	private _riderCrowd: Crowd;
 	private _pilgrimCrowd: Crowd;
@@ -234,7 +233,6 @@ export class MapTraffic {
 	private _shadowCrowd: Crowd;
 	private _materials: Material[] = [];
 	private _wind: WindPlugin;
-	private _wake: StandardMaterial;
 	private _shade: StandardMaterial;
 	/** How many of all travellers are out in this season, and how fast they get on. */
 	private _share = { ships: 1, carts: 1, riders: 1, pilgrims: 1, flocks: 1 };
@@ -274,33 +272,22 @@ export class MapTraffic {
 		flat.emissiveColor = Color3.White();
 		flat.backFaceCulling = false;
 		flat.disableDepthWrite = true;
-		// foam behind a ship, or in winter the dark channel it breaks through the ice
-		this._wake = flat.clone("SC_TrafficWake");
 		this._shade = flat;
-		this._materials.push(solid, flat, this._wake);
+		this._materials.push(solid, flat);
 		this._wind = new WindPlugin(solid);
 
-		const wake = new Model()
-			.face([1, 1, 1], [[-9, 0, 26], [-34, 0, -92], [-16, 0, -100], [-6, 0, -20]], [0.5, 0, 0, 0.4])
-			.face([1, 1, 1], [[9, 0, 26], [34, 0, -92], [16, 0, -100], [6, 0, -20]], [0.5, 0, 0, 0.4])
-			.face([1, 1, 1], [[-7, 0, -24], [-10, 0, -78], [10, 0, -78], [7, 0, -24]], [0.42, 0, 0, 0.42])
-			// foam curling off the bow and along the sides
-			.face([1, 1, 1], [[0, 0, 43], [-9, 0, 30], [-16, 0, 16], [-7, 0, 26]], [0.85, 0.7, 0, 0.6])
-			.face([1, 1, 1], [[0, 0, 43], [9, 0, 30], [16, 0, 16], [7, 0, 26]], [0.85, 0.7, 0, 0.6])
-			.build("TrafficWakes", scene, this._wake, true);
 		const cart = wagon(scene, solid);
 		const birds = gull(scene, solid);
 		const ring = Array.from({ length: 12 }, (_, i) => [Math.cos((i / 6) * Math.PI) * 13, 0, Math.sin((i / 6) * Math.PI) * 22]);
 		const shadow = new Model();
 		ring.forEach((p, i) => shadow.face([0.08, 0.06, 0.1], [[0, 0, 0], p, ring[(i + 1) % 12]], [0.5, 0, 0]));
 		const shadows = shadow.build("TrafficShadows", scene, flat, true);
-		wake.alphaIndex = shadows.alphaIndex = 1001; // over the sea sheet
+		shadows.alphaIndex = 1001; // over the sea sheet
 
 		this._shipCrowds = [galleon(scene, solid), xebec(scene, solid)].map((mesh) => new Crowd(mesh, this._ships.length + FLEETS * MOST_ESCORTS));
 		this._flagship = galleon(scene, solid);
 		this._flagship.name = ARMY_SHIP;
 		this._flagship.isVisible = false; // only its instances are seen
-		this._wakeCrowd = new Crowd(wake, this._ships.length + FLEETS * (MOST_ESCORTS + 1));
 		this._cartCrowd = new Crowd(cart, this._carts.length);
 		this._riderCrowd = new Crowd(rider().build("TrafficRiders", scene, solid), this._riders.length);
 		this._pilgrimCrowd = new Crowd(pilgrims().build("TrafficPilgrims", scene, solid), this._pilgrims.length);
@@ -312,18 +299,17 @@ export class MapTraffic {
 	}
 
 	private get _crowds(): Crowd[] {
-		return [...this._shipCrowds, this._wakeCrowd, this._cartCrowd, this._riderCrowd, this._pilgrimCrowd, this._lighterCrowd, ...this._birdCrowds, this._shadowCrowd];
+		return [...this._shipCrowds, this._cartCrowd, this._riderCrowd, this._pilgrimCrowd, this._lighterCrowd, ...this._birdCrowds, this._shadowCrowd];
 	}
 
 	/** Spring, summer, autumn and winter, see seasonOf: few sail through ice or travel through snow, and most birds fly south. */
 	public set season({ x: spring, z: autumn, w: winter }: Vector4) {
-		const share = winter, before = this._share.ships;
+		const before = this._share.ships;
 		this._share = { ships: 1 - 0.84 * winter - 0.2 * autumn, carts: 1 - 0.65 * winter - 0.1 * autumn, riders: 1 - 0.5 * winter, pilgrims: 1 - 0.85 * winter - 0.3 * autumn, flocks: 1 - 0.7 * winter };
 		// another game was loaded: start with the traffic of its season
 		if (Math.abs(this._share.ships - before) > 0.005) for (const one of [...this._ships, ...this._carts, ...this._riders, ...this._pilgrims]) one.out = undefined;
 		// ice and snow slow everyone down, and so does the mud of the thaw
 		this._pace = { sea: 1 - 0.4 * winter, land: 1 - 0.3 * winter - 0.1 * spring };
-		this._wake.emissiveColor.set(1 - 0.88 * share, 1 - 0.76 * share, 1 - 0.68 * share);
 	}
 
 	public update(dt: number, sim: Simulation, height: number, focusX: number, focusZ: number): void {
@@ -362,10 +348,7 @@ export class MapTraffic {
 			const afloat = GROUND + (bow + stern) / 2;
 			this._shipCrowds[kind].add(x, afloat + Math.sin(this._time * 1.3 + sway) * 0.9 * size * (1 - swell.share * 0.7), z, yaw, size, Math.sin(this._time * 0.9 + sway) * 0.05, Math.sin(this._time * 1.3 + sway + 1.2) * 0.025 * (1 - swell.share * 0.6) - Math.atan2(bow - stern, 44 * size));
 			this._shadowCrowd.add(x + this._slant.x * 26 * size, afloat + 0.5, z + this._slant.z * 26 * size, yaw, size * 1.5);
-			if (!stay) {
-				this._wakeCrowd.add(x, afloat + 0.6, z, yaw, size);
-				return;
-			}
+			if (!stay) return;
 			// at anchor: a lighter rows the cargo to the pier and comes back for more
 			const pier = track.piers[gone === 0 ? 0 : 1];
 			if (!pier) return;
@@ -385,7 +368,6 @@ export class MapTraffic {
 				if (i && landHeight(sx, sz) > 0.5) continue;
 				const y = GROUND + swell.lift(sx, sz), s = i ? size * 0.85 : size;
 				if (i) this._shipCrowds[i % 2].add(sx, y + Math.sin(this._time * 1.3 + i * 2) * 0.9 * s, sz, yaw, s, Math.sin(this._time * 0.9 + i * 2) * 0.05);
-				this._wakeCrowd.add(sx, y + 0.6, sz, yaw, s);
 				this._shadowCrowd.add(sx + this._slant.x * 26 * s, y + 0.5, sz + this._slant.z * 26 * s, yaw, s * 1.5);
 			}
 		}

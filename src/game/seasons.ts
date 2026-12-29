@@ -39,6 +39,12 @@ export function seasonOf(day: number, out: Vector4): Vector4 {
 /** How many of the wild plants have withered, 0..1, for the winter part of seasonOf. */
 export const withered = (winter: number): number => Math.max(0, Math.min(1, winter * 1.5 - 0.15));
 
+/** How many leaves the trees and hedges have shed, 0..1: some in late autumn, the rest as winter comes. */
+export const shed = (season: Vector4): number => {
+	const late = Math.max(0, Math.min(1, (season.z - 0.75) / 0.25));
+	return Math.max(Math.min(1, season.w * 1.9), late * late * (3 - 2 * late) * 0.3);
+};
+
 /** What the sheet over the map and the models standing on it have in common. Needs scTime, scSeason, scHalf and scClimate. */
 export const WEATHER_GLSL = `
 float scHash(vec2 p) {
@@ -153,6 +159,7 @@ export class SeasonPlugin extends MaterialPluginBase {
 	// fruit trees have a green of their own, see BLOSSOM in town-models.ts: white and pink in spring
 	float fruit = step(0.999, hue.g) * step(0.61, hue.r) * step(hue.r, 0.672);
 	float pick = vScPick;
+	float twig = 0.0;
 #if defined(SCWILD) && SCWILD > 0
 	// one plant after another withers, and comes back in spring
 	float gone = step(pick, clamp(scSeason.w * 1.5 - 0.15, 0.0, 1.0));
@@ -164,12 +171,21 @@ export class SeasonPlugin extends MaterialPluginBase {
 		vec2 texel = vDiffuseUV * 2048.0;
 		vec2 tx = dFdx(texel), ty = dFdy(texel);
 		float level = max(0.0, 0.5 * log2(max(dot(tx, tx), dot(ty, ty))));
-		// most leaves fall in late autumn and come back in spring
-		float fallen = step(scHash(floor(vDiffuseUV * 170.0) + floor(pick * 64.0)), (leaf + fruit) * max(min(0.72, scSeason.w * 1.9), smoothstep(0.75, 1.0, scSeason.z) * 0.3));
+		// the bare boughs between the leaves have a place of their own on the sheet, see BOUGHS in foliage.ts
+#if SCWILD == 0
+		twig = step(0.75, vDiffuseUV.x) * step(0.125, vDiffuseUV.y) * step(vDiffuseUV.y, 0.25);
+#endif
+		// leaves fall in late autumn and come back in spring; shrubs keep some until they wither, see SCWILD
+#if SCWILD == 1
+		float most = 0.72;
+#else
+		float most = 1.0;
+#endif
+		float fallen = step(scHash(floor(vDiffuseUV * 170.0) + floor(pick * 64.0)), (leaf + fruit) * max(min(most, scSeason.w * 1.9), smoothstep(0.75, 1.0, scSeason.z) * 0.3));
 #if SCWILD == 2
 		if (baseColor.a < 0.15) discard;
 #else
-		if (baseColor.a * (1.0 + level * 0.3) * (1.0 - fallen) < 0.42) discard;
+		if (twig > 0.5 ? baseColor.a < mix(0.36, 0.1, min(level / 4.0, 1.0)) : baseColor.a < 0.2 || baseColor.a * (1.0 + level * 0.3) * (1.0 - fallen) < 0.42) discard;
 #endif
 	}
 #endif
@@ -180,11 +196,32 @@ export class SeasonPlugin extends MaterialPluginBase {
 	baseColor.rgb = mix(baseColor.rgb, vec3(0.72, 0.58, 0.42) * light, leaf * scSeason.w * 0.8);
 	baseColor.rgb = mix(baseColor.rgb, vec3(1.1, 0.8, 0.42) * light, grass * max(scSeason.z, scSeason.y * 0.6) * 0.6);
 	baseColor.rgb = mix(baseColor.rgb, vec3(0.78, 1.12, 0.45) * light, (leaf + grass) * scSeason.x * 0.35);
+#if !defined(SCKEYED)
+	{
+		// close up, stone, wood, plaster and thatch have a grain, pits and streaks where water has run down
+		vec3 ax = dFdx(vPositionW), ay = dFdy(vPositionW);
+		float near = 1.0 - smoothstep(0.45, 1.6, max(length(ax), length(ay)));
+		if (near > 0.0) {
+			vec3 side = abs(normalW);
+			vec2 q = side.y > 0.6 ? vPositionW.xz : side.x > side.z ? vPositionW.zy : vPositionW.xy;
+			float grain = scNoise(q / 0.8) * 0.45 + scNoise(q / 2.1 + 7.0) * 0.35 + scNoise(q / 5.5 + 3.0) * 0.2;
+			float streak = scNoise(vec2(q.x / 2.4, q.y / 19.0 + 5.0)) * (1.0 - smoothstep(0.3, 0.7, side.y));
+			baseColor.rgb *= 1.0 + near * ((grain - 0.5) * 0.42 - max(0.0, streak - 0.55) * 0.55);
+			vec3 across = cross(ay, normalW), along = cross(normalW, ax);
+			float area = dot(ax, across);
+			vec3 tilt = -sign(area) * (dFdx(grain) * across + dFdy(grain) * along) * 0.9 * near / max(abs(area), 0.0001);
+			normalW = normalize(normalW + tilt * min(1.0, 0.55 / max(length(tilt), 0.0001)));
+		}
+	}
+#endif
 	// rain darkens walls and leaves; roofs and stones shine at a flat angle
 	float wet = scWet(vPositionW.xz);
 	baseColor.rgb *= 1.0 - 0.34 * wet;
 	float glance = 1.0 - max(dot(viewDirectionW, normalW), 0.0);
 	baseColor.rgb += scSky(vPositionW.xz) * wet * max(normalW.y, 0.0) * (0.05 + 0.55 * glance * glance * glance);
+	// the sun comes back from what is wet
+	vec3 toSun = normalize(vec3(scSun.x, 620.0, scSun.y));
+	baseColor.rgb += vec3(1.0, 0.94, 0.82) * wet * scSun.z * pow(max(dot(normalW, normalize(toSun + viewDirectionW)), 0.0), 42.0) * 0.6 * (1.0 - scCloud(vPositionW.xz));
 	float snow = scSnow(vPositionW.xz) * smoothstep(0.05, 0.5, normalW.y);
 #if defined(SCKEYED)
 	// snow lies on twigs and needles in clumps, and the dark of the tree shows between them
@@ -192,14 +229,18 @@ export class SeasonPlugin extends MaterialPluginBase {
 #if SCWILD == 2
 	snow *= 0.55;
 #endif
+	snow *= 1.0 - 0.45 * twig;
 	snow *= smoothstep(0.30, 0.62, clump * 0.75 + light * 0.55);
 	baseColor.rgb = mix(baseColor.rgb, vec3(0.86, 0.91, 0.98) * clamp(0.62 + light * 0.9, 0.0, 1.05), snow * 0.84);
 #else
 	baseColor.rgb = mix(baseColor.rgb, vec3(0.9, 0.94, 1.0), snow * 0.88);
 #endif
-#if defined(SCWILD) && SCWILD == 2
+#if defined(SCWILD) && SCWILD != 1
 	// thin twigs cover only a part of what is behind them
-	baseColor.rgb = mix(baseColor.rgb, mix(vec3(0.44, 0.39, 0.25), vec3(0.80, 0.85, 0.92), scSnow(vPositionW.xz)), (1.0 - smoothstep(0.05, 0.48, baseColor.a)) * 0.65);
+#if SCWILD == 2
+	twig = 1.0;
+#endif
+	baseColor.rgb = mix(baseColor.rgb, mix(vec3(0.44, 0.39, 0.25), vec3(0.80, 0.85, 0.92), scSnow(vPositionW.xz)), twig * (1.0 - smoothstep(0.05, 0.48, baseColor.a)) * 0.65);
 #endif
 	baseColor.rgb *= 1.0 - scCloud(vPositionW.xz) * 0.4;
 }`,

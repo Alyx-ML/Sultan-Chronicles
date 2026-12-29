@@ -5,15 +5,18 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Material } from "@babylonjs/core/Materials/material";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 
+import { RIVERS } from "../data/countryside-data";
 import { BOULDERS, CRAGS, FIRS, GRASS, LEAFY, PALMS, SHRUBS } from "../data/landscape-data";
 import type { Detail } from "./graphics-settings";
 import { HALF_H, HALF_W, LAND_Y, bytesOf, landHeight } from "./relief";
-import { bare, bareShrub, deadDrift, drift, fir, foliage, oak, palm, shrub, wild } from "./foliage";
+import { bare, bareShrub, deadDrift, drift, fir, foliage, oak, palm, reeds, shrub, wild } from "./foliage";
+import { Fades } from "./fades";
 import { rockMaterial } from "./kit";
 import { Rgb, Sculpt } from "./sculpt";
 import { withered } from "./seasons";
 import { MAP_SCALE } from "./sim";
 import { dice } from "./trees";
+import { Waterfalls } from "./waterfalls";
 
 /**
  * The wild part of the land: thick forests around the trees of the scene, copses, shrubs, long grass, fallen rocks and
@@ -32,7 +35,7 @@ type Thing = [x: number, z: number, yaw: number, size: number];
 
 interface Kind {
 	name: string;
-	data: string;
+	data: string | (() => Thing[]);
 	/** Draws one of a few shapes. */
 	model(s: Sculpt, roll: Roll, shape: number): void;
 	/** Distances from the camera between which it is drawn. */
@@ -79,6 +82,24 @@ function brow(x: number, z: number, yaw: number): number {
 	return FOOT + Math.max(5, (back[0] + back[1]) / 2 + 2.5);
 }
 
+/** Beds of reeds along the lower courses of the rivers, thick in some stretches and missing in others. */
+function reedBeds(): Thing[] {
+	const roll = dice(2207), things: Thing[] = [];
+	for (const river of RIVERS) for (let i = 0; i + 5 < river.length; i += 3) {
+		const [ax, ay, aw, bx, by, bw] = river.slice(i, i + 6);
+		const long = Math.hypot(bx - ax, by - ay) || 1, steps = Math.ceil(long / 1.4);
+		for (let k = 0; k < steps; k++) for (const side of [-1, 1]) {
+			const t = (k + roll()) / steps, half = (aw + (bw - aw) * t) / 2 + 0.5 + roll() * 1.5;
+			const x = (ax + (bx - ax) * t + ((by - ay) / long) * half * side) * MAP_SCALE - HALF_W, z = HALF_H - (ay + (by - ay) * t - ((bx - ax) / long) * half * side) * MAP_SCALE;
+			const bed = Math.sin(x / 130 + side) + Math.sin(z / 170 + 1.3 * side) + Math.sin((x + z) / 61);
+			const land = landHeight(x, z);
+			if (bed < 0.1 || land < 0.8 || land > 75) continue;
+			things.push([x, z, roll() * 6.28, 0.75 + roll() * 0.5]);
+		}
+	}
+	return things;
+}
+
 const KINDS: Kind[] = [
 	{ name: "Firs", data: FIRS, model: (s, roll) => fir(s, roll), from: 0, to: CLOSE, size: 1.08 },
 	{ name: "FarFirs", data: FIRS, model: (s, roll) => fir(s, roll, true), from: CLOSE, to: Infinity, size: 1.08 },
@@ -90,6 +111,8 @@ const KINDS: Kind[] = [
 	{ name: "BareShrubs", data: SHRUBS, model: bareShrub, from: 0, to: 5000, size: 1, of: "bare" },
 	{ name: "LongGrass", data: GRASS, model: drift, from: 0, to: 4200, size: 1, of: "wild", extra: true },
 	{ name: "DeadGrass", data: GRASS, model: deadDrift, from: 0, to: 2600, size: 1, of: "bare", extra: true },
+	{ name: "Reeds", data: reedBeds, model: reeds, from: 0, to: 5500, size: 1, of: "wild" },
+	{ name: "DeadReeds", data: reedBeds, model: deadDrift, from: 0, to: 4000, size: 1.1, of: "bare" },
 	{ name: "Boulders", data: BOULDERS, model: boulder, from: 0, to: 9000, size: 1, of: "rock", foot: (x, z) => LAND_Y + Math.max(landHeight(x, z), 4) },
 	{ name: "Crags", data: CRAGS, model: crag, from: 0, to: Infinity, size: 0.95, of: "rock", foot: brow },
 ];
@@ -97,14 +120,20 @@ const KINDS: Kind[] = [
 export class Scenery {
 	private _meshes: { mesh: Mesh; kind: Kind }[] = [];
 	private _low = false;
+	private _fades = new Fades();
+	private _falls: Waterfalls;
 
-	/** To be made after the land has its shape and before the seasons change the materials. */
 	public constructor(scene: Scene) {
+		this._falls = new Waterfalls(scene, unpack(CRAGS).filter((c) => c[3] > 0.8).map(([x, z, yaw]) => ({ x, z, yaw, top: brow(x, z, yaw) })));
+	}
+
+	/** Sets everything on the land, a piece at a time, after it has its shape and before the seasons change the materials. */
+	public *plant(scene: Scene): Generator<void> {
 		const materials: Record<string, Material> = { trees: foliage(scene), wild: wild(scene), bare: bare(scene), rock: rockMaterial(scene) };
 		const [turn, at, size, matrix] = [new Quaternion(), new Vector3(), new Vector3(), new Matrix()];
-		KINDS.forEach((kind, k) => {
+		for (const [k, kind] of KINDS.entries()) {
 			const blocks = new Map<string, Thing[]>();
-			for (const thing of unpack(kind.data)) {
+			for (const thing of typeof kind.data === "string" ? unpack(kind.data) : kind.data()) {
 				const key = `${Math.floor((thing[0] + HALF_W) / BLOCK)}_${Math.floor((thing[1] + HALF_H) / BLOCK)}`;
 				const block = blocks.get(key);
 				if (block) block.push(thing);
@@ -115,6 +144,7 @@ export class Scenery {
 				kind.model(s, dice(4001 * (Math.floor(k / 2) + 1) + 977 * (shape + 1)), shape);
 				return s;
 			});
+			yield;
 			let count = 0;
 			for (const [key, things] of blocks) {
 				// every block has all shapes in it, each as a mesh of its own
@@ -136,9 +166,10 @@ export class Scenery {
 					this._meshes.push({ mesh, kind });
 					count += mine.length;
 				}
+				yield;
 			}
 			if (!count) console.warn(`Scenery: there are no ${kind.name}`);
-		});
+		}
 	}
 
 	public setDetail(detail: Detail): void {
@@ -146,7 +177,8 @@ export class Scenery {
 	}
 
 	/** Called with the place of the camera and how much of winter there is, 0..1. */
-	public update(eye: Vector3, winter: number): void {
+	public update(eye: Vector3, winter: number, dt: number, time: number): void {
+		this._falls.update(time, eye.y, winter);
 		const dead = withered(winter);
 		for (const { mesh, kind } of this._meshes) {
 			const { centerWorld, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
@@ -155,11 +187,12 @@ export class Scenery {
 			const from = this._low && kind.from === CLOSE ? 0 : kind.from;
 			const grows = kind.of === "wild" ? dead < 1 : kind.of !== "bare" || dead > 0;
 			const shown = grows && away >= from && away < kind.to && !(this._low && (kind.extra || kind.to === CLOSE));
-			if (mesh.isEnabled(false) !== shown) mesh.setEnabled(shown);
+			this._fades.show(mesh, shown, dt, kind.from === CLOSE);
 		}
 	}
 
 	public dispose(): void {
 		for (const { mesh } of this._meshes) mesh.dispose();
+		this._falls.dispose();
 	}
 }

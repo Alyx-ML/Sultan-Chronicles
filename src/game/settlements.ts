@@ -136,6 +136,10 @@ function harbour(s: Sculpt): Window[] {
 		s.surface(rows, (_, c) => shade(PLANK, c ? 1 : 0.7), () => [i ? 1 : -1, 0, 0]);
 		s.surface(rows, () => shade(PLANK, 0.6), () => [i ? -1 : 1, 0.4, 0], 0.4);
 	});
+	for (let i = 0; i < 8; i++) {
+		const [a, b] = [i / 8, (i + 1) / 8].map((t) => [3.4 * Math.pow(Math.sin(Math.PI * lerp(0.16, 1, t)), 0.7) * 0.72, lerp(-8.2, 9.2, t)]);
+		s.flat(shade(PLANK, i % 2 ? 0.7 : 0.8), [[-a[0], 0.7, a[1]], [a[0], 0.7, a[1]], [b[0], 0.7, b[1]], [-b[0], 0.7, b[1]]], [0, 1, 0]);
+	}
 	for (const z of [-4, 1, 5]) s.block(PLANK, [0, 1.6, z], [5, 0.5, 1.6]);
 	s.place();
 	return lamps;
@@ -155,6 +159,7 @@ function buildPorts(ports: AbstractMesh[], material: Material): Window[] {
 	s.pour(source);
 	source.material = material;
 	source.hasVertexAlpha = false;
+	source.receiveShadows = true;
 	for (const port of ports) {
 		port.position.y = WATER;
 		port.rotation.y = seaward(port.position.x, port.position.z);
@@ -217,6 +222,7 @@ export class Towns {
 			const source = shape.pour(new Mesh(name, _scene));
 			source.material = material;
 			source.isPickable = false;
+			source.receiveShadows = true;
 			source.isVisible = false; // only its copies stand on the map
 			source.hasVertexAlpha = false;
 			return { source, masts, reach, light: { name, lamps, halo, matrices: new Float32Array(0), version: 0 } };
@@ -281,6 +287,11 @@ export class Towns {
 	/** Every place where hearths burn. */
 	public get hearths(): { x: number; y: number; z: number; reach: number }[] {
 		return this._towns.map(({ mesh, kind }) => ({ x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, reach: this._kinds[kind].reach * (kind === FORT ? 0.35 : 0.6) }));
+	}
+
+	/** Every place with people in it, see Citizens. */
+	public get quarters(): { x: number; y: number; z: number; yaw: number; size: number; level: number }[] {
+		return this._towns.map(({ mesh, kind }) => ({ x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, yaw: mesh.rotation.y, size: mesh.scaling.x, level: kind }));
 	}
 
 	/** Lets the pennants wave. */

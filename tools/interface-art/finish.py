@@ -32,7 +32,7 @@ sheet.save(art / "icons.webp", quality=90, method=6)
 for n, line, drop, blur in (("medal", 2, 3, 3), ("medal-large", 2, 5, 5), ("frame", 1, 2, 2), ("plaque-left", 1, 5, 4), ("plaque-right", 1, 5, 4), ("dock", 1, 3, 4), ("desk-end", 1, 3, 4), ("arch", 1, 2, 2), ("dial", 2, 5, 4), ("needle", 2, 3, 3), ("primary", 1, 3, 3), ("nameplate", 1, 2, 2)):
     dress(Image.open(raw / f"{n}.png"), line, drop, blur).save(art / f"{n}.webp", quality=90, method=6)
 for i in range(8):
-    dress(Image.open(raw / f"flag-{i}.png"), 2, 5, 5).resize((240, 176), Image.LANCZOS).save(public / f"flag-{i}.webp", quality=90, method=6)
+    dress(Image.open(raw / f"flag-{i}.png"), 2, 5, 5).save(public / f"flag-{i}.webp", quality=90, method=6)
 
 # plain cloth over its contour and shadow, for flags the player designs (src/game/flags.ts)
 bare = Image.open(raw / "flag-cloth.png").convert("RGBA")

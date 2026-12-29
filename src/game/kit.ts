@@ -4,6 +4,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 
+import { packed } from "./packed";
 import buildings from "../data/building-kit.json";
 import folk from "../data/folk-models.json";
 import rocks from "../data/rock-models.json";
@@ -56,6 +57,26 @@ export function partOf(name: string): Part {
 	return parts[name];
 }
 
+/** The same figure with empty hands: scythe and staff are loose pieces of twelve faces each. */
+export function unarmed(name: string): string {
+	const bare = `${name} unarmed`;
+	if (parts[bare]) return bare;
+	const { positions, indices } = parts[name];
+	const root = positions.map((_, i) => i).slice(0, positions.length / 3);
+	const find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i])));
+	const first = new Map<string, number>();
+	root.forEach((_, i) => {
+		const key = positions.slice(i * 3, i * 3 + 3).join();
+		if (first.has(key)) root[find(i)] = find(first.get(key)!);
+		else first.set(key, i);
+	});
+	for (let i = 0; i < indices.length; i += 3) for (const k of [1, 2]) root[find(indices[i])] = find(indices[i + k]);
+	const faces = new Map<number, number>();
+	for (let i = 0; i < indices.length; i += 3) faces.set(find(indices[i]), (faces.get(find(indices[i])) ?? 0) + 1);
+	parts[bare] = { ...parts[name], indices: indices.filter((i) => faces.get(find(i)) !== 12) };
+	return bare;
+}
+
 export function patchOf(name: string, kit: Kit): Patch | undefined {
 	return patches[kit][name];
 }
@@ -73,7 +94,9 @@ export function folkMaterial(scene: Scene): StandardMaterial {
 
 /** Leaves are cut out of their pictures. The seasons need to know them by the colour of the model, see seasons.ts. */
 export function foliageMaterial(scene: Scene, herbs = false): StandardMaterial {
-	return cutOut(pictured(scene, herbs ? HERB_MATERIAL : FOLIAGE_MATERIAL, "foliage"));
+	const material = cutOut(pictured(scene, herbs ? HERB_MATERIAL : FOLIAGE_MATERIAL, "foliage"));
+	material.alphaCutOff = 0.08; // bare twigs are faint from afar
+	return material;
 }
 
 export const wildMaterial = (scene: Scene): StandardMaterial => cutOut(pictured(scene, WILD_MATERIAL, "foliage"));
@@ -101,13 +124,13 @@ function pictured(scene: Scene, name: string, kit: Kit | "winter"): StandardMate
 	material.diffuseColor = Color3.White();
 	material.specularColor = Color3.Black();
 	const picture = (file: string) => {
-		const texture = new Texture(`/models/${file}`, scene, false, true, Texture.TRILINEAR_SAMPLINGMODE);
+		const texture = packed(`/models/${file}`, scene);
 		texture.wrapU = texture.wrapV = Texture.CLAMP_ADDRESSMODE;
 		texture.anisotropicFilteringLevel = 8;
 		return texture;
 	};
-	material.diffuseTexture = picture(`${kit}.webp`);
-	if (kit !== "winter") material.bumpTexture = picture(`${kit}-normal.webp`);
+	material.diffuseTexture = picture(kit);
+	if (kit !== "winter") material.bumpTexture = picture(`${kit}-normal`);
 	else material.bumpTexture = null;
 	return material;
 }

@@ -2,6 +2,7 @@ import "@babylonjs/core/Culling/ray";
 import "@babylonjs/core/Meshes/instancedMesh";
 import "@babylonjs/core/Rendering/outlineRenderer"; // draws the province highlight
 
+import { WarmUp } from "../game/warm-up";
 import { Scene } from "@babylonjs/core/scene";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
@@ -34,15 +35,18 @@ import { swell } from "../game/waves";
 import { RealmBand } from "../game/realm-band";
 import { Scenery } from "../game/scenery";
 import { Towns } from "../game/settlements";
-import { Country } from "../game/country";
+import { BURNT, Country } from "../game/country";
+import { Citizens } from "../game/citizens";
 import { Life } from "../game/life";
 import { Campaign, Post } from "../game/campaign";
 import { plantTrees } from "../game/trees";
 import { onTheWay } from "../game/crossings";
 import { ARMY_SHIP, MapTraffic, trueSize, type Fleet } from "../game/map-traffic";
 import { groundPictures } from "../game/ground";
+import { slim } from "../game/lean";
 import { Meadow } from "../game/meadow";
 import { GameState, MapMode, PactKind, PanelId, uiState } from "../game/ui-state";
+import { heading } from "../game/heading";
 
 /** How long a day lasts at each speed: a second is 1, 5 or 15 minutes, 1 hour or 6 hours. Goes with MINUTES in hud.tsx. */
 const MS_PER_DAY = [0, 1440000, 288000, 96000, 24000, 4000];
@@ -51,9 +55,16 @@ const WEATHER_PACE = [0, 1, 1, 1.3, 2, 4];
 /** Average colour of the painted land under the tints. */
 const TERRAIN = [0.45, 0.43, 0.25];
 const MARKER_Y = 20;
+/** Time a frame spends on building the map, in milliseconds, and the part of the loading bar that this fills. */
+const BUILD_SHARE = 16, BUILT = 0.4;
+/** Layer mask of a camera that shows everything, as Babylon sets it. */
+const SEES_ALL = 0x0fffffff;
 
 const MAP_MODES: MapMode[] = ["political", "diplomatic", "development", "terrain"];
+/** Of the view with Q and E, in radians a second. */
+const TURN_SPEED = 1.5;
 const PANEL_KEYS: Record<string, PanelId> = { r: "realm", a: "armies", d: "diplomacy", c: "wars", l: "ledger", h: "chronicle" };
+const NOTHING_BURNT = new Array<number>(BURNT * 4).fill(0);
 const UNPAUSE_HINT = "Paused. Press Space to let time flow.";
 
 interface ArmyView {
@@ -97,6 +108,7 @@ export default class StrategyGame implements IScript {
 	private _towns: Towns | null = null;
 	private _country: Country | null = null;
 	private _life: Life | null = null;
+	private _citizens: Citizens | null = null;
 	private _campaign: Campaign | null = null;
 	private _graphics: Graphics | null = null;
 	private _season = new Vector4(0, 0, 0, 0);
@@ -134,6 +146,10 @@ export default class StrategyGame implements IScript {
 	private _scenery: Scenery | null = null;
 	private _meadow: Meadow | null = null;
 	private _airTime = 0;
+	/** While the map is still being put together. */
+	private _building: Generator<number | void> | null = null;
+	/** Behind the loading screen everything is drawn once. */
+	private _warmUp: WarmUp | null = null;
 	private _winnerShown = false;
 	private _fallShown = false;
 	private _offerCooldown = new Map<number, number>();
@@ -147,6 +163,8 @@ export default class StrategyGame implements IScript {
 	private _focusX = 0;
 	private _focusZ = 0;
 	private _height = 9000;
+	/** How fast the view turns, eased so that it starts and stops softly. */
+	private _turning = 0;
 	private _targetHeight = 9000;
 	private _keys = new Set<string>();
 	private _flyTo: { x: number; z: number } | null = null;
@@ -191,22 +209,64 @@ export default class StrategyGame implements IScript {
 
 		this._scene.getMeshByName("ShippingLanes")?.setEnabled(false); // hidden for now; ships and sea crossings still follow them
 
-		shapeLand(this._scene);
+		uiState.warmth = 0;
+		// nothing is drawn of a map that is only half there
+		this._scene.renderTargetsEnabled = this._scene.postProcessesEnabled = false;
+		this._camera.layerMask = 0;
+		this._building = this._layOut(this._camera);
+	}
+
+	/** Goes on with the building for as long as fits in a frame, so that the loading screen keeps moving. */
+	private _goOn(steps: Generator<number | void>): void {
+		const until = performance.now() + BUILD_SHARE;
+		do {
+			const { done, value } = steps.next();
+			if (value) uiState.warmth = value * BUILT;
+			if (!done) continue;
+			this._building = null;
+			this._scene.renderTargetsEnabled = this._scene.postProcessesEnabled = true;
+			this._camera!.layerMask = SEES_ALL;
+			break;
+		} while (performance.now() < until);
+		uiState.notify();
+	}
+
+	/** Puts everything on the map, in steps. Now and then a step says how much is done, 0..1. */
+	private *_layOut(camera: UniversalCamera): Generator<number | void> {
+		yield* shapeLand(this._scene);
+		yield 0.4;
 		plantTrees(this._scene);
+		yield;
 		this._realmBand = new RealmBand(this._scene, this._provinceMeshes, this._realmMaterials);
+		yield;
 		// all of these copy materials and models before the seasons change them
 		this._towns = new Towns(this._scene, this._sim);
+		yield 0.45;
 		this._country = new Country(this._scene);
+		yield;
+		yield* this._country.settle(this._scene);
+		yield 0.6;
 		this._scenery = new Scenery(this._scene);
+		yield* this._scenery.plant(this._scene);
+		yield 0.7;
 		this._campaign = new Campaign(this._scene, this._towns);
+		yield* this._campaign.muster();
+		yield 0.8;
 		this._traffic = new MapTraffic(this._scene); // before the seasons change the material it copies
+		yield;
 		this._life = new Life(this._scene, [...this._towns.hearths, ...this._country.hearths], this._country.orchards);
+		yield;
+		this._citizens = new Citizens(this._scene, [...this._towns.quarters, ...this._country.quarters]);
+		yield;
 		this._atmosphere = new Atmosphere(this._scene, [...this._towns.lights, ...this._country.lights]);
 		if (this._atmosphere.climate) this._country.climate = this._atmosphere.climate;
+		yield 0.9;
 		this._meadow = new Meadow(this._scene, groundPictures(this._scene).cover);
-		this._graphics = new Graphics(this._scene, this._camera, (detail) => {
-			for (const part of [this._atmosphere, this._meadow, this._scenery, this._country, this._life, this._campaign]) part?.setDetail(detail);
+		yield;
+		this._graphics = new Graphics(this._scene, camera, (detail) => {
+			for (const part of [this._atmosphere, this._meadow, this._scenery, this._country, this._life, this._citizens, this._campaign]) part?.setDetail(detail);
 		});
+		yield;
 		this._labels = new MapLabels(this._scene);
 		this._realmNames = new RealmNames(this._scene, this._sim);
 		const capitals = new Set(this._sim.realms.map((r) => this._sim.capitalOf(r.id)));
@@ -217,11 +277,17 @@ export default class StrategyGame implements IScript {
 			this._provinceLabels.push(city ? null : this._labels.name(mesh, p.data.name, 14, "#f3ecdc", 24));
 		}
 
+		yield;
 		this._refreshMap();
+		yield;
+		// by a harbour, where there is some of everything
+		const harbour = this._sim.provinces.find((p) => p.data.ports > 0 && p.data.cities > 0) ?? this._sim.provinces[0];
+		this._focusX = this._worldX(harbour.data.x);
+		this._focusZ = this._worldZ(harbour.data.y);
 		this._updateCamera(1);
-		this._showStart();
+		this._warmUp = new WarmUp(this._scene);
 		window.addEventListener("blur", this._onBlur);
-		window.addEventListener("pagehide", this._autosave);
+		window.addEventListener("pagehide", this._onLeave);
 		// on the window, not the canvas: shortcuts must keep working after a click on a panel
 		window.addEventListener("keydown", this._onKeyDown);
 		window.addEventListener("keyup", this._onKeyUp);
@@ -231,11 +297,14 @@ export default class StrategyGame implements IScript {
 	}
 
 	public onUpdate(): void {
+		if (this._building) this._goOn(this._building);
+		if (this._building) return;
 		if (!this._labels) {
 			return;
 		}
 		const elapsed = this._scene.getEngine().getDeltaTime();
-		this._graphics?.update(elapsed);
+		if (this._warmUp) this._height = this._targetHeight = this._warmUp.height;
+		else this._graphics?.update(elapsed);
 		const dt = Math.min(100, elapsed);
 
 		if (this._started && this._speed > 0 && !uiState.blocked) {
@@ -269,21 +338,35 @@ export default class StrategyGame implements IScript {
 			this._refreshIn = 200;
 			this._refreshUI();
 		}
+		if (this._warmUp) this._warm(this._warmUp);
+	}
+
+	private _warm(warmUp: WarmUp): void {
+		const done = warmUp.step();
+		uiState.warmth = done ? 1 : BUILT + (1 - BUILT) * warmUp.progress;
+		uiState.notify();
+		if (!done) return;
+		slim(this._scene);
+		this._warmUp = null;
+		this._height = this._targetHeight = 9000;
+		this._focusX = this._focusZ = 0;
+		void this._showStart();
 	}
 
 	public onStop(): void {
+		this._building = this._warmUp = null;
 		this._scene.onPointerObservable.removeCallback(this._onPointer);
 		window.removeEventListener("keydown", this._onKeyDown);
 		window.removeEventListener("keyup", this._onKeyUp);
 		window.removeEventListener("blur", this._onBlur);
-		window.removeEventListener("pagehide", this._autosave);
+		window.removeEventListener("pagehide", this._onLeave);
 		this._canvas?.removeEventListener("pointerleave", this._onPointerLeave);
-		this._autosave();
+		this._onLeave();
 		this._graphics?.dispose();
 		this._graphics = null;
-		for (const part of [this._traffic, this._life, this._campaign, this._country, this._towns, this._scenery, this._meadow, this._realmBand]) part?.dispose();
+		for (const part of [this._traffic, this._life, this._citizens, this._campaign, this._country, this._towns, this._scenery, this._meadow, this._realmBand]) part?.dispose();
 		this._scenery = this._meadow = this._realmBand = null;
-		this._traffic = this._life = this._campaign = this._country = this._towns = null;
+		this._traffic = this._life = this._citizens = this._campaign = this._country = this._towns = null;
 		this._atmosphere?.dispose();
 		this._atmosphere = null;
 		this._realmNames?.dispose();
@@ -423,6 +506,10 @@ export default class StrategyGame implements IScript {
 		if (this._started && this._sim.realms[this._sim.player]?.alive) storeGame(this._sim);
 	};
 
+	private _onLeave = (): void => {
+		if (this._started && this._sim.realms[this._sim.player]?.alive) storeGame(this._sim, true);
+	};
+
 	private _onBlur = (): void => {
 		// key releases are not reported to an unfocused window: without this the map keeps scrolling
 		this._keys.clear();
@@ -447,14 +534,17 @@ export default class StrategyGame implements IScript {
 	private _returnToTitle(): void {
 		this._autosave();
 		this._started = false;
+		this._turning = 0;
+		heading.set(0); // the title screen shows the whole map the right way up
 		this._useSimulation(new Simulation());
 		uiState.reset();
 		this._setMapMode("political");
-		this._showStart();
+		void this._showStart();
 	}
 
-	private _showStart(): void {
-		this._saved = loadGame();
+	private async _showStart(): Promise<void> {
+		this._saved = await loadGame();
+		if (!this._labels || this._started) return; // stopped in the meantime
 		uiState.game = this._view;
 		const largest = this._sim.realms.reduce((best, r) => (this._sim.ownedCount(r.id) > this._sim.ownedCount(best.id) ? r : best));
 		this._previewRealm(this._saved ? this._saved.player : largest.id);
@@ -634,14 +724,24 @@ export default class StrategyGame implements IScript {
 		return ray.origin.add(ray.direction.scale(-ray.origin.y / ray.direction.y));
 	}
 
+	/** Moves the view to the right and ahead, as the player sees it. */
+	private _pan(right: number, ahead: number): void {
+		const { x, y } = heading.ahead;
+		this._focusX += right * y + ahead * x;
+		this._focusZ += ahead * y - right * x;
+	}
+
 	private _updateCamera(dt: number): void {
 		const pan = this._height * 0.0011 * dt * this._panSpeed;
 		if (this._started) {
-			if (["w", "s", "q", "e", "arrowup", "arrowdown", "arrowleft", "arrowright"].some((k) => this._keys.has(k))) this._zoomAt = this._flyTo = null;
-			if (this._keys.has("w") || this._keys.has("arrowup")) this._focusZ += pan;
-			if (this._keys.has("s") || this._keys.has("arrowdown")) this._focusZ -= pan;
-			if (this._keys.has("q") || this._keys.has("arrowleft")) this._focusX -= pan;
-			if (this._keys.has("e") || this._keys.has("arrowright")) this._focusX += pan;
+			if (["w", "s", "arrowup", "arrowdown", "arrowleft", "arrowright"].some((k) => this._keys.has(k))) this._zoomAt = this._flyTo = null;
+			const held = (a: string, b = a) => Number(this._keys.has(a) || this._keys.has(b));
+			this._pan((held("arrowright") - held("arrowleft")) * pan, (held("w", "arrowup") - held("s", "arrowdown")) * pan);
+			const turn = uiState.blocked ? 0 : held("e") - held("q");
+			if (turn) this._zoomAt = null; // it would turn around the pointer instead of the middle
+			this._turning += (turn * TURN_SPEED - this._turning) * (1 - Math.exp(-dt * 0.012));
+			if (!turn && Math.abs(this._turning) < 0.01) this._turning = 0;
+			if (this._turning) heading.set(heading.turn + (this._turning * dt) / 1000);
 		}
 		if (this._flyTo) {
 			const t = 1 - Math.exp(-dt * 0.009);
@@ -686,15 +786,17 @@ export default class StrategyGame implements IScript {
 		const back = this._setback(height);
 		const lens = Math.tan(camera.fov / 2);
 		const pitch = Math.atan2(height, back);
-		/** Ground distance from the focus point to what is seen at a screen height (0 = top, 1 = bottom), northwards. */
+		/** Ground distance from the focus point to what is seen at a screen height (0 = top, 1 = bottom), straight ahead. */
 		const reach = (screenY: number) => height / Math.tan(pitch + Math.atan((screenY * 2 - 1) * lens)) - back;
 		const halfW = (worldData.width * MAP_SCALE) / 2;
 		const halfH = (worldData.height * MAP_SCALE) / 2;
-		const side = Math.max(0, halfW - Math.hypot(height, back) * 2 * lens * this._scene.getEngine().getAspectRatio(camera) * 0.26);
-		const north = Math.max(0, halfH - reach(this._started ? 0.07 : 0));
-		const south = Math.min(0, -halfH - reach(this._started ? 0.7 : 1));
-		this._focusX = Math.max(-side, Math.min(side, this._focusX));
-		this._focusZ = Math.max(south, Math.min(north, this._focusZ));
+		const side = Math.hypot(height, back) * 2 * lens * this._scene.getEngine().getAspectRatio(camera) * 0.26;
+		const front = reach(this._started ? 0.07 : 0), behind = -reach(this._started ? 0.7 : 1);
+		const { x, y } = heading.ahead;
+		/** How far the view reaches to one side of the map, given how much that side lies ahead and across. */
+		const seen = (ahead: number, across: number) => Math.abs(ahead) * (ahead > 0 ? front : behind) + Math.abs(across) * side;
+		this._focusX = Math.max(Math.min(0, seen(-x, y) - halfW), Math.min(Math.max(0, halfW - seen(x, y)), this._focusX));
+		this._focusZ = Math.max(Math.min(0, seen(-y, x) - halfH), Math.min(Math.max(0, halfH - seen(y, x)), this._focusZ));
 	}
 
 	private _placeCamera(): void {
@@ -704,8 +806,9 @@ export default class StrategyGame implements IScript {
 		const near = Math.max(0, Math.min(1, (this._minHeight - this._height) / (this._minHeight - CLOSEST)));
 		const back = this._setback(this._height);
 		const land = near ? near * highestLand(this._focusX, this._focusZ, 60) : 0;
-		const y = Math.max(this._height + land, near ? near * (highestLand(this._focusX, this._focusZ - back, 60) + 90) : 0);
-		camera.position.set(this._focusX, y, this._focusZ - back);
+		const eyeX = this._focusX - heading.ahead.x * back, eyeZ = this._focusZ - heading.ahead.y * back;
+		const y = Math.max(this._height + land, near ? near * (highestLand(eyeX, eyeZ, 60) + 90) : 0);
+		camera.position.set(eyeX, y, eyeZ);
 		camera.setTarget(new Vector3(this._focusX, land, this._focusZ));
 	}
 
@@ -742,8 +845,7 @@ export default class StrategyGame implements IScript {
 					if (d.button !== 2) {
 						this._zoomAt = this._flyTo = null;
 						const scale = this._centimetersPerPixel();
-						this._focusX -= dx * scale;
-						this._focusZ += dy * scale;
+						this._pan(-dx * scale, dy * scale);
 					}
 					this._setHover(-1, -1);
 				} else this._hover();
@@ -1038,10 +1140,14 @@ export default class StrategyGame implements IScript {
 		const step = Math.max(0, air.time - this._airTime);
 		this._airTime = air.time;
 		this._towns.time = air.time;
-		if (this._towns.update(dt, this._sim)) this._life.kindle([...this._towns.hearths, ...this._country.hearths]);
-		this._country.update(air.time, step, this._height, air.season);
-		this._meadow?.update(air.time, this._height, this._focusX, this._focusZ, air.season);
+		if (this._towns.update(dt, this._sim)) {
+			this._life.kindle([...this._towns.hearths, ...this._country.hearths]);
+			this._citizens?.settle([...this._towns.quarters, ...this._country.quarters]);
+		}
+		this._country.update(air.time, step, dt, this._height, air.season, this._campaign?.burnt ?? NOTHING_BURNT);
+		this._meadow?.update(air.time, this._height, this._focusX, this._focusZ, air.season, this._campaign?.burnt ?? NOTHING_BURNT);
 		this._life.update(step, this._height, this._focusX, this._focusZ, air.season, air.dark);
+		this._citizens?.update(air.time, this._height, this._focusX, this._focusZ, air.season.w, (x) => air.darkAt(x));
 		const posts: Post[] = [];
 		for (const army of this._sim.armies) {
 			const view = this._armyViews.get(army.id);
@@ -1049,7 +1155,7 @@ export default class StrategyGame implements IScript {
 		}
 		this._campaign?.update(dt, this._sim, posts, this._height, this._speed > 0 && !uiState.blocked, { hours: this._sim.hour + this._hourPart, dark: air.dark, winter: air.season.w, snowAt: (x, z) => air.snowAt(x, z) });
 		this._realmBand?.see(this._height);
-		this._scenery?.update(this._camera!.position, air.season.w);
+		this._scenery?.update(this._camera!.position, air.season.w, dt, air.time);
 	}
 
 	private _pool(template: string, points: { x: number; z: number; scale: number }[]): void {

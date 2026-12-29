@@ -15,6 +15,8 @@ import { HALF_H, HALF_W, LAND_Y, landHeight } from "./relief";
 import { CLOUD_GLSL, WEATHER_GLSL } from "./seasons";
 import { cloudSun } from "./sun";
 import { dice } from "./trees";
+import { BURNT } from "./country";
+import { heading } from "./heading";
 
 /**
  * Standing grass and corn around the place the player looks at. The same few thousand tufts are laid out anew around
@@ -38,11 +40,13 @@ attribute vec2 uv; // how far up the picture, and a number for the whole tuft
 attribute vec2 uv2; // two more numbers of its own
 uniform mat4 viewProjection;
 uniform vec4 around; // middle of the square, its side, how tall everything stands
+uniform vec2 ahead; // the way the player looks
 uniform vec2 size; // of a tuft: half its width, its height
 uniform vec4 scSeason;
 uniform vec4 scSun;
 uniform vec2 scHalf;
 uniform float scTime;
+uniform vec4 burnt[${BURNT}];
 uniform highp sampler2D heights;
 uniform sampler2D growth;
 uniform sampler2D scCover;
@@ -86,7 +90,16 @@ void main(void) {
 	float few = min(0.985, mix(0.70, 0.90, snow) + 0.16 * (0.5 - big) + 0.12 * (0.5 - mid));
 	stands *= mix(1.0 - step(uv2.x, 1.2 * snow), step(few, uv2.x), dead);
 	grass = mix(grass, size.y * mix(1.25, 0.95, step(2.5, kind)) * (0.75 + 0.5 * mid), dead);
-	float tall = mix(grass, ear, corn) * (1.0 - 0.35 * snow * (1.0 - dead)) * stands * (0.6 + 0.4 * share) * (0.8 + 0.4 * uv2.y);
+	// where a siege has burnt the fields only charred stubble is left, and new growth comes up tuft by tuft
+	float fire = 0.0;
+	for (int i = 0; i < ${BURNT}; i++) {
+		if (burnt[i].w <= 0.0) continue;
+		float far = length(at - burnt[i].xy) / burnt[i].z + (mid - 0.5) * 0.5 + (1.0 - corn) * 0.35;
+		fire = max(fire, burnt[i].w * (1.0 - smoothstep(0.8, 1.0, far)));
+	}
+	fire = step(lot, fire * 1.15 - 0.05);
+	stands *= mix(1.0, step(0.45, uv2.x), fire);
+	float tall = mix(1.0, 0.42, fire) * mix(grass, ear, corn) * (1.0 - 0.35 * snow * (1.0 - dead)) * stands * (0.6 + 0.4 * share) * (0.8 + 0.4 * uv2.y);
 	// the wind runs over the land in gusts
 	float gust = scNoise(at / 150.0 - vec2(scTime * 0.55, scTime * 0.24));
 	float sway = (gust - 0.25) * 0.75 + sin(scTime * 2.3 + uv2.y * 6.28 + at.x * 0.05) * 0.09;
@@ -94,10 +107,10 @@ void main(void) {
 	vec3 p = vec3(at.x, ${(LAND_Y + 4).toFixed(1)} + textureLod(heights, map, 0.0).r, at.y);
 	float wide = size.x * (0.8 + 0.45 * uv2.y) * smoothstep(0.0, 0.3, stands) * mix(1.0, 0.80, dead);
 	float turned = (uv.y - 0.5) * 0.6;
-	p.xz += position.y * wide * vec2(cos(turned), sin(turned));
+	p.xz += position.y * wide * (vec2(ahead.y, -ahead.x) * cos(turned) + ahead * sin(turned));
 	p.x += up * tall * sway * 0.5;
-	// they lean away from the camera, which always looks north and down, and so show their whole height
-	p.z += up * tall * (0.6 + sway * 0.2);
+	// they lean away from the camera, which looks down on them, and so show their whole height
+	p.xz += ahead * up * tall * (0.6 + sway * 0.2);
 	p.y += up * tall;
 	vec4 cell = corn > 0.5 ? vec4(0.5, 0.0, 0.25, 0.20) : seeds > 0.5 ? vec4(0.0, 0.25, 0.25, 0.23) : wisps > 0.5 ? vec4(0.25, 0.25, 0.25, 0.18) : vec4(0.75, 0.0, 0.25, 0.125);
 	cell = mix(cell, vec4(kind * 0.25, 0.0, 0.25, 0.5), dead);
@@ -121,6 +134,7 @@ void main(void) {
 	vec3 stalk = kind < 0.5 ? vec3(0.52, 0.41, 0.28) : kind < 1.5 ? vec3(0.60, 0.49, 0.34) : kind < 2.5 ? vec3(0.50, 0.32, 0.20) : vec3(0.76, 0.64, 0.43);
 	tone = mix(tone, stalk * (0.8 + 0.4 * uv2.y) * (1.0 - 0.3 * scWet(at)), dead);
 	tone = mix(tone, vec3(0.80, 0.85, 0.92), snow * smoothstep(0.16, 0.0, up)); // the foot is snowed in
+	tone = mix(tone, mix(vec3(0.075, 0.066, 0.060), vec3(0.20, 0.17, 0.14), up * uv2.y), fire * (1.0 - snow));
 	vDead = vec2(dead, snow);
 	vColor = tone * (1.0 - scCloud(at) * 0.4);
 }`;
@@ -164,10 +178,11 @@ export class Meadow {
 
 		const plants = foliageMaterial(scene).diffuseTexture, stalks = bareMaterial(scene).diffuseTexture;
 		const shape = this._shape();
+		let drawn: Mesh | null = null; // all layers are the same tufts
 		this._layers = LAYERS.map(({ wide, high }, i) => {
 			const material = new ShaderMaterial(`SultanMeadow${i}`, scene, { vertex: "sultanMeadow", fragment: "sultanMeadow" }, {
 				attributes: ["position", "uv", "uv2"],
-				uniforms: ["viewProjection", "around", "size", "scSeason", "scSun", "scHalf", "scTime"],
+				uniforms: ["viewProjection", "around", "ahead", "size", "scSeason", "scSun", "scHalf", "scTime", "burnt"],
 				samplers: ["plants", "stalks", "heights", "growth", "scCover", "scClimate"],
 			});
 			material.backFaceCulling = false;
@@ -179,8 +194,10 @@ export class Meadow {
 			material.setTexture("scCover", cover);
 			if (climate) material.setTexture("scClimate", climate);
 			material.setVector2("scHalf", new Vector2(HALF_W, HALF_H));
+			material.setArray4("burnt", new Array(BURNT * 4).fill(0));
 			const mesh = new Mesh(`Meadow${i}`, scene);
-			shape.applyToMesh(mesh);
+			if (drawn) drawn.geometry!.applyToMesh(mesh);
+			else shape.applyToMesh((drawn = mesh));
 			mesh.material = material;
 			mesh.isPickable = false;
 			mesh.alwaysSelectAsActiveMesh = true;
@@ -191,16 +208,19 @@ export class Meadow {
 
 	private _shape(): VertexData {
 		const roll = dice(733);
-		const [positions, uvs, uvs2, indices]: number[][] = [[], [], [], []];
+		const count = TUFTS * TUFTS * 4;
+		const [positions, uvs, uvs2] = [3, 2, 2].map((size) => new Float32Array(count * size));
+		const indices = new Uint32Array(TUFTS * TUFTS * 6);
+		let base = 0;
 		for (let j = 0; j < TUFTS; j++) for (let i = 0; i < TUFTS; i++) {
 			const [x, z, own, kind, tall] = [(i + roll()) / TUFTS, (j + roll()) / TUFTS, roll(), roll(), roll()];
-			const base = positions.length / 3;
+			indices.set([base, base + 1, base + 2, base, base + 2, base + 3], (base / 4) * 6);
 			for (const [side, up] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) {
-				positions.push(x, side, z);
-				uvs.push(up, own);
-				uvs2.push(kind, tall);
+				positions.set([x, side, z], base * 3);
+				uvs.set([up, own], base * 2);
+				uvs2.set([kind, tall], base * 2);
+				base++;
 			}
-			indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 		}
 		return Object.assign(new VertexData(), { positions, uvs, uvs2, indices });
 	}
@@ -210,17 +230,19 @@ export class Meadow {
 	}
 
 	/** `x`, `z` is the place in the middle of the view. */
-	public update(time: number, height: number, x: number, z: number, season: Vector4): void {
+	public update(time: number, height: number, x: number, z: number, season: Vector4, burnt: number[]): void {
 		this._layers.forEach(({ mesh, material, around }, i) => {
 			const { side, from, to } = LAYERS[i];
 			const stands = this._low ? 0 : Math.max(0, Math.min(1, (to - height) / (to - from)));
 			if (mesh.isEnabled(false) !== stands > 0) mesh.setEnabled(stands > 0);
 			if (!stands) return;
-			// the view reaches further to the north than to the south
-			material.setVector4("around", around.set(x, z + side * 0.14, side, stands));
+			// the view reaches further ahead than behind
+			material.setVector4("around", around.set(x + heading.ahead.x * side * 0.14, z + heading.ahead.y * side * 0.14, side, stands));
+			material.setVector2("ahead", heading.ahead);
 			material.setVector4("scSeason", season);
 			material.setVector4("scSun", cloudSun);
 			material.setFloat("scTime", time);
+			material.setArray4("burnt", burnt);
 		});
 	}
 

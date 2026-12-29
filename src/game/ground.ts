@@ -11,6 +11,7 @@ import { RawTexture2DArray } from "@babylonjs/core/Materials/Textures/rawTexture
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Vector2, Vector4 } from "@babylonjs/core/Maths/math.vector";
 
+import { fillLayers } from "./packed";
 import { WEATHER_GLSL } from "./seasons";
 import { cloudSun } from "./sun";
 
@@ -19,8 +20,7 @@ import { cloudSun } from "./sun";
  * public/map/ground.webp (tools/terrain/landscape.py) and by how steep the ground is.
  */
 
-const SIDE = 1024;
-/** Layers of public/map/tiles.webp with their mean colours, shown until the picture is there. */
+/** Layers of public/map/tiles.ktx2 with their mean colours, shown until the picture is there. */
 const TILES: [string, number, number, number][] = [
 	["grass", 89, 92, 41],
 	["steppe", 144, 124, 94],
@@ -35,11 +35,14 @@ const TILES: [string, number, number, number][] = [
 /** Steepest slope in public/map/relief.webp, LAND_SLOPE in tools/terrain/relief.py. */
 export const LAND_SLOPE = 1.2;
 
+/** How far apart the pixels of the finished picture lie, compared with the one being drawn: a picture that is enlarged later needs finer textures. */
+export const groundDetail = { step: 1 };
+
 export const GROUND_SAMPLERS = ["scTiles", "scCover", "scRelief"];
 
 /**
  * vec4 scGround(p, halfSize, season, fine): the bare ground at a place of the map. rgb is its colour in this season,
- * not yet lit and without snow; a is a height for small bumps, around 0.5.
+ * not yet lit and without snow; a is a height for small bumps, around 0.5. Needs scStep, see groundDetail.
  */
 export const GROUND_GLSL = `
 uniform highp sampler2DArray scTiles; // rgb and height
@@ -73,7 +76,7 @@ vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 	vec2 at = clamp(p / halfSize * 0.5 + 0.5, 0.001, 0.999);
 	vec3 cover = texture2D(scCover, at).rgb;
 	vec3 land = texture2D(scRelief, at).rgb;
-	vec2 dx = dFdx(p), dy = dFdy(p);
+	vec2 dx = dFdx(p) * scStep, dy = dFdy(p) * scStep;
 	float pixel = max(length(dx), length(dy));
 	// close up only a hint of the wide copy, or its blades would be giants beside the houses
 	float wide = mix(0.10, 0.74, smoothstep(0.55, 3.5, pixel));
@@ -133,7 +136,7 @@ float ssDrift(vec2 p, float close) {
 	return h;
 }
 vec3 scSnowfield(vec2 p, float fine, inout float snow) {
-	vec2 dx = dFdx(p), dy = dFdy(p);
+	vec2 dx = dFdx(p) * scStep, dy = dFdy(p) * scStep;
 	float pixel = max(length(dx), length(dy));
 	float close = 1.0 - smoothstep(1.6, 5.0, pixel);
 	float wide = mix(0.15, 0.6, smoothstep(0.55, 3.5, pixel));
@@ -167,11 +170,8 @@ const known = new WeakMap<Scene, Pictures>();
 export function groundPictures(scene: Scene): Pictures {
 	let pictures = known.get(scene);
 	if (!pictures) {
-		const blank = new Uint8Array(SIDE * SIDE * 4 * TILES.length);
-		TILES.forEach(([, r, g, b], k) => {
-			for (let i = k * SIDE * SIDE * 4; i < (k + 1) * SIDE * SIDE * 4; i += 4) blank.set([r, g, b, 128], i);
-		});
-		const tiles = RawTexture2DArray.CreateRGBATexture(blank, SIDE, SIDE, TILES.length, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
+		const blank = Uint8Array.from(TILES.flatMap(([, r, g, b]) => [r, g, b, 128]));
+		const tiles = RawTexture2DArray.CreateRGBATexture(blank, 1, 1, TILES.length, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
 		tiles.name = "GroundTiles";
 		tiles.wrapU = tiles.wrapV = Texture.WRAP_ADDRESSMODE;
 		tiles.anisotropicFilteringLevel = 4;
@@ -182,33 +182,9 @@ export function groundPictures(scene: Scene): Pictures {
 		};
 		pictures = { tiles, cover: map("/map/ground.webp"), relief: map("/map/relief.webp") };
 		known.set(scene, pictures);
-		readTiles().then((data) => { if (!scene.isDisposed) tiles.update(data); }, (error) => console.warn("The ground textures could not be loaded", error));
+		fillLayers(tiles, "/map/tiles", scene).catch((error) => console.warn("The ground textures could not be loaded", error));
 	}
 	return pictures;
-}
-
-/** The photographs, with the height that lies beside each of them in the picture. */
-async function readTiles(): Promise<Uint8Array> {
-	const picture = new Image();
-	picture.src = "/map/tiles.webp";
-	await picture.decode();
-	const canvas = document.createElement("canvas");
-	canvas.width = SIDE * 2;
-	canvas.height = SIDE;
-	const context = canvas.getContext("2d", { willReadFrequently: true })!;
-	const data = new Uint8Array(SIDE * SIDE * 4 * TILES.length);
-	for (let k = 0; k < TILES.length; k++) {
-		context.drawImage(picture, 0, -k * SIDE);
-		const from = context.getImageData(0, 0, SIDE * 2, SIDE).data;
-		for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) {
-			const at = (y * SIDE * 2 + x) * 4, to = ((k * SIDE + y) * SIDE + x) * 4;
-			data[to] = from[at];
-			data[to + 1] = from[at + 1];
-			data[to + 2] = from[at + 2];
-			data[to + 3] = from[at + SIDE * 4];
-		}
-	}
-	return data;
 }
 
 /** Lets a shader with GROUND_GLSL in it read the ground. Its samplers must list GROUND_SAMPLERS. */
@@ -252,8 +228,9 @@ export class GroundPlugin extends MaterialPluginBase {
 				{ name: "scHalf", size: 2, type: "vec2" },
 				{ name: "scTime", size: 1, type: "float" },
 				{ name: "scFine", size: 1, type: "float" },
+				{ name: "scStep", size: 1, type: "float" },
 			],
-			fragment: "uniform vec4 scSeason;\nuniform vec4 scSun;\nuniform vec2 scHalf;\nuniform float scTime;\nuniform float scFine;",
+			fragment: "uniform vec4 scSeason;\nuniform vec4 scSun;\nuniform vec2 scHalf;\nuniform float scTime;\nuniform float scFine;\nuniform float scStep;",
 		};
 	}
 
@@ -263,6 +240,7 @@ export class GroundPlugin extends MaterialPluginBase {
 		buffer.updateFloat2("scHalf", this._half.x, this._half.y);
 		buffer.updateFloat("scTime", this.time);
 		buffer.updateFloat("scFine", this.fine);
+		buffer.updateFloat("scStep", groundDetail.step);
 		buffer.setTexture("scTiles", this._pictures.tiles);
 		buffer.setTexture("scCover", this._pictures.cover);
 		buffer.setTexture("scRelief", this._pictures.relief);
@@ -280,6 +258,22 @@ export class GroundPlugin extends MaterialPluginBase {
 	float shore = (texture2D(scCoast, clamp(p / scHalf * 0.5 + 0.5, 0.001, 0.999)).r * 255.0 - 128.0) * 0.5;
 	vec4 ground = scGround(p, scHalf, scSeason, scFine);
 	float bump = ground.a;
+	// terraced hillsides in the warm lands: walls of field stone, and strips of earth and green between them
+	vec3 slopes = texture2D(scRelief, clamp(p / scHalf * 0.5 + 0.5, 0.001, 0.999)).rgb;
+	float steepness = length((slopes.rg * 255.0 - 128.0) / 127.0 * 1.2);
+	float terraced = smoothstep(0.17, 0.26, steepness) * (1.0 - smoothstep(0.62, 0.85, steepness)) * smoothstep(0.52, 0.60, scNoise(p / 760.0 + 40.0)) * smoothstep(0.02, 0.2, texture2D(scClimate, clamp(p / scHalf * 0.5 + 0.5, 0.0, 1.0)).r) * (1.0 - smoothstep(0.5, 0.8, slopes.b));
+	float riser = 0.0;
+	if (terraced > 0.0) {
+		float step_ = (vPositionW.y + (scNoise(p / 85.0) - 0.5) * 7.0) / 10.0, tall = fwidth(step_);
+		float rung = fract(step_), seen = terraced * (1.0 - smoothstep(0.25, 0.6, tall));
+		riser = (1.0 - smoothstep(0.20, 0.20 + tall + 0.03, rung)) * smoothstep(0.0, tall + 0.02, rung) * seen;
+		float strip = scNoise(vec2(floor(step_) * 7.3, 2.0) + p / 340.0);
+		vec3 grown_ = mix(vec3(0.42, 0.33, 0.21), mix(vec3(0.36, 0.42, 0.19), vec3(0.55, 0.47, 0.24), max(scSeason.y, scSeason.z)), smoothstep(0.35, 0.6, strip)) * (0.7 + 0.6 * bump);
+		ground.rgb = mix(ground.rgb, grown_, 0.62 * seen);
+		ground.rgb *= 1.0 - 0.35 * seen * smoothstep(0.80, 1.0, rung); // the shade of the wall above
+		vec3 stones = vec3(0.60, 0.55, 0.47) * (0.55 + 0.7 * scNoise(vec2(p.x + p.y, p.x - p.y) / 3.2));
+		ground.rgb = mix(ground.rgb, stones, riser * 0.85);
+	}
 	// blades and stones stick out of thin snow
 	float snow = scSnow(p);
 	vec3 snowy = vec3(0.0);

@@ -20,7 +20,13 @@ export function localHour(hour: number, x: number): number {
 	return (hour + (Math.max(-1, Math.min(1, x / HALF_W)) * ACROSS) / 2 + 24) % 24;
 }
 
-/** Direction to the sun: x east, y up, z north, of length 1. The moon is always full and stands opposite. */
+/** How much of the moon is lit on a day, 0 at new moon and 1 when it is full. */
+export function moonlight(day: number): number {
+	const since = (dateOf(Math.floor(day)).getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000 + (day - Math.floor(day));
+	return 0.5 - 0.5 * Math.cos((since / 29.530588) * Math.PI * 2);
+}
+
+/** Direction to the sun: x east, y up, z north, of length 1. The moon stands opposite, whatever its phase: only its light changes. */
 export function sunAt(hour: number, day: number, out: Vector3): Vector3 {
 	const date = dateOf(Math.floor(day));
 	const ofYear = (date.getTime() - Date.UTC(date.getUTCFullYear(), 0, 1)) / 86400000;

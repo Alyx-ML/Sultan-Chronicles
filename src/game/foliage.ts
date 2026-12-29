@@ -2,7 +2,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { Material } from "@babylonjs/core/Materials/material";
 
 import { bareMaterial, foliageMaterial, wildMaterial } from "./kit";
-import { Point, Rgb, Sculpt, cross, lerp, mix, shade, skinned, unit } from "./sculpt";
+import { Point, Rgb, Sculpt, cross, lerp, minus, mix, shade, skinned, unit } from "./sculpt";
 
 /**
  * Trees, bushes, hedges and grass made of pictures of real leaves and boughs, cut out along their outlines.
@@ -16,6 +16,8 @@ type Cell = [number, number, number, number];
 const cell = (x: number, y: number, wide = 1, top = 1): Cell => [x / 4 + 0.002, y / 4 + 0.002, (x + wide) / 4 - 0.002, (y + top) / 4 - 0.002];
 const BROAD = [cell(2, 1), cell(3, 1)], THICK = [cell(2, 2), cell(3, 2)], BOUGH = [cell(0, 3), cell(1, 3)];
 const FROND = cell(0, 2, 2), FERN = cell(2, 3), TWIGS = cell(3, 3), TALL = cell(0, 1), WISPS = cell(1, 1), SWARD = cell(3, 0, 1, 0.5);
+/** A bare bough with its root on the left, see tools/models/twigs.py. The seasons know it by its place on the sheet. */
+const BOUGHS = cell(3, 0.5, 1, 0.5);
 
 const BARK: Rgb = skinned([0.36, 0.29, 0.22], "bark"), PINE: Rgb = skinned([0.33, 0.24, 0.18], "pine"), TRUNK: Rgb = skinned([0.45, 0.38, 0.29], "palm");
 /** The ratio of red to green tells the seasons that these are leaves that turn, see seasons.ts. */
@@ -39,6 +41,22 @@ function limb(s: Sculpt, path: [Point, number][], sides: number, bark: Rgb): voi
 		const near = path.reduce((a, b) => (Math.abs(b[0][1] - q[1]) < Math.abs(a[0][1] - q[1]) ? b : a))[0];
 		return [q[0] - near[0], 0, q[2] - near[2]];
 	});
+}
+
+/** A bare bough from one point to another. `tilt` turns it about its length: 0 shows it whole from above. */
+function bough(s: Sculpt, from: Point, to: Point, half: number, tilt: number, bark: Rgb): void {
+	const axis = unit(minus(to, from)), flat = unit(cross(axis, Math.abs(axis[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0])), up = cross(axis, flat);
+	const [c, q] = [Math.cos(tilt) * half, Math.sin(tilt) * half], [l, b, r, t] = BOUGHS;
+	const rim = (p: Point, k: number) => [0, 1, 2].map((i) => p[i] + (flat[i] * c + up[i] * q) * k) as Point;
+	s.leaf([[rim(from, -1), rim(from, 1)], [rim(to, -1), rim(to, 1)]], [[[l, b], [l, t]], [[r, b], [r, t]]], (i) => shade(bark, i ? 1.1 : 0.8), () => unit([axis[0] * 0.4, 1, axis[2] * 0.4]));
+}
+
+/** Bare boughs that fan out inside a mass of leaves and are all that is left of it in winter. */
+function skeleton(s: Sculpt, c: Point, r: number, many: number): void {
+	for (let i = 0; i < many; i++) {
+		const a = c[0] + c[2] + i * 2.39996, rise = i % 2 ? 0.85 : 0.3, out = Math.sqrt(1 - rise * rise) * r * 0.95;
+		bough(s, [c[0], c[1] - r * 0.6, c[2]], [c[0] + Math.cos(a) * out, c[1] + rise * r * 0.85, c[2] + Math.sin(a) * out], r * 0.42, i % 2 ? 0.9 : 0.2, BARK);
+	}
 }
 
 /** One picture, flat, with its middle at a point. `light` is the way its leaves face for the sun. */
@@ -66,7 +84,7 @@ export function fir(s: Sculpt, roll: Roll, far = false): void {
 	const tall = between(roll, 80, 94);
 	limb(s, [[[0, -3, 0], 3.4], [[0, 9, 0], 2.6], [[0, tall * 0.55, 0], 1.6], [[0, tall * 0.96, 0], 0.4]], far ? 4 : 7, PINE);
 	const whorls = far ? 6 : 13;
-	const dark: Rgb = [0.105, 0.185, 0.115], light: Rgb = [0.225, 0.355, 0.2];
+	const dark: Rgb = [0.105, 0.185, 0.115], light: Rgb = [0.205, 0.355, 0.2]; // no redder, or the seasons take it for a fruit tree
 	for (let w = 0; w < whorls; w++) {
 		const t = w / (whorls - 1);
 		const reach = lerp(25, 6, Math.pow(t, 0.9)), many = far ? 5 : Math.round(lerp(8, 5, t)), turn = roll() * 6;
@@ -125,6 +143,7 @@ export function oak(s: Sculpt, roll: Roll, far = false): void {
 		lumps.push([[Math.cos(a) * 11, between(roll, 57, 65), Math.sin(a) * 11], between(roll, 9, 13)]);
 	}
 	crown(s, lumps, far ? 5 : 13, far ? 1.0 : 0.78, BROAD, LEAF, roll);
+	for (const [c, r] of lumps) skeleton(s, c, r * 1.1, far ? 3 : 5);
 }
 
 /** A leaning trunk under a crown of arching feathered fronds. */
@@ -164,6 +183,7 @@ export function sapling(s: Sculpt, [x, y, z]: Point, r: number, leaf: Rgb, roll:
 		limb(s, [[[x, y + r * 0.65, z], r * 0.07], [[x + Math.cos(a) * r * 0.75, y + r * between(roll, 1.2, 1.6), z + Math.sin(a) * r * 0.75], r * 0.025]], 3, BARK);
 	}
 	bush(s, [x, y + r * 0.62, z], r, leaf, roll, many, BROAD);
+	skeleton(s, [x, y + r * 1.4, z], r * 1.1, 7);
 }
 
 /** Bushes of the open land: a thicket, one with ferns at its foot, one with bare twigs. */
@@ -190,6 +210,14 @@ export function drift(s: Sculpt, roll: Roll): void {
 		const a = c * 2.4, r = Math.sqrt(c / 22) * 19, straw = roll(), tall = straw > 0.72;
 		const picture = tall ? TALL : straw > 0.55 ? WISPS : SWARD;
 		upright(s, [Math.cos(a) * r + between(roll, -2.5, 2.5), -0.3, Math.sin(a) * r + between(roll, -2.5, 2.5)], roll() * 6.28, between(roll, 4.4, 6.4), tall ? 8.5 : picture === WISPS ? 8 : 5.4, picture, mix([0.31, 0.35, 0.13], [0.55, 0.48, 0.24], straw * 0.75 + roll() * 0.25), 0.2);
+	}
+}
+
+/** A clump of reeds at the water's edge, taller than a man. */
+export function reeds(s: Sculpt, roll: Roll): void {
+	for (let c = 0; c < 15; c++) {
+		const a = c * 2.4, r = Math.sqrt(c / 15) * 8.5, old = roll();
+		upright(s, [Math.cos(a) * r, -0.4, Math.sin(a) * r], roll() * 6.28, between(roll, 2.6, 3.8), between(roll, 11, 15.5), c % 3 ? TALL : WISPS, mix([0.30, 0.38, 0.15], [0.60, 0.50, 0.29], old * old), 0.12);
 	}
 }
 
@@ -234,6 +262,11 @@ export function hedge(s: Sculpt, foot: (t: number) => Point, long: number, half:
 		const size = high * between(roll, 0.48, 0.72), out = up ? 0 : way * half * 0.45;
 		const face: Point = up ? [between(roll, -0.4, 0.4), 1, between(roll, -0.4, 0.4)] : [side[0] * way + between(roll, -0.4, 0.4), 0.45, side[2] * way + between(roll, -0.4, 0.4)];
 		spray(s, [p[0] + side[0] * out, p[1] + (up ? high * 0.82 : high * 0.5), p[2] + side[2] * out], face, unit([side[0] * way * 0.5, 1, side[2] * way * 0.5]), size, one(roll, vines ? BROAD : THICK), shade(leaf, (up ? 1.12 : 0.82) * between(roll, 0.85, 1.15)), roll() * 6.28);
+		// the twigs that show when the leaves are gone
+		if (vines && i % 2) continue;
+		const lean = (i % 4 < 2 ? 1 : -1) * high * 0.5, off = (i % 3 - 1) * half * 0.4;
+		const along: Point = [-side[2], 0, side[0]];
+		bough(s, [p[0] + side[0] * off, p[1] - 0.2, p[2] + side[2] * off], [p[0] + side[0] * off * 2.4 + along[0] * lean, p[1] + high * (up ? 1.12 : 0.95), p[2] + side[2] * off * 2.4 + along[2] * lean], high * 0.42, i % 2 ? 0.5 : -0.4, BARK);
 	}
 }
 

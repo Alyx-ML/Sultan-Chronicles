@@ -3,6 +3,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { Material } from "@babylonjs/core/Materials/material";
 
+import { Floats, Indices } from "./lists";
 import { GROWN, Kit, PATCH, partOf, patchOf } from "./kit";
 
 /** A colour, which may name the surface it has in the pictures of the kit. */
@@ -27,16 +28,16 @@ const PLAIN = [0.004, 0.004];
 
 /** Builds a smooth-shaded model with a colour at every point. */
 export class Sculpt {
-	private _positions: number[] = [];
-	private _normals: number[] = [];
-	private _colors: number[] = [];
-	private _indices: number[] = [];
+	private _positions = new Floats();
+	private _normals = new Floats();
+	private _colors = new Floats();
+	private _indices = new Indices();
 	private _at: Point = [0, 0, 0];
 	private _turn = [0, 1];
 	private _size = 1;
 	private _yaw = 0;
 	private _mark = 1;
-	private _uvs: number[] = [];
+	private _uvs = new Floats();
 
 	private _textured: Kit | null;
 
@@ -55,7 +56,7 @@ export class Sculpt {
 			for (let i = 0; i < positions.length; i += 3) {
 				this._add([(positions[i] * sx) / 100, (positions[i + 1] * sy) / 100, (positions[i + 2] * sz) / 100], unit([normals[i] / sx, normals[i + 1] / sy, normals[i + 2] / sz]), dye && cloth?.[i / 3] ? dye : tint, [uvs[(i / 3) * 2] / 20000, uvs[(i / 3) * 2 + 1] / 20000]);
 			}
-			for (let i = 0; i < indices.length; i += 3) this._face(base + indices[i], base + indices[i + 1], base + indices[i + 2], this._normals.slice((base + indices[i]) * 3, (base + indices[i]) * 3 + 3) as Point);
+			for (let i = 0; i < indices.length; i += 3) this._face(base + indices[i], base + indices[i + 1], base + indices[i + 2], this._normalOf(base + indices[i]));
 			for (const [x, z, y, turn, w, h] of lamps) lit.push([this.spot([x * sx, y * sy, z * sz]), this._yaw + Math.PI - turn, w * sx * this._size, h * sy * this._size]);
 		});
 		return lit;
@@ -121,7 +122,8 @@ export class Sculpt {
 	private _add(p: Point, normal: Point, color: Rgb, uv = PLAIN): void {
 		const [x, y, z] = this._turned(p);
 		this._positions.push(this._at[0] + x * this._size, this._at[1] + y * this._size, this._at[2] + z * this._size);
-		this._normals.push(...this._turned(normal));
+		const n = this._turned(normal);
+		this._normals.push(n[0], n[1], n[2]);
 		this._colors.push(color[0], color[1], color[2], this._mark);
 		this._uvs.push(uv[0], uv[1]);
 	}
@@ -153,7 +155,7 @@ export class Sculpt {
 				this._add(p, n, ...this._dress(color(r, c), across[c] * fitAcross, down[r] * fitDown));
 				if (r && c) {
 					const i = base + r * wide + c;
-					const n = this._normals.slice(i * 3, i * 3 + 3) as Point;
+					const n = this._normalOf(i);
 					this._face(i, i - 1, i - wide, n);
 					this._face(i - 1, i - wide - 1, i - wide, n);
 				}
@@ -169,7 +171,9 @@ export class Sculpt {
 			// the pictures are half as bright as what they show
 			this._add(p, normal(r, c), shade(color(r, c), 2), uvs[r][c]);
 			const i = base + r * wide + c;
-			if (r && c) this._indices.push(i, i - 1, i - wide, i - 1, i - wide - 1, i - wide);
+			if (!r || !c) return;
+			this._indices.push(i, i - 1, i - wide);
+			this._indices.push(i - 1, i - wide - 1, i - wide);
 		}));
 		return this;
 	}
@@ -246,9 +250,14 @@ export class Sculpt {
 		return this.flat(color, [[a, c, f], [a, c, g], [a, e, g], [a, e, f]], [-1, 0, 0]);
 	}
 
+	private _normalOf(point: number): Point {
+		const n = this._normals.data;
+		return [n[point * 3], n[point * 3 + 1], n[point * 3 + 2]];
+	}
+
 	/** Adds a triangle whose front is on the side that `front` points to. */
 	private _face(a: number, b: number, c: number, front: Point): void {
-		const p = this._positions;
+		const p = this._positions.data;
 		const at = (i: number): Point => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
 		const [x, y, z] = cross(minus(at(a), at(b)), minus(at(c), at(b)));
 		if (x * front[0] + y * front[1] + z * front[2] < 0) this._indices.push(a, c, b);
@@ -258,11 +267,12 @@ export class Sculpt {
 	/** Puts the model into a mesh. */
 	public pour(mesh: Mesh): Mesh {
 		const data = new VertexData();
-		data.positions = this._positions;
-		data.indices = this._indices;
-		data.normals = this._normals;
-		data.colors = this._colors;
-		if (this._textured) data.uvs = this._uvs;
+		data.positions = this._positions.packed();
+		const indices = this._indices.packed();
+		data.indices = this._positions.length / 3 < 65535 ? new Uint16Array(indices) : indices;
+		data.normals = this._normals.packed();
+		data.colors = this._colors.packed();
+		if (this._textured) data.uvs = this._uvs.packed();
 		data.applyToMesh(mesh);
 		return mesh;
 	}

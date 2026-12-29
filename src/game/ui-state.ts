@@ -86,12 +86,14 @@ export interface GameState {
 	selectedArmy: number;
 	hoveredProvince: number;
 	hoveredArmy: number;
-	graphics: { choice: GraphicsChoice; state: GraphicsState };
+	graphics: { choice: GraphicsChoice; state: GraphicsState; temporal: boolean; canGather: boolean };
 	commands: GameCommands;
 }
 
 class UIState {
 	public game: GameState | null = null;
+	/** How much of the map is ready to be drawn, 0..1, see warm-up.ts. */
+	public warmth = 0;
 	public panel: PanelId | null = null;
 	/** Realm opened in the diplomacy panel. */
 	public diplomacyWith = -1;

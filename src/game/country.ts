@@ -17,8 +17,9 @@ import { Point, Rgb, Sculpt, lerp } from "./sculpt";
 import type { LitGroup } from "./settlements";
 import { MAP_SCALE } from "./sim";
 import { WEATHER_GLSL } from "./seasons";
-import { GROUND_GLSL, GROUND_SAMPLERS, SNOW_GLSL, bindGround } from "./ground";
+import { GROUND_GLSL, GROUND_SAMPLERS, SNOW_GLSL, bindGround, groundDetail } from "./ground";
 import { cloudSun } from "./sun";
+import { Fades } from "./fades";
 import { kitMaterial } from "./kit";
 import { BLOSSOM, foliage, hedge, plant, sapling } from "./foliage";
 import { Model, SAILS, WHEEL, bridge, inn, sails, village, watermill, wheel, windmill } from "./town-models";
@@ -35,6 +36,8 @@ const GROUND = 15;
 /** Side of the squares in which hedges and orchards are drawn. */
 const SQUARE = 1800;
 const ORCHARD = 5;
+/** So many burnt places are shown at once. */
+export const BURNT = 8;
 const ROW = 16;
 
 const worldX = (x: number) => (x - worldData.width / 2) * MAP_SCALE;
@@ -69,11 +72,13 @@ uniform vec4 season; // spring, summer, autumn, winter
 uniform float time;
 uniform float shown; // how strongly the fields cover the realm's colour
 uniform float fine;
+uniform float scStep;
 uniform vec2 halfSize;
 uniform sampler2D scClimate;
 #define scTime time
 #define scHalf halfSize
 uniform vec4 scSun;
+uniform vec4 burnt[${BURNT}];
 ${WEATHER_GLSL}
 ${GROUND_GLSL}
 ${SNOW_GLSL}
@@ -163,6 +168,18 @@ void main(void) {
 		color = mix(color, soil * 1.5, bare * 0.45);
 		color = mix(dot(color, vec3(0.30, 0.55, 0.15)) * vec3(1.02, 1.0, 0.92), color, 0.80);
 		color = mix(color, land, 0.16 + 0.30 * smoothstep(0.45, 0.85, noise(vPlace / 75.0 + vWhat.y * 9.0)));
+		// burnt by an army: field by field, with ash lying in drifts, until weeds and corn come back in patches
+		float fire = 0.0;
+		for (int i = 0; i < ${BURNT}; i++) {
+			if (burnt[i].w <= 0.0) continue;
+			float far = length(vPlace - burnt[i].xy) / burnt[i].z + (fract(vWhat.y * 37.0) - 0.5) * 0.6;
+			fire = max(fire, burnt[i].w * (1.0 - smoothstep(0.8, 1.0, far)));
+		}
+		if (fire > 0.0) {
+			float left = smoothstep(0.0, 0.3, fire * 1.3 - noise(vPlace / 48.0) * 0.55 - rough * 0.3);
+			float ash = smoothstep(0.52, 0.78, noise(vPlace / 27.0 + 9.0) * 0.6 + rough * 0.4);
+			color = mix(color, mix(vec3(0.085, 0.072, 0.062), vec3(0.34, 0.32, 0.30), ash * 0.75) * (0.7 + 0.45 * furrow) * clods, left * 0.94);
+		}
 		// ploughed up to an uneven, overgrown edge
 		float ragged = edge + (rough - 0.5) * 12.0 + (tufts - 1.0) * 4.0;
 		color = mix(land * 0.80, color, smoothstep(2.5, 6.5, ragged));
@@ -191,12 +208,24 @@ void main(void) {
 		color = mix(color, vec3(0.42, 0.45, 0.22), (1.0 - smoothstep(0.0, 0.2, abs(vUv.y))) * 0.4);
 		color = mix(color, soil * 1.75, 0.5) * (0.6 + 0.4 * clods) * (0.9 + 0.2 * rough);
 		color = mix(color, vec3(0.38, 0.29, 0.20), season.z * 0.25);
-		alpha = (1.0 - smoothstep(0.62, 0.95, side)) * mix(0.96, 0.7, track);
+		// rain turns it to mud, which wheels and hooves churn up and carry over the edges. Each cart has cut its own ruts
+		float mud = smoothstep(0.12, 0.7, wet);
+		float bend = noise(vec2(vUv.x / 70.0, 3.0)) - 0.5, near = (1.0 - smoothstep(1.4, 4.0, pixel)) * fine;
+		float cut = min(abs(abs(vUv.y + bend * 0.25) - 0.42), abs(abs(vUv.y - bend * 0.5) - 0.30));
+		float groove = 1.0 - smoothstep(0.03, 0.11, cut);
+		vec3 mire = soil * vec3(0.80, 0.68, 0.55) * (0.45 + 0.75 * clods) * (0.75 + 0.5 * noise(vPlace / 5.0));
+		color = mix(color, mire, mud * 0.8);
+		color *= 1.0 - (0.22 + 0.33 * mud) * groove * near;
+		// one lip of every rut catches the light
+		color *= 1.0 + 0.30 * near * (0.4 + 0.6 * mud) * (smoothstep(0.10, 0.14, cut) - smoothstep(0.14, 0.2, cut));
+		side -= mud * (0.10 + 0.22 * (rough - 0.4));
+		rut = max(rut * 0.7, groove);
+		alpha = (1.0 - smoothstep(0.62, 0.95, side)) * mix(0.96, mix(0.7, 0.9, mud), track);
 		// wheels keep the ruts free of snow; rain turns them to mud and water
 		lies = 0.80 - 0.55 * rut;
 		color = mix(color, scSky(vPlace) * 0.85, smoothstep(0.4, 0.9, wet) * rut * smoothstep(0.40, 0.62, noise(vPlace / 13.0)) * 0.75);
 	}
-	color *= mix(1.0, 0.62, wet);
+	color *= mix(1.0, kind > 10.5 ? 0.78 : 0.62, wet);
 	color = mix(color, snowy, snow * lies);
 	// the snowed-in land around shines through
 	if (kind < 5.5) alpha *= 1.0 - 0.45 * snow * lies;
@@ -251,6 +280,8 @@ export class Country {
 	public readonly hearths: { x: number; y: number; z: number; reach: number }[] = [];
 	/** Some of the fruit trees, for their petals. */
 	public orchards: Vector3[] = [];
+	/** The villages as places with people in them, see Citizens. */
+	public readonly quarters: { x: number; y: number; z: number; yaw: number; size: number; level: number }[] = [];
 	private _ground: Mesh;
 	private _groundMaterial: ShaderMaterial;
 	private _green: Material;
@@ -260,14 +291,15 @@ export class Country {
 	private _turning: Turning[] = [];
 	private _low = false;
 	private _span = 1;
+	private _fades = new Fades();
 
-	/** To be made after the land has its shape and before the seasons change the materials. */
+	/** To be made after the land has its shape and before the seasons change the materials, and followed by settle(). */
 	public constructor(scene: Scene) {
 		this._green = foliage(scene, true);
 
 		const material = new ShaderMaterial("SultanCountry", scene, { vertex: "sultanCountry", fragment: "sultanCountry" }, {
 			attributes: ["position", "color", "uv"],
-			uniforms: ["viewProjection", "season", "scSun", "time", "shown", "fine", "widen", "halfSize"],
+			uniforms: ["viewProjection", "season", "scSun", "time", "shown", "fine", "scStep", "widen", "halfSize", "burnt"],
 			samplers: [...GROUND_SAMPLERS, "scClimate"],
 			needAlphaBlending: true,
 		});
@@ -277,13 +309,19 @@ export class Country {
 		material.setFloat("time", 0);
 		material.setFloat("shown", 0.7);
 		material.setFloat("fine", 1);
+		material.setFloat("scStep", 1);
 		material.setFloat("widen", 0);
+		material.setArray4("burnt", new Array(BURNT * 4).fill(0));
 		material.setVector2("halfSize", new Vector2(HALF_W, HALF_H));
 		bindGround(scene, material);
 		this._groundMaterial = material;
 		this._ground = this._layGround(scene, material);
+	}
 
-		this._plant(scene);
+	/** Plants and builds, a piece at a time. */
+	public *settle(scene: Scene): Generator<void> {
+		yield* this._plant(scene);
+		yield;
 		this._build(scene, kitMaterial(scene));
 	}
 
@@ -297,22 +335,25 @@ export class Country {
 		this._groundMaterial.setTexture("scClimate", texture);
 	}
 
-	public update(time: number, step: number, height: number, season: Vector4): void {
+	/** `burnt`: place, reach and freshness of fields that a siege has laid waste, see BURNT. */
+	public update(time: number, step: number, dt: number, height: number, season: Vector4, burnt: number[]): void {
 		const m = this._groundMaterial;
 		m.setVector4("season", season);
 		m.setVector4("scSun", cloudSun);
 		m.setFloat("time", time);
+		m.setArray4("burnt", burnt);
+		m.setFloat("scStep", groundDetail.step);
 		// from high up the colours of the realms matter more than what grows there
 		m.setFloat("shown", lerp(0.96, 0.4, Math.max(0, Math.min(1, (height - 2500) / 8000))));
 		m.setFloat("widen", Math.max(0, Math.min(1.3, (height - 4000) / 6000)));
 
-		for (const mesh of this._small) mesh.setEnabled(!this._low && height < 6500);
+		for (const mesh of this._small) this._fades.show(mesh, !this._low && height < 6500, dt);
 		const detailed = height < 11000;
-		for (const mesh of this._built) mesh.setEnabled(detailed);
+		for (const mesh of this._built) this._fades.show(mesh, detailed, dt);
 		this._span += step;
 		for (const { mesh, places, matrices } of this._turning) {
-			mesh.setEnabled(detailed);
-			if (!detailed) continue;
+			this._fades.show(mesh, detailed, dt);
+			if (!mesh.isEnabled(false)) continue;
 			places.forEach(({ at, yaw, speed }, i) => {
 				Matrix.ComposeToRef(ONE, Quaternion.RotationYawPitchRollToRef(yaw, 0, this._span * speed + i, turn), at, spot);
 				spot.copyToArray(matrices, i * 16);
@@ -359,14 +400,8 @@ export class Country {
 		for (const line of TRACKS) ribbon(pairs(line, 5), 12);
 		for (const line of ROAD_LINES) ribbon(pairs(line, 9), 11);
 
-		const { positions, extras, indices } = layOver(points, order, GROUND);
-		const data = new VertexData();
-		data.positions = positions;
-		data.indices = indices;
-		data.colors = extras.flatMap((e) => e.slice(0, 4));
-		data.uvs = extras.flatMap((e) => e.slice(4, 6));
 		const mesh = new Mesh("Countryside", scene);
-		data.applyToMesh(mesh);
+		layOver(points, order, GROUND).applyToMesh(mesh);
 		mesh.material = material;
 		mesh.isPickable = false;
 		mesh.alphaIndex = 1.5; // over the tints of the realms, under the borders
@@ -374,7 +409,7 @@ export class Country {
 	}
 
 	/** Hedges, vines and fruit trees. */
-	private _plant(scene: Scene): void {
+	private *_plant(scene: Scene): Generator<void> {
 		const roll = dice(311);
 		// in squares, so that those off screen cost nothing
 		const squares = new Map<string, Sculpt>();
@@ -392,7 +427,8 @@ export class Country {
 			hedge(s, foot, Math.hypot(to[0] - from[0], to[1] - from[1]), half, high, color, roll, vines);
 		};
 		const fruit: [number, number, number, number, number][] = [];
-		for (const f of FIELDS) {
+		for (const [n, f] of FIELDS.entries()) {
+			if (n % 25 === 24) yield;
 			const corners = [0, 1, 2, 3].map((i) => [worldX(f[i * 2]), worldZ(f[i * 2 + 1])]);
 			const at = (u: number, v: number) => [0, 1].map((k) => lerp(lerp(corners[0][k], corners[1][k], u), lerp(corners[3][k], corners[2][k], u), v));
 			const long = Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]);
@@ -412,6 +448,7 @@ export class Country {
 				}
 			}
 		}
+		yield;
 		for (const [key, s] of squares) {
 			const mesh = s.build(`Hedges ${key}`, scene, this._green);
 			mesh.alwaysSelectAsActiveMesh = false;
@@ -438,6 +475,7 @@ export class Country {
 		const raise = (name: string, { shape, trees, lamps }: Model, halo: [number, number], places: [number, number, number, number, number][], hearth = 0) => {
 			const mesh = shape.build(name, scene, props);
 			const matrices = stand(mesh, places);
+			mesh.receiveShadows = true;
 			this._built.push(mesh);
 			if (trees) {
 				const green = trees.build(`${name} trees`, scene, foliage(scene));
@@ -449,7 +487,9 @@ export class Country {
 		};
 		const spots = VILLAGES.map(([x, y]) => [worldX(x), worldZ(y)]);
 		for (let kind = 0; kind < 3; kind++) {
-			raise(`Villages${kind}`, village(kind), [85, 0.38], spots.filter((_, i) => i % 3 === kind).map(([x, z]) => [x, footing(x, z, 26), z, (roll() - 0.5) * 0.9, 1]), 26);
+			const places = spots.filter((_, i) => i % 3 === kind).map(([x, z]): [number, number, number, number, number] => [x, footing(x, z, 26), z, (roll() - 0.5) * 0.9, 1]);
+			raise(`Villages${kind}`, village(kind), [85, 0.38], places, 26);
+			for (const [x, y, z, yaw] of places) this.quarters.push({ x, y, z, yaw, size: 1, level: 5 });
 		}
 		// fronts face -z in the models
 		const fronting = (turn: number) => turn + Math.PI;

@@ -15,6 +15,8 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { worldData } from "../data/world-data";
 import { GlowShape, glowMaterial } from "./daylight";
 import { flagKey, flagPicture } from "./flags";
+import { BURNT } from "./country";
+import { ShinePlugin } from "./folk-shine";
 import type { Detail } from "./graphics-settings";
 import { Crowd } from "./map-traffic";
 import { Footprints, Torches } from "./night-march";
@@ -111,6 +113,10 @@ interface Colours {
 
 interface Scar {
 	mesh: Mesh;
+	x: number;
+	z: number;
+	/** How far around the fields were burnt; 0 after a battle. */
+	fields: number;
 	/** Hour of the game in which it was burnt. */
 	since: number;
 }
@@ -151,13 +157,15 @@ export class Campaign {
 	private _battles = new Set<number>();
 	private _sieges = new Set<number>();
 	private _plots = new Map<number, { x: number; z: number }>();
+	/** Place, reach and freshness of the fields that sieges have burnt, for the ground of the country. */
+	public readonly burnt: number[] = new Array(BURNT * 4).fill(0);
 	private _time = 0;
 	private _hour = 0;
 	private _sim: Simulation | null = null;
 	private _low = false;
 	private _still = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-	/** To be made before the seasons change the materials and before the models are shaded. */
+	/** To be made before the seasons change the materials and before the models are shaded, and followed by muster(). */
 	public constructor(private _scene: Scene, private _towns: Towns) {
 		// armies keep their realm's colour whatever the weather; the name lets them cast shadows
 		const standing = folkMaterial(_scene).clone(FOLK_MATERIAL), marching = folkMaterial(_scene).clone(FOLK_MATERIAL);
@@ -166,20 +174,8 @@ export class Campaign {
 			material.twoSidedLighting = false;
 		}
 		this._march = new MarchPlugin(marching);
+		for (const material of [standing, marching]) new ShinePlugin(material);
 		this._materials.push(standing, marching);
-		for (const realm of worldData.realms) {
-			const line = _scene.getMeshByName(`Army_${realm.id}`) as Mesh | null;
-			if (!line) continue;
-			const cloth = Color3.FromHexString(realm.color).asArray() as Rgb;
-			company(cloth, false).pour(line);
-			line.material = standing;
-			const column = company(cloth, true).pour(new Mesh(`ArmyColumn_${realm.id}`, _scene));
-			column.material = marching;
-			column.parent = line.parent;
-			column.position.copyFrom(line.position);
-			column.isPickable = false;
-			for (const mesh of [line, column]) mesh.hasVertexAlpha = false;
-		}
 
 		this._colours = worldData.realms.map((realm) => {
 			const material = new StandardMaterial(`ArmyFlag_${realm.id}`, _scene);
@@ -250,6 +246,26 @@ export class Campaign {
 		this._materials.push(scorched);
 	}
 
+	/** Makes the soldiers of every realm, one after another, before the seasons change the materials. */
+	public *muster(): Generator<void> {
+		const [standing, marching] = this._materials;
+		for (const realm of worldData.realms) {
+			const line = this._scene.getMeshByName(`Army_${realm.id}`) as Mesh | null;
+			if (!line) continue;
+			const cloth = Color3.FromHexString(realm.color).asArray() as Rgb;
+			yield;
+			company(cloth, false).pour(line);
+			line.material = standing;
+			yield;
+			const column = company(cloth, true).pour(new Mesh(`ArmyColumn_${realm.id}`, this._scene));
+			column.material = marching;
+			column.parent = line.parent;
+			column.position.copyFrom(line.position);
+			column.isPickable = false;
+			for (const mesh of [line, column]) mesh.hasVertexAlpha = false;
+		}
+	}
+
 	public setDetail(detail: Detail): void {
 		this._low = detail === "Low";
 	}
@@ -289,6 +305,11 @@ export class Campaign {
 			if (t < 0.16) this._flashCrowd.add(gun.x, gun.y, gun.z, gun.yaw, gun.size * (1 - t * 3));
 		}
 		for (const crowd of [this._flashCrowd, this._flames, this._tents, this._trenches, this._guns, this._sites]) crowd.end();
+		// burnt fields smoke for some days
+		for (const s of this._scars) if (s.fields && sim.hour - s.since < 24 * 6) for (let i = 0; i < 5; i++) {
+			const a = chance(s.x, i) * 6.28, r = s.fields * (0.35 + 0.5 * chance(i, s.z)), [x, z] = [s.x + Math.cos(a) * r, s.z + Math.sin(a) * r];
+			if (landHeight(x, z) > 0.8) burning.push({ x, y: FOOT + landHeight(x, z), z, power: 0.5, seed: chance(i + 7, s.x) });
+		}
 		this._volleys.set(volleys);
 		this._burning.set(burning);
 		this._volleys.update(this._time, height, close * (this._low ? 0.8 : 1));
@@ -299,7 +320,7 @@ export class Campaign {
 		for (const id of this._battles) if (!fought.has(id)) this._scorch(this._field(id).x, this._field(id).z, 150);
 		for (const id of this._sieges) if (!held.has(id)) {
 			const { x, z, reach } = this._towns.seat(id);
-			this._scorch(x + 20, z - reach - 55, 85);
+			this._scorch(x + 20, z - reach - 55, 85, reach + 420);
 		}
 		this._battles = fought;
 		this._sieges = held;
@@ -309,6 +330,8 @@ export class Campaign {
 			else scar.mesh.visibility = Math.pow(1 - age, 0.8);
 			return age < 1;
 		});
+		this.burnt.fill(0);
+		this._scars.filter((s) => s.fields).slice(-BURNT).forEach((s, i) => this.burnt.splice(i * 4, 4, s.x, s.z, s.fields, Math.max(0, 1 - (sim.hour - s.since) / 24 / HEALING)));
 	}
 
 	public dispose(): void {
@@ -421,7 +444,7 @@ export class Campaign {
 	}
 
 	/** Burnt and trampled ground that follows the slopes. */
-	private _scorch(x: number, z: number, reach: number): void {
+	private _scorch(x: number, z: number, reach: number, fields = 0): void {
 		if (this._scars.length >= SCARS) this._scars.shift()!.mesh.dispose();
 		const [rings, sides] = [9, 30];
 		const [positions, colors, indices]: number[][] = [[], [], []];
@@ -450,6 +473,6 @@ export class Campaign {
 		mesh.material = this._scarMaterial;
 		mesh.isPickable = false;
 		mesh.alphaIndex = 1001; // on the ground, over the sheet
-		this._scars.push({ mesh, since: this._hour });
+		this._scars.push({ mesh, x, z, fields, since: this._hour });
 	}
 }

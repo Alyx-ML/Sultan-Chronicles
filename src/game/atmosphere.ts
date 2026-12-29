@@ -27,12 +27,17 @@ import { MOUNTAIN_MATERIAL, Mountains } from "./mountains";
 import { Reflections } from "./reflections";
 import { landSurface } from "./relief";
 import { GROUND_SAMPLERS, GroundPlugin, LAND_SLOPE, bindGround } from "./ground";
+import { CLOUDS, air } from "./air";
+import { Aurora } from "./aurora";
 import { Climate } from "./climate";
-import { CLOUD_GLSL, SeasonPlugin, WEATHER_GLSL } from "./seasons";
-import { COLUMNS, COLUMN_GLSL, cloudSun, localHour, sunAt } from "./sun";
+import { CloudCaps } from "./cloud-caps";
+import { shedShadows } from "./leaf-shadows";
+import { CLOUD_GLSL, SeasonPlugin, WEATHER_GLSL, shed } from "./seasons";
+import { COLUMNS, COLUMN_GLSL, cloudSun, localHour, moonlight, sunAt } from "./sun";
 import { Daylight } from "./daylight";
 import { WAVES_GLSL, WAVES_VERTEX_GLSL, bakeWaves, swell } from "./waves";
 import { SHOWER_GLSL, Weather, bakeValleys } from "./weather";
+import { heading } from "./heading";
 
 /** How far into the map the mist is dense enough to hide the ground. */
 const MIST_DEPTH = 260;
@@ -48,8 +53,8 @@ const GLEAM = [1.55, 1.4, 1.12];
 const LOWEST = 0.27;
 /** Hour at which the sun stands still while the days fly past. */
 const STILL = 10.2;
-/** Clouds hang this high, in units of the map. */
-const CLOUDS = 620;
+/** Highest peak on the map. */
+const TALLEST = 580;
 /** Longest shadow thrown by anything on the map, with room to spare. */
 const SHADOW_LENGTH = 1000;
 
@@ -98,6 +103,7 @@ uniform float time;
 uniform float fine; // 0 leaves out the small waves
 uniform sampler2D scClimate;
 uniform vec4 scSeason; // spring, summer, autumn, snow
+uniform vec2 ahead; // the way the player looks
 #define scTime time
 #define scHalf halfSize
 ${WEATHER_GLSL}${CLOUD_GLSL}
@@ -107,6 +113,7 @@ uniform sampler2D valleys;
 uniform float haze[${COLUMNS}]; // morning mist from west to east
 uniform vec4 flash; // lightning: place and brightness
 uniform vec4 moon; // where it stands and how bright it is
+uniform vec2 night; // how dark it is, and the northern lights
 float hash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
 	q += dot(q, q.yzx + 33.33);
@@ -222,8 +229,10 @@ void main(void) {
 		}
 
 		// sun glints: a soft sheen, broken into sparkles by the small waves
-		// the camera looks north, so glints need the sun ahead of it although the land is lit from behind it
-		vec3 toGlint = normalize(vec3(toSun.x, toSun.y, abs(toSun.z) * 1.6 + 0.1));
+		// glints need the sun ahead of the camera although the land may be lit from behind it
+		vec2 before = ahead * (abs(dot(toSun.xz, ahead)) * 1.6 + 0.1), beside = vec2(ahead.y, -ahead.x);
+		vec2 along = before + beside * dot(toSun.xz, beside);
+		vec3 toGlint = normalize(vec3(along.x, toSun.y, along.y));
 		float facing = clamp(dot(normal, normalize(toGlint + view)), 0.05, 1.0);
 		float off = 1.0 / (facing * facing) - 1.0; // how far the wave is turned away from the glint
 		// waves too small to see still scatter the light: far away the sparkles melt into one soft road
@@ -289,6 +298,19 @@ void main(void) {
 			vec3 bent = normalize(vec3(-slope.x * 0.20, 1.0, -slope.y * 0.34));
 			float road = max(dot(bent, normalize(normalize(moon.xyz) + view)), 0.0);
 			color += vec3(0.80, 0.90, 1.0) * moon.w * (pow(road, 70.0) * 0.16 + pow(road, 420.0) * 0.75 * mix(0.45, 1.0, near)) * (1.0 - 0.88 * iced);
+		}
+		if (night.x > 0.02) {
+			// stars in the calm stretches between the gusts. Each trembles on the waves and hides behind the clouds
+			vec3 deep = reflect(-view, vec3(0.0, 1.0, 0.0));
+			vec2 dome = deep.xz / (deep.y + 0.35) * 34.0 + slope * 0.22;
+			vec2 cell = floor(dome);
+			float own = hash(cell + 11.0);
+			vec2 off = fract(dome) - 0.2 - 0.6 * vec2(hash(cell + 3.0), hash(cell + 27.0));
+			float star = step(0.62, own) * exp(-dot(off, off) * mix(900.0, 260.0, own * own)) * (0.65 + 0.35 * sin(time * (2.0 + 3.0 * own) + own * 40.0));
+			color += mix(vec3(1.0, 0.90, 0.76), vec3(0.78, 0.88, 1.0), fract(own * 17.0)) * star * night.x * (1.0 - 0.75 * gust) * (1.0 - above) * (1.0 - 0.6 * moon.w) * (1.0 - iced) * 1.7;
+			// the northern lights on the water below them
+			float shimmer = scNoise(vec2(p.x / 300.0 + slope.x * 2.0, p.y / 1500.0 - time * 0.05));
+			color += vec3(0.10, 0.62, 0.34) * night.y * smoothstep(0.35, 0.95, p.y / halfSize.y) * (0.25 + 0.75 * shimmer * shimmer) * 0.55;
 		}
 		color *= sea;
 		cover *= sea;
@@ -364,7 +386,7 @@ void main(void) {
 	if (misty > 0.0) {
 		float hollow = texture2D(valleys, clamp(p / halfSize * 0.5 + 0.5, 0.0, 1.0)).r;
 		float drifting = scNoise(p / 520.0 + scTime * vec2(-0.025, 0.012)) * 0.6 + scNoise(p / 190.0 - scTime * vec2(0.03, 0.01)) * 0.4;
-		float fog = misty * land * smoothstep(0.08, 0.75, hollow * (0.55 + 0.9 * drifting)) * smoothstep(0.0, 9.0, -shore) * 0.52;
+		float fog = misty * land * smoothstep(0.08, 0.75, hollow * (0.55 + 0.9 * drifting)) * smoothstep(0.0, 9.0, -shore) * 0.26; // the rest of it hangs in the air, see air.ts
 		color = mix(color, vec3(0.86, 0.88, 0.90), fog);
 		cover = mix(cover, 1.0, fog);
 	}
@@ -393,6 +415,9 @@ void main(void) {
 	gl_FragColor = vec4(color, cover);
 }`;
 
+/** Breadth of the sun as its shadows see it, as a share of the shadow map. */
+const SOFTNESS = 0.03;
+
 /** Sea, mist and shadows of the map. Sun and colour grading are authored in the editor's scene. */
 export class Atmosphere {
 	private _sheet: Mesh | null = null;
@@ -408,6 +433,8 @@ export class Atmosphere {
 	private _low = new Vector4(0, 0, 1, 1);
 	private _reflections: Reflections | null = null;
 	private _weather: Weather | null = null;
+	private _aurora: Aurora | null = null;
+	private _caps: CloudCaps | null = null;
 	private _daylight: Daylight | null = null;
 	private _valleys: Texture | null = null;
 	private _waves: BaseTexture | null = null;
@@ -438,6 +465,7 @@ export class Atmosphere {
 			// only what stands on the map casts a shadow: the flat tints and lines would darken all land beneath them
 			shadowMap.renderListPredicate = (mesh) => (isScenery(mesh.material) || mesh.material?.name === MOUNTAIN_MATERIAL) && mesh.isEnabled() && mesh.isVisible && mesh.getAbsolutePosition().y > -50 && !mesh.name.startsWith("Boulders") && this._castsIntoView(mesh); // the many small rocks would cost more than all trees
 			this._shadows!.transparencyShadow = true; // the mountains fade out at the foot
+			shedShadows(this._shadows!, () => shed(this._season));
 			shadowMap.refreshRate = 0; // redrawn when something moves, see update()
 		}
 
@@ -447,7 +475,7 @@ export class Atmosphere {
 		this._coast.wrapU = this._coast.wrapV = Texture.CLAMP_ADDRESSMODE;
 		const material = new ShaderMaterial("SultanSea", _scene, { vertex: "sultanSea", fragment: "sultanSea" }, {
 			attributes: ["position"],
-			uniforms: ["world", "viewProjection", "halfSize", "eye", "sun", "sunColor", "time", "scSeason", "fine", "mirrored", "cells", "haze", "flash", "moon", "low", "lifted", "beam", "scSun"],
+			uniforms: ["world", "viewProjection", "halfSize", "eye", "ahead", "sun", "sunColor", "time", "scSeason", "fine", "mirrored", "cells", "haze", "flash", "moon", "night", "low", "lifted", "beam", "scSun"],
 			samplers: ["coast", "shade", "scClimate", "light", "mirror", "valleys", "waves", ...GROUND_SAMPLERS],
 			needAlphaBlending: true,
 		});
@@ -473,6 +501,7 @@ export class Atmosphere {
 		this._daylight = new Daylight(_scene, lights);
 		this._valleys = bakeValleys(_scene);
 		material.setTexture("valleys", this._valleys);
+		air.valleys = this._valleys;
 		this._waves = bakeWaves(_scene);
 		material.setTexture("waves", this._waves);
 		material.setFloat("lifted", 0);
@@ -481,6 +510,8 @@ export class Atmosphere {
 		material.setVector4("flash", this._weather.flash);
 		material.setFloats("haze", this._daylight.haze);
 		material.setVector4("moon", this._moon);
+		material.setVector2("night", Vector2.Zero());
+		this._aurora = new Aurora(_scene);
 
 		this._sheet = new Mesh("SeaSheet", _scene);
 		landSurface(200000).applyToMesh(this._sheet);
@@ -508,12 +539,14 @@ export class Atmosphere {
 		this._climate = new Climate(_scene, halfW + MIST_DEPTH, halfH + MIST_DEPTH);
 		const climate = this._climate.texture;
 		material.setTexture("scClimate", climate);
+		air.climate = climate;
 		const land = _scene.getMaterialByName("SC_MapTerrain");
 		if (land) this._ground = new GroundPlugin(land, _scene, this._coast, climate, new Vector2(halfW + MIST_DEPTH, halfH + MIST_DEPTH));
 		const props = _scene.getMaterialByName("SC_Props");
 		if (props) {
 			const half = new Vector2(halfW + MIST_DEPTH, halfH + MIST_DEPTH);
 			this._mountains = new Mountains(_scene, props, climate, half);
+			this._caps = new CloudCaps(_scene, this._mountains.summits);
 			this._plugins.push(new SeasonPlugin(props, climate, half), this._mountains.plugin);
 			for (const name of [KIT_MATERIAL, FOLIAGE_MATERIAL, HERB_MATERIAL, WILD_MATERIAL, BARE_MATERIAL, ROCK_MATERIAL]) {
 				const other = _scene.getMaterialByName(name);
@@ -562,8 +595,16 @@ export class Atmosphere {
 		if (this._ground) this._ground.fine = detail === "Low" ? 0 : 1;
 		if (this._reflections) this._reflections.wanted = detail !== "Low";
 		this._weather?.setDetail(detail);
+		air.looks = { High: 9, Medium: 6, Low: 0 }[detail];
 		const shadows = this._shadows;
-		if (shadows) shadows.filteringQuality = detail === "Low" ? ShadowGenerator.QUALITY_LOW : ShadowGenerator.QUALITY_HIGH;
+		if (!shadows) return;
+		// sharp where something touches the ground and softer the further its shadow falls (PCSS)
+		if (detail === "Low") shadows.usePercentageCloserFiltering = true;
+		else shadows.useContactHardeningShadow = true;
+		shadows.contactHardeningLightSizeUVRatio = SOFTNESS;
+		shadows.penumbraDarkness = 0.3;
+		shadows.setDarkness(0.22);
+		shadows.filteringQuality = detail === "High" ? ShadowGenerator.QUALITY_MEDIUM : ShadowGenerator.QUALITY_LOW;
 	}
 
 	/** Something that casts a shadow moved: draw the shadows again soon. */
@@ -612,14 +653,27 @@ export class Atmosphere {
 			swell.time = this._time;
 			this._material.setFloat("lifted", swell.share);
 			this._material.setVector3("eye", eye);
+			this._material.setVector2("ahead", heading.ahead);
+			this._mountains?.face();
 			this._weather?.update(dt, this._time, eye, height, this._season.w, 1 - this.dark, pace);
 			if (this._weather) this._climate?.update(date, (dt / 1000) * pace, season.w, this._weather.cells);
 			this._daylight?.update(dt, day * 24, this._time, steady, this._season.w, eye, date);
 			this._followSun(day * 24, eye.x, date);
-			if (this._daylight) this._material.setFloats("haze", this._daylight.haze);
+			if (this._daylight) {
+				this._material.setFloats("haze", this._daylight.haze);
+				air.haze = this._daylight.haze;
+				air.day = this._daylight.day;
+			}
+			air.time = this._time;
+			air.winter = this._season.w;
+			air.light.set(this._sun.diffuse.r, this._sun.diffuse.g, this._sun.diffuse.b).scaleInPlace(this._beam);
 			// the moon stands wherever its light falls on the water in the upper half of the view
 			const view = this._scene.activeCamera?.getForwardRay(1).direction;
-			if (view) this._moon.set(view.x + this._toMoon * 0.45, -view.y * 0.86, view.z, this.dark);
+			if (view) this._moon.set(view.x + heading.ahead.y * this._toMoon * 0.45, -view.y * 0.86, view.z - heading.ahead.x * this._toMoon * 0.45, this.dark * (0.08 + 0.92 * moonlight(date)));
+			if (view) air.reach = eye.y / Math.max(0.1, -view.y);
+			this._aurora?.update(this._time, date, this.dark, this._season.w);
+			this._caps?.update(this._time);
+			this._material.setVector2("night", nights.set(this.dark, this._aurora?.strength ?? 0));
 			this._material.setVector4("moon", this._moon);
 			if (this._weather) {
 				this._material.setArray4("cells", this._weather.cells);
@@ -639,6 +693,13 @@ export class Atmosphere {
 		const deep = Math.max(2.4, Math.min(6, 1.05 / Math.sin(Math.max(0.05, top))));
 		const reach = 3000 * Math.pow(1.3, Math.ceil(Math.log((height * deep) / 3000) / Math.log(1.3)));
 		if (shadows instanceof CascadedShadowGenerator && Math.abs(shadows.shadowMaxZ - reach) > 1) shadows.shadowMaxZ = reach;
+		// nothing stands nearer than the highest peaks. Babylon can measure this too, but then the processor waits for the
+		// graphics card in every frame, which cost a third of the frame rate
+		if (shadows instanceof CascadedShadowGenerator && camera) {
+			shadows.autoCalcDepthBounds = false;
+			const range = camera.maxZ - camera.minZ;
+			shadows.setMinMaxDistance(Math.max(0, height * 0.85 - TALLEST - camera.minZ) / range, Math.min(1, (reach - camera.minZ) / range));
+		}
 
 		// a still view keeps its shadows; the slow beat picks up new markers and scenery
 		this._shadowAge += dt;
@@ -661,7 +722,7 @@ export class Atmosphere {
 		sunAt(localHour(hour, x), date, toLight);
 		const up = toLight.y, east = toLight.x / Math.max(0.01, Math.hypot(toLight.x, toLight.z)), night = up < -0.04;
 		this._toMoon = -east;
-		let beam = night ? 0.6 * ramp(-up, 0.06, 0.3) : ramp(up, -0.02, 0.26);
+		let beam = night ? (0.12 + 0.55 * moonlight(date)) * ramp(-up, 0.06, 0.3) : ramp(up, -0.02, 0.26);
 		if (night) toLight.scaleInPlace(-1);
 		const flat = Math.hypot(toLight.x, toLight.z);
 		toLight.y = Math.max(LOWEST, toLight.y);
@@ -713,8 +774,11 @@ export class Atmosphere {
 		this._mountains?.dispose();
 		this._reflections?.dispose();
 		this._weather?.dispose();
+		this._aurora?.dispose();
+		this._caps?.dispose();
 		this._daylight?.dispose();
 		this._valleys?.dispose();
+		air.valleys = air.climate = null;
 		this._waves?.dispose();
 		swell.share = 0;
 	}
@@ -722,3 +786,4 @@ export class Atmosphere {
 
 const toLight = new Vector3();
 const toStill = new Vector3();
+const nights = new Vector2();

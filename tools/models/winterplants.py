@@ -133,10 +133,11 @@ def bramble(seed):
     return c.done()
 
 
-low = [heads(3), thistles(8), dock(5), broken(4)]
-high = [bush(11, 9, .85, .74), bush(23, 7, 1.0, .72), bramble(6), bush(31, 5, .55, .80)]
-sheet = np.vstack([np.hstack(high), np.hstack(low)])
-im = Image.fromarray((np.clip(sheet, 0, 1) * 255).round().astype(np.uint8))
-out = f"{root}/public/models/winter.webp"; im.save(out, quality=86, alpha_quality=92, method=4, exact=True)
-print("cover", [round(float((c[..., 3] > .5).mean()), 3) for c in low + high], os.path.getsize(out) // 1024, "KB")
-if len(sys.argv) > 1: back = Image.new("RGBA", im.size, (165, 180, 205, 255)); back.alpha_composite(im); back.convert("RGB").save(sys.argv[1])
+if __name__ == "__main__":
+    low = [heads(3), thistles(8), dock(5), broken(4)]
+    high = [bush(11, 9, .85, .74), bush(23, 7, 1.0, .72), bramble(6), bush(31, 5, .55, .80)]
+    sheet = np.vstack([np.hstack(high), np.hstack(low)])
+    im = Image.fromarray((np.clip(sheet, 0, 1) * 255).round().astype(np.uint8))
+    out = f"{root}/public/models/winter.webp"; im.save(out, quality=86, alpha_quality=92, method=4, exact=True)
+    print("cover", [round(float((c[..., 3] > .5).mean()), 3) for c in low + high], os.path.getsize(out) // 1024, "KB")
+    if len(sys.argv) > 1: back = Image.new("RGBA", im.size, (165, 180, 205, 255)); back.alpha_composite(im); back.convert("RGB").save(sys.argv[1])

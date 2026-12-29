@@ -4,11 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Scene } from "@babylonjs/core/scene";
 import { Engine } from "@babylonjs/core/Engines/engine";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { SceneLoaderFlags } from "@babylonjs/core/Loading/sceneLoaderFlags";
-import { HavokPlugin } from "@babylonjs/core/Physics/v2/Plugins/havokPlugin";
-
-import HavokPhysics from "@babylonjs/havok";
 
 import "@babylonjs/core/Loading/loadingScreen";
 import "@babylonjs/core/Loading/Plugins/babylonFileLoader";
@@ -39,8 +35,6 @@ import "@babylonjs/core/Rendering/prePassRendererSceneComponent";
 import "@babylonjs/core/Materials/Textures/cubeTexture";
 import "@babylonjs/core/Materials/Textures/Loaders/envTextureLoader";
 
-import "@babylonjs/core/Physics";
-
 import "@babylonjs/materials/sky";
 
 import { loadScene } from "babylonjs-editor-tools";
@@ -53,6 +47,25 @@ import { loadScene } from "babylonjs-editor-tools";
 import { scriptsMap } from "@/scripts";
 import { Interface } from "@/interface/interface";
 import { uiState } from "@/game/ui-state";
+import { keepForLater } from "@/game/offline";
+
+/** Waits until the game has everything ready behind the loading screen, see warm-up.ts, but not forever. */
+function prepared(scene: Scene, onProgress: (warmth: number) => void): Promise<void> {
+	return new Promise((resolve) => {
+		const finish = () => {
+			leave();
+			clearTimeout(timer);
+			resolve();
+		};
+		const look = () => {
+			if (scene.isDisposed || uiState.game) finish();
+			else onProgress(uiState.warmth);
+		};
+		const leave = uiState.subscribe(look);
+		const timer = setTimeout(finish, 20000);
+		look();
+	});
+}
 
 export default function Home() {
 	const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -66,7 +79,9 @@ export default function Home() {
 
 		const engine = new Engine(canvasRef.current, true, {
 			stencil: true,
-			antialias: true,
+			canvasTabIndex: 0, // in its place on the page, not before everything else
+			antialias: false, // the picture is smoothed before it gets to the canvas
+			doNotHandleContextLost: true, // no second copy of everything to repair it from: see restart()
 			audioEngine: true,
 			adaptToDeviceRatio: true,
 			disableWebGL2Support: false,
@@ -98,7 +113,20 @@ export default function Home() {
 			})
 		);
 
+		// the browser can take the graphics card away, for example after a long sleep: the game goes on from its save
+		const restart = () => {
+			const last = Number(sessionStorage.getItem("sultan-restart") ?? 0);
+			if (Date.now() - last < 60000) return setStatus("failed");
+			sessionStorage.setItem("sultan-restart", String(Date.now()));
+			window.location.reload();
+		};
+		const canvas = canvasRef.current;
+		canvas.addEventListener("webglcontextlost", restart);
+
+		keepForLater();
+
 		return () => {
+			canvas.removeEventListener("webglcontextlost", restart);
 			scene.dispose();
 			engine.dispose();
 
@@ -107,19 +135,13 @@ export default function Home() {
 	}, [canvasRef]);
 
 	async function handleLoad(engine: Engine, scene: Scene) {
-		const havok = await HavokPhysics();
-		if (scene.isDisposed) {
-			return;
-		}
-		const physicsPlugin = new HavokPlugin(true, havok);
-		// Scenes are in centimeters: Havok limits the linear velocity to 200 units/s by default, which is only 2 m/s. Raise it to 200 m/s.
-		physicsPlugin.setVelocityLimits(200 * 100, 100);
-		scene.enablePhysics(new Vector3(0, -981, 0), physicsPlugin);
+		// the scene file asks for a physics engine that nothing in the game uses: leaving it out saves its download
+		scene.enablePhysics = () => false;
 
 		SceneLoaderFlags.ForceFullSceneLoadingForIncremental = true;
 		await loadScene("/scene/", "example.babylon", scene, scriptsMap, {
 			quality: "high",
-			onProgress: (value) => !scene.isDisposed && setProgress(Math.max(0, Math.min(1, value || 0))),
+			onProgress: (value) => !scene.isDisposed && setProgress(Math.max(0, Math.min(1, value || 0)) * 0.4),
 		});
 
 		if (scene.isDisposed) {
@@ -133,10 +155,18 @@ export default function Home() {
 
 		scene.activeCamera.attachControl();
 
-		engine.runRenderLoop(() => {
-			scene.render();
+		await new Promise<void>((resolve, reject) => {
+			engine.runRenderLoop(() => {
+				try {
+					scene.render();
+				} catch (error) {
+					reject(error); // while loading, this shows that something is wrong instead of waiting for ever
+					throw error;
+				}
+			});
+			void prepared(scene, (warmth) => setProgress(0.4 + 0.6 * warmth)).then(resolve);
 		});
-		setStatus("ready");
+		if (!scene.isDisposed) setStatus("ready");
 	}
 
 	return (

@@ -8,6 +8,7 @@ import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTextur
 import { worldData } from "../data/world-data";
 import { lift } from "./relief";
 import { MAP_SCALE, type Province, type Simulation } from "./sim";
+import { heading } from "./heading";
 
 /** Well above the borders (17): the letters bend over the hills in larger steps than the land does. */
 const NAME_Y = 34;
@@ -59,6 +60,10 @@ export class RealmNames {
 			const on = visibility > 0 && (only < 0 || only === realm);
 			if (p.mesh.isEnabled() !== on) p.mesh.setEnabled(on);
 			p.mesh.visibility = visibility;
+			// seen from the other side the letters would stand on their heads
+			const picture = (p.mesh.material as StandardMaterial).diffuseTexture as DynamicTexture;
+			const over = Math.cos(p.mesh.rotation.y - heading.turn) < -0.05 ? Math.PI : 0;
+			if (picture.wAng !== over) picture.wAng = over;
 		});
 	}
 

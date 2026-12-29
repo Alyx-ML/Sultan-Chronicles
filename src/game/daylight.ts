@@ -10,7 +10,7 @@ import { Matrix, Quaternion, Vector3, Vector4 } from "@babylonjs/core/Maths/math
 
 import { FIRE, LitGroup } from "./settlements";
 import { HALF_W } from "./relief";
-import { COLUMNS, COLUMN_GLSL, COLUMN_X, localHour, sunAt } from "./sun";
+import { COLUMNS, COLUMN_GLSL, COLUMN_X, localHour, moonlight, sunAt } from "./sun";
 
 /**
  * The light of the day, only for looks: a tint over the finished map, lamps in the towns and the open fires of
@@ -81,7 +81,8 @@ varying vec4 vGlow;
 uniform float strength;
 uniform float cover; // how much of the light behind it a glow takes away, so that it stays orange over snow
 void main(void) {
-	gl_FragColor = vec4(vGlow.rgb * vGlow.a * strength, min(1.0, vGlow.a * strength * cover));
+	// the heart of a light is brighter than white and glows, see bloom in graphics.ts
+	gl_FragColor = vec4(vGlow.rgb * vGlow.a * strength * (1.0 + 1.5 * vGlow.a), min(1.0, vGlow.a * strength * cover));
 }`;
 
 export function glowMaterial(name: string, scene: Scene): ShaderMaterial {
@@ -151,7 +152,7 @@ export class Daylight {
 	/** How much of the morning mist lies in the valleys, from west to east. */
 	public readonly haze: number[] = new Array(COLUMNS).fill(0);
 	/** Tint and darkness from west to east. */
-	private _day: number[] = new Array(COLUMNS * 4).fill(1);
+	public readonly day: number[] = new Array(COLUMNS * 4).fill(1);
 	/** How much of the course of the day shows: 0 while days go by too fast for it. */
 	public get share(): number {
 		return this._steadiness;
@@ -239,6 +240,7 @@ export class Daylight {
 		const share = this._steadiness;
 		const darkAt = (up: number) => (1 - ramp(up, -0.3, 0.06)) * share;
 		let [least, most] = [1, 0];
+		const moonless = 1 - moonlight(date);
 		COLUMN_X.forEach((x, k) => {
 			const here = localHour(hour, x), up = sunAt(here, date, sunny).y;
 			let i = 1;
@@ -246,16 +248,16 @@ export class Daylight {
 			const [[h0, a], [h1, b]] = [SKIES[i - 1], SKIES[i]];
 			const t = ramp(up, h0, h1);
 			for (let c = 0; c < 3; c++) {
-				const tint = Math.min(1, (1 + (a[c] + (b[c] - a[c]) * t - 1) * share) * (1 + (WINTER[c] - 1) * winter * (1 - 0.8 * darkAt(up))));
-				this._day[k * 4 + c] = tint;
+				const tint = Math.min(1, (1 + (a[c] + (b[c] - a[c]) * t - 1) * share) * (1 + (WINTER[c] - 1) * winter * (1 - 0.8 * darkAt(up)))) * (1 - 0.2 * moonless * darkAt(up));
+				this.day[k * 4 + c] = tint;
 				least = Math.min(least, tint);
 			}
 			const dark = darkAt(up);
-			this._day[k * 4 + 3] = dark;
+			this.day[k * 4 + 3] = dark;
 			most = Math.max(most, dark);
 			this.haze[k] = here < 12 ? ramp(up, -0.18, 0.06) * (1 - ramp(up, 0.2, 0.42)) * share : 0;
 		});
-		for (const material of [this._veilMaterial, this._windows, this._halo, this._fire]) material.setArray4("day", this._day);
+		for (const material of [this._veilMaterial, this._windows, this._halo, this._fire]) material.setArray4("day", this.day);
 		this._veil.setEnabled(least < 0.995);
 		this.dark = darkAt(sunAt(localHour(hour, eye.x), date, sunny).y);
 
@@ -287,7 +289,7 @@ export class Daylight {
 	/** 0 by day, 1 in the dead of night, at a place on the map. */
 	public darkAt(x: number): number {
 		const at = Math.max(0, Math.min(1, x / (HALF_W * 2) + 0.5)) * (COLUMNS - 1), i = Math.min(COLUMNS - 2, Math.floor(at));
-		const [a, b] = [this._day[i * 4 + 3], this._day[i * 4 + 7]];
+		const [a, b] = [this.day[i * 4 + 3], this.day[i * 4 + 7]];
 		return a + (b - a) * (at - i);
 	}
 

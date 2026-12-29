@@ -12,7 +12,7 @@ import { Button, RealmBanner, RealmSeal, RealmStandard, RelationBar, Section, Ta
 import { VOLUMES, prefs, setVolume, type VolumeName } from "./prefs";
 import { coin, seal } from "./sound";
 import { SCALES, type ScaleName } from "./scale";
-import { QUALITIES, UPSCALINGS, type Upscaling } from "@/game/graphics-settings";
+import { QUALITIES, UPSCALERS, UPSCALINGS, type Upscaling } from "@/game/graphics-settings";
 
 // ---------- title screen ----------
 export function Title() {
@@ -104,7 +104,8 @@ export function Title() {
 const CONTROLS: [string, string][] = [
 	["Select", "Left-click"],
 	["March there", "Right-click"],
-	["Move map", "Drag, arrows, WSQE"],
+	["Move map", "Drag, arrows, W, S"],
+	["Rotate map", "Q, E"],
 	["Zoom", "Mouse wheel"],
 	["Pause or continue", "Space"],
 	["Speed", "1 to 5, + and −"],
@@ -174,20 +175,26 @@ export function Dialog({ dialog, scale, onScale }: { dialog: DialogSpec; scale: 
 	);
 }
 
-/** Quality and FSR upscaling, with what the game is really drawing right now. */
+/** Quality and upscaling, with what the game is really drawing right now. */
 function GraphicsSettings() {
 	const { graphics, commands } = useGame();
-	const { choice, state } = graphics;
+	const { choice, state, temporal, canGather } = graphics;
 	const percent = Math.round(100 / state.factor);
 	return (
 		<Section title="Graphics">
 			<div className="sc-graphics">
 				<span>Quality</span>
 				<Tabs label="Graphics quality" value={choice.quality} onChange={(quality) => commands.setGraphics({ ...choice, quality })} options={QUALITIES.map((q) => [q, q])} />
-				<span>Upscaling (FSR)</span>
-				<Tabs label="Upscaling with FSR" value={choice.upscaling} onChange={(upscaling) => commands.setGraphics({ ...choice, upscaling })} options={(Object.keys(UPSCALINGS) as Upscaling[]).map((u) => [u, u])} />
+				<span>Upscaling</span>
+				<Tabs label="Upscaling" value={choice.upscaling} onChange={(upscaling) => commands.setGraphics({ ...choice, upscaling })} options={(Object.keys(UPSCALINGS) as Upscaling[]).map((u) => [u, u])} />
+				{canGather && (
+					<>
+						<span>Upscaler and edges</span>
+						<Tabs label="Upscaler and edge smoothing" value={choice.upscaler} onChange={(upscaler) => commands.setGraphics({ ...choice, upscaler })} options={UPSCALERS.map((u) => [u, u])} />
+					</>
+				)}
 			</div>
-			<p>Now: {state.detail.toLowerCase()} quality, {percent === 100 ? "map at full sharpness" : `map drawn at ${percent}% size and sharpened`}. Automatic adjusts itself to keep the game smooth.</p>
+			<p>Now: {state.detail.toLowerCase()} quality, {percent === 100 ? "map at full size" : `map drawn at ${percent}% size and ${temporal ? "rebuilt" : "sharpened"}`}{temporal ? ", with edges smoothed over several frames" : ""}. Automatic adjusts itself to keep the game smooth.</p>
 		</Section>
 	);
 }

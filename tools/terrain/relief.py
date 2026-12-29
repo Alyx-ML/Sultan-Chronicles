@@ -1,6 +1,7 @@
 """Bakes the height of the land and the shapes of the mountains.
 
 Usage, from the project folder: python3 tools/terrain/relief.py   (needs numpy, scipy, Pillow)
+It reads the rivers from src/data/countryside-data.ts to cut their valleys.
 Run it again after moving mountains, hills or settlements in the editor, or after changing the coast. Then run
 tools/atlas/countryside.py and tools/terrain/landscape.py, which lay rivers, roads and scenery on this land.
 
@@ -13,7 +14,7 @@ Writes  src/data/relief-data.ts   height of the land on a coarse grid, for every
 """
 import base64, io, json, re, sys
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy import ndimage
 
 W, H, SCALE = 1790, 1342, 10  # atlas pixels, centimetres per pixel
@@ -190,6 +191,17 @@ downs = 1 - np.abs(noise((h2, w2), 26, 24)) * 0.9
 detailed = land + rise * (30 * np.clip(downs, -0.6, 1) + 13 * noise((h2, w2), 15, 8) * (0.7 + 0.6 * ranges + 0.4 * hills) + 4 * noise((h2, w2), 6, 9) * (0.4 + ranges + hills * 0.6))
 detailed += steep * (46 + 8 * noise((h2, w2), 14, 43)) * np.clip((far - 1) / 5, 0, 1) * np.exp(-np.clip(far - 6, 0, None) / 38)
 detailed = rain(np.clip(detailed, 0, None) / 300, 300000, 31, life=44, strength=0.12, where=far > 4, batch=5000, most=0.004) * 300
+
+# rivers have cut valleys with a level floor, wide in the plains and deep and narrow through the ranges
+rivers = Image.new("L", (W, H), 0)
+source = open("src/data/countryside-data.ts").read()
+for line in json.loads(re.search(r"RIVERS: number\[\]\[\] = (.*);", source).group(1)):
+    ImageDraw.Draw(rivers).line([(line[i], line[i + 1]) for i in range(0, len(line), 3)], fill=255, width=2)
+near = ndimage.distance_transform_edt(np.asarray(rivers.resize((w2, h2), Image.BILINEAR)) < 60) * 2
+near = near + noise((h2, w2), 16, 91) * 2.2
+wide = 26 - 11 * ranges
+cut = 1 - ndimage.gaussian_filter(np.clip((near - 4) / wide, 0, 1) ** 1.3, 1.2).clip(0, 1)
+detailed *= 1 - (0.62 + 0.14 * ranges) * cut
 
 # gentler ground around every town, blending into the slopes
 calm = np.ones((h2, w2))

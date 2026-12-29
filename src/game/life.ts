@@ -7,12 +7,13 @@ import { worldData } from "../data/world-data";
 import type { Detail } from "./graphics-settings";
 import { folkMaterial } from "./kit";
 import { Crowd, trueSize } from "./map-traffic";
-import { beast, labourer, smack, swimmer } from "./people-models";
+import { beast, labourer, smack, swimmer, townsman } from "./people-models";
 import { LAND_Y, landHeight } from "./relief";
 import { Rgb, Sculpt } from "./sculpt";
 import { MAP_SCALE } from "./sim";
 import { Smoke, SmokeSpot } from "./smoke";
 import { swell } from "./waves";
+import { heading } from "./heading";
 
 /** Smoke over the roofs, herds, deer, people in the fields, fishing boats, dolphins and whales, falling leaves and petals. */
 
@@ -49,7 +50,10 @@ export class Life {
 	private _sheep: Crowd;
 	private _cattle: Crowd;
 	private _deer: Crowd;
+	/** With scythes for the harvest, with hoes for the rest of the year, and carrying the sheaves home. */
 	private _workers: Crowd;
+	private _hoers: Crowd;
+	private _bearers: Crowd;
 	private _boats: Crowd;
 	private _dolphins: Crowd;
 	private _whales: Crowd;
@@ -61,7 +65,7 @@ export class Life {
 	private _wild = DEER.map(([x, y], i) => ({ x: worldX(x), z: worldZ(y), seed: i * 5.3 }));
 	private _fishers = FISHING.map(([x, y], i) => ({ x: worldX(x), z: worldZ(y), seed: i * 2.9 }));
 	private _deeps = DEEPS.map(([x, y], i) => ({ x: worldX(x), z: worldZ(y), seed: i * 4.1, whale: i % 4 === 0 }));
-	private _fields = FIELDS.filter((f, i) => f[8] < 3 && i % 6 === 0).map((f, i) => ({ x: worldX((f[0] + f[2] + f[4] + f[6]) / 4), z: worldZ((f[1] + f[3] + f[5] + f[7]) / 4), yaw: Math.atan2(f[2] - f[0], -(f[3] - f[1])), seed: i * 1.9 }));
+	private _fields = FIELDS.filter((f, i) => f[8] < 3 && i % 3 === 0).map((f, i) => ({ x: worldX((f[0] + f[2] + f[4] + f[6]) / 4), z: worldZ((f[1] + f[3] + f[5] + f[7]) / 4), yaw: Math.atan2(f[2] - f[0], -(f[3] - f[1])), seed: i * 1.9 }));
 	private _low = false;
 	private _time = 0;
 
@@ -72,7 +76,9 @@ export class Life {
 		this._sheep = crowd("Sheep", beast("sheep"), this._herds.length * 9);
 		this._cattle = crowd("Cattle", beast("cow"), this._herds.length * 5);
 		this._deer = crowd("Deer", beast("deer"), this._wild.length * 4);
-		this._workers = crowd("Labourers", labourer(), this._fields.length * 4);
+		this._workers = crowd("Labourers", labourer(), this._fields.length * 5);
+		this._hoers = crowd("Hoers", townsman("hoe"), this._fields.length * 5);
+		this._bearers = crowd("SheafBearers", townsman("sheaf"), this._fields.length * 5);
 		this._boats = crowd("FishingBoats", smack(), this._fishers.length);
 		this._dolphins = crowd("Dolphins", swimmer("dolphin"), this._deeps.length * 4);
 		this._whales = crowd("Whales", swimmer("whale"), this._deeps.length);
@@ -106,11 +112,15 @@ export class Life {
 	public update(step: number, height: number, focusX: number, focusZ: number, season: Vector4, dark: number): void {
 		this._time += step;
 		const time = this._time;
-		const seen = (p: { x: number; z: number }, spare = 200) => Math.abs(p.x - focusX) < height * 2.6 + spare && p.z - focusZ < height * 2.4 + spare && focusZ - p.z < height * 1.2 + spare;
+		const seen = (p: { x: number; z: number }, spare = 200) => {
+			const dx = p.x - focusX, dz = p.z - focusZ, { x, y } = heading.ahead;
+			const ahead = dx * x + dz * y;
+			return Math.abs(dx * y - dz * x) < height * 2.6 + spare && ahead < height * 2.4 + spare && -ahead < height * 1.2 + spare;
+		};
 		const grown = Math.max(1, Math.min(1.9, height / 2600));
 		this._smoke.update(time, height, near(height, 5000, 8000) * (0.75 + 0.35 * season.w) * (1 - 0.35 * dark));
 
-		const crowds = [this._sheep, this._cattle, this._deer, this._workers, this._boats, this._dolphins, this._whales, this._leafCrowd, this._petalCrowd];
+		const crowds = [this._sheep, this._cattle, this._deer, this._workers, this._hoers, this._bearers, this._boats, this._dolphins, this._whales, this._leafCrowd, this._petalCrowd];
 		for (const crowd of crowds) crowd.begin();
 
 		const small = near(height, 3800, 5000) * grown * trueSize(height);
@@ -140,7 +150,8 @@ export class Life {
 						const own = field.seed + i * 3.1;
 						const walk = Math.sin(time * 0.04 + own) * 16;
 						const [x, z] = [field.x + Math.sin(field.yaw) * walk + [-6, 9, -17, 20][i % 4] * Math.cos(field.yaw), field.z + Math.cos(field.yaw) * walk - [-6, 9, -17, 20][i % 4] * Math.sin(field.yaw)];
-						this._workers.add(x, FOOT + landHeight(x, z), z, field.yaw + Math.sin(time * 1.6 + own) * 0.35, small * 0.95, 0, 0.12 + Math.sin(time * 1.6 + own) * 0.12);
+						const reaping = season.y + season.z > 0.5;
+						(!reaping ? this._hoers : i % 3 === 2 ? this._bearers : this._workers).add(x, FOOT + landHeight(x, z), z, field.yaw + Math.sin(time * 1.6 + own) * 0.35, small * 0.95, 0, 0.12 + Math.sin(time * 1.6 + own) * 0.12);
 					}
 				}
 			}
@@ -193,7 +204,7 @@ export class Life {
 	}
 
 	public dispose(): void {
-		for (const crowd of [this._sheep, this._cattle, this._deer, this._workers, this._boats, this._dolphins, this._whales, this._leafCrowd, this._petalCrowd]) crowd.dispose();
+		for (const crowd of [this._sheep, this._cattle, this._deer, this._workers, this._hoers, this._bearers, this._boats, this._dolphins, this._whales, this._leafCrowd, this._petalCrowd]) crowd.dispose();
 		this._smoke.dispose();
 		this._spouts.dispose();
 		this._material.dispose();

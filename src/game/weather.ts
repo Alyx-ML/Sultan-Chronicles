@@ -11,6 +11,8 @@ import { Vector2, Vector3, Vector4 } from "@babylonjs/core/Maths/math.vector";
 import type { Detail } from "./graphics-settings";
 import { GlowShape, glowMaterial } from "./daylight";
 import { HALF_H, HALF_W, landHeight } from "./relief";
+import { VALLEY_TOP } from "./air";
+import { heading } from "./heading";
 
 /** Showers, snowfall and storms at sea that wander over the map with the clouds. They have no part in the rules. */
 
@@ -104,7 +106,21 @@ export function bakeValleys(scene: Scene): RawTexture {
 			let around = 0;
 			for (let k = 0; k < 10; k++) around += landHeight(x + Math.cos(k * 0.628) * (k % 2 ? 330 : 620), z + Math.sin(k * 0.628) * (k % 2 ? 330 : 620));
 			bytes[(j * w + i) * 4] = here < 0.5 ? 0 : 255 * Math.max(0, Math.min(1, (around / 10 - here) / 22));
+			bytes[(j * w + i) * 4 + 1] = (255 * Math.min(VALLEY_TOP, here)) / VALLEY_TOP;
 			bytes[(j * w + i) * 4 + 3] = 255;
+		}
+	}
+	// how near the mountains are, for the banks of mist at their feet
+	for (const mesh of scene.meshes) {
+		if (mesh.parent?.name !== "Decor" || !mesh.name.startsWith("Mountain")) continue;
+		const { x, z } = mesh.getAbsolutePosition(), reach = 330 * mesh.scaling.x;
+		for (let j = 0; j < h; j++) {
+			const dz = ((j + 0.5) / h - 0.5) * 2 * HALF_H - z;
+			if (Math.abs(dz) > reach) continue;
+			for (let i = 0; i < w; i++) {
+				const far = Math.hypot(((i + 0.5) / w - 0.5) * 2 * HALF_W - x, dz) / reach, at = (j * w + i) * 4 + 2;
+				if (far < 1) bytes[at] = Math.max(bytes[at], 255 * Math.min(1, (1 - far) * 2.2));
+			}
 		}
 	}
 	const texture = RawTexture.CreateRGBATexture(bytes, w, h, scene, false, false, Texture.BILINEAR_SAMPLINGMODE);
@@ -182,8 +198,8 @@ export class Weather {
 	/** `pace`: how fast the weather moves on, 0 while the game is paused. */
 	public update(dt: number, time: number, eye: Vector3, height: number, winter: number, daylight = 1, pace = 1): void {
 		const seconds = (dt / 1000) * pace;
-		// the camera looks north and down at the middle of the view
-		const focus = this._focus.set(eye.x, eye.z + height * 0.55);
+		// the camera looks down at the middle of the view
+		const focus = this._focus.set(eye.x + heading.ahead.x * height * 0.55, eye.z + heading.ahead.y * height * 0.55);
 		while (this._showers.length < SHOWERS) this._showers.push(this._gather(focus, height, winter, this._showers.length));
 		this._showers.forEach((s, i) => {
 			if (!this._still) {
@@ -224,6 +240,7 @@ export class Weather {
 		this._arched += seconds;
 		const arch = Math.max(0, Math.min(1, this._arched / 7, (RAINBOW - this._arched) / 9)) * daylight;
 		this._rainbow.setEnabled(arch > 0.01);
+		this._rainbow.rotation.y = heading.turn;
 		this._rainbow.rotation.x = 0.35 + 0.45 * Math.min(1, height / 11000); // leans back to be seen from above
 		this._rainbowMaterial.setFloat("strength", arch * 0.34);
 
@@ -252,6 +269,7 @@ export class Weather {
 		this._bolt = Math.floor(Math.random() * this._bolts.length);
 		const bolt = this._bolts[this._bolt];
 		bolt.position.set(x, 18, z);
+		bolt.rotation.y = heading.turn;
 		bolt.scaling.setAll(Math.max(0.6, Math.min(2.2, height / 3500)));
 		bolt.scaling.x *= Math.random() < 0.5 ? -1 : 1;
 	}

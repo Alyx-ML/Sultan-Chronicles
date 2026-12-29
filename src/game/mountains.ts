@@ -9,8 +9,12 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Vector2, Vector3 } from "@babylonjs/core/Maths/math.vector";
 
 import { MOUNTAINS, MOUNTAIN_KINDS, MOUNTAIN_POINTS } from "../data/relief-data";
+import { Floats, Indices } from "./lists";
 import { LAND_Y, bytesOf, landHeight } from "./relief";
 import { CLOUD_GLSL, SeasonPlugin, WEATHER_GLSL } from "./seasons";
+import type { Summit } from "./cloud-caps";
+import { heading } from "./heading";
+import { packed } from "./packed";
 
 export const MOUNTAIN_MATERIAL = "SC_Mountains";
 /** SLOPE in tools/terrain/relief.py. */
@@ -102,14 +106,18 @@ if (alpha < 0.02) discard;`,
  */
 export class Mountains {
 	public readonly plugin: MountainPlugin;
+	public readonly summits: Summit[] = [];
 	private _material: StandardMaterial;
 	private _meshes: Mesh[] = [];
+	/** The triangles of every single mountain, to draw them in another order when the view turns. */
+	private _peaks: { x: number; z: number; indices: Uint32Array }[][] = [];
+	private _faced = 0;
 	private _textures: Texture[];
 
 	public constructor(scene: Scene, props: Material, climate: Texture, half: Vector2) {
 		const shapes = new Texture("/map/mountains.webp", scene);
 		shapes.wrapU = shapes.wrapV = Texture.CLAMP_ADDRESSMODE;
-		const rock = new Texture("/map/rock.webp", scene);
+		const rock = packed("/map/rock", scene);
 		this._textures = [shapes, rock];
 		const material = props.clone(MOUNTAIN_MATERIAL) as StandardMaterial;
 		material.diffuseTexture = shapes;
@@ -129,24 +137,46 @@ export class Mountains {
 			blocks.set(key, [...(blocks.get(key) ?? []), mesh]);
 		}
 		for (const [key, marks] of blocks) {
-			// the camera always looks north: far ones first, so that a fading foot covers what stands behind it
+			// far ones first, so that a fading foot covers what stands behind it. See face()
 			marks.sort((a, b) => b.position.z - a.position.z);
 			const mesh = new Mesh(`Mountains_${key}`, scene);
-			const parts = { positions: [] as number[], uvs: [] as number[], turns: [] as number[], indices: [] as number[] };
-			for (const mark of marks) build(mark, heights, towns, parts);
+			const parts = { positions: new Floats(), uvs: new Floats(), turns: new Floats(), indices: new Indices() };
+			this._peaks.push(marks.map((mark) => {
+				const from = parts.indices.length, { x, z } = mark.getAbsolutePosition();
+				this.summits.push(build(mark, heights, towns, parts));
+				return { x, z, indices: parts.indices.data.slice(from, parts.indices.length) };
+			}));
 			const data = new VertexData();
-			data.positions = parts.positions;
-			data.uvs = parts.uvs;
-			data.indices = parts.indices;
-			data.normals = [];
+			data.positions = parts.positions.packed();
+			data.uvs = parts.uvs.packed();
+			data.indices = parts.indices.packed();
+			data.normals = new Float32Array(data.positions.length);
 			VertexData.ComputeNormals(data.positions, data.indices, data.normals);
 			data.applyToMesh(mesh);
-			mesh.setVerticesData("scTurn", parts.turns, false, 4);
+			mesh.setVerticesData("scTurn", parts.turns.packed(), false, 4);
 			mesh.material = material;
 			mesh.isPickable = false;
 			mesh.alphaIndex = 1002; // after the sheet over the map, which it stands on
 			this._meshes.push(mesh);
 		}
+	}
+
+	/** Sorts the mountains again once the view has turned far enough. */
+	public face(): void {
+		const turned = heading.turn - this._faced;
+		if (Math.abs(Math.atan2(Math.sin(turned), Math.cos(turned))) < 0.3) return;
+		this._faced = heading.turn;
+		const { x, y } = heading.ahead;
+		this._meshes.forEach((mesh, i) => {
+			const sorted = [...this._peaks[i]].sort((a, b) => b.x * x + b.z * y - a.x * x - a.z * y);
+			const indices = new Uint32Array(sorted.reduce((n, p) => n + p.indices.length, 0));
+			let at = 0;
+			for (const p of sorted) {
+				indices.set(p.indices, at);
+				at += p.indices.length;
+			}
+			mesh.updateIndices(indices);
+		});
 	}
 
 	public dispose(): void {
@@ -162,7 +192,7 @@ function chance(x: number, z: number, salt: number): number {
 	return s - Math.floor(s);
 }
 
-function build(mark: AbstractMesh, heights: Uint8Array, towns: Vector3[], out: { positions: number[]; uvs: number[]; turns: number[]; indices: number[] }): void {
+function build(mark: AbstractMesh, heights: Uint8Array, towns: Vector3[], out: { positions: Floats; uvs: Floats; turns: Floats; indices: Indices }): Summit {
 	const { x, z } = mark.getAbsolutePosition();
 	const n = MOUNTAIN_POINTS;
 	const kind = Math.floor(chance(x, z, 1) * MOUNTAIN_KINDS);
@@ -174,19 +204,26 @@ function build(mark: AbstractMesh, heights: Uint8Array, towns: Vector3[], out: {
 	const yaw = chance(x, z, 4) * Math.PI * 2, cos = Math.cos(yaw), sin = Math.sin(yaw);
 	const shade = chance(x, z, 5);
 	const first = out.positions.length / 3;
+	const top: Summit = { x, y: 0, z, half };
 	const height = (i: number, j: number) => heights[(kind * n + j) * n + i] / 255;
 	for (let j = 0; j < n; j++) {
 		for (let i = 0; i < n; i++) {
 			const u = i / (n - 1), v = j / (n - 1);
 			const lx = (u * 2 - 1) * half, lz = (1 - v * 2) * half;
 			const px = x + lx * cos + lz * sin, pz = z - lx * sin + lz * cos;
-			out.positions.push(px, LAND_Y + 8 + landHeight(px, pz) + height(i, j) * tall, pz);
+			// the foot sinks into the land where it fades out: a rim in the air would cut off the mist behind it
+			const foot = Math.max(0, Math.min(1, (0.2 - height(i, j)) / 0.17));
+			const py = LAND_Y + 8 + landHeight(px, pz) + height(i, j) * tall - foot * foot * (12 + 0.07 * tall);
+			if (py > top.y) Object.assign(top, { x: px, y: py, z: pz });
+			out.positions.push(px, py, pz);
 			out.uvs.push(((kind % 3) + (u * (TILE - 1) + 0.5) / TILE) / 3, 1 - (Math.floor(kind / 3) + (v * (TILE - 1) + 0.5) / TILE) / 2);
 			out.turns.push((cos * tall) / half, (sin * tall) / half, tall, shade);
 			if (i === n - 1 || j === n - 1) continue;
 			if (Math.max(height(i, j), height(i + 1, j), height(i, j + 1), height(i + 1, j + 1)) < 0.02) continue;
 			const at = first + j * n + i, below = at + n;
-			out.indices.push(below + 1, at + 1, at, below, below + 1, at);
+			out.indices.push(below + 1, at + 1, at);
+			out.indices.push(below, below + 1, at);
 		}
 	}
+	return top;
 }

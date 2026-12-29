@@ -4,13 +4,18 @@ export const QUALITIES = ["Automatic", "Low", "Medium", "High"] as const;
 export type Quality = (typeof QUALITIES)[number];
 export type Detail = Exclude<Quality, "Automatic">;
 
-/** How much smaller than the window the map is drawn before FSR enlarges it; 1 draws it at full size. */
+/** TAA gathers detail and smooth edges over several frames, like FSR 2. FSR 1 only looks at the frame at hand. */
+export const UPSCALERS = ["TAA", "FSR 1"] as const;
+export type Upscaler = (typeof UPSCALERS)[number];
+
+/** How much smaller than the window the map is drawn before it is enlarged; 1 draws it at full size. */
 export const UPSCALINGS = { Automatic: 0, Off: 1, Sharp: 1.3, Balanced: 1.5, Fast: 2 } as const;
 export type Upscaling = keyof typeof UPSCALINGS;
 
 export interface GraphicsChoice {
 	quality: Quality;
 	upscaling: Upscaling;
+	upscaler: Upscaler;
 }
 
 /** What is on screen at this moment. */
@@ -23,11 +28,12 @@ const KEY = "sultan-chronicles-graphics";
 const SETTLED_KEY = "sultan-chronicles-graphics-settled";
 
 export function loadGraphics(): GraphicsChoice {
-	const choice: GraphicsChoice = { quality: "Automatic", upscaling: "Automatic" };
+	const choice: GraphicsChoice = { quality: "Automatic", upscaling: "Automatic", upscaler: "TAA" };
 	try {
 		const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}");
 		if (QUALITIES.includes(stored?.quality)) choice.quality = stored.quality;
 		if (typeof stored?.upscaling === "string" && Object.hasOwn(UPSCALINGS, stored.upscaling)) choice.upscaling = stored.upscaling;
+		if (UPSCALERS.includes(stored?.upscaler)) choice.upscaler = stored.upscaler;
 	} catch {
 		// private window or a damaged entry: start from the defaults
 	}
@@ -61,15 +67,17 @@ export function storeSettled(state: GraphicsState): void {
 
 export const nameOf = (state: GraphicsState): string => `${state.detail} ${state.factor}`;
 
-/** From best looking to fastest. The size of the map goes first, because FSR hides that better than missing detail. */
+/**
+ * From best looking to fastest. Low is left to the player: it takes the grass, hedges and detailed trees off the map, and a
+ * few slow moments would make them vanish and come back a minute later.
+ */
 const LADDER: GraphicsState[] = [
 	{ detail: "High", factor: 1 },
 	{ detail: "High", factor: 1.3 },
 	{ detail: "Medium", factor: 1.3 },
 	{ detail: "Medium", factor: 1.5 },
 	{ detail: "Medium", factor: 1.7 },
-	{ detail: "Low", factor: 1.7 },
-	{ detail: "Low", factor: 2 },
+	{ detail: "Medium", factor: 2 },
 ];
 
 /** The steps the game may move along by itself: a single one when the player has decided everything. */

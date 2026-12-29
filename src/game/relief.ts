@@ -5,6 +5,7 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 
 import { RELIEF, RELIEF_COLUMNS, RELIEF_ROWS } from "../data/relief-data";
 import { worldData } from "../data/world-data";
+import { Floats, Indices } from "./lists";
 import { MAP_SCALE } from "./sim";
 
 /**
@@ -51,7 +52,7 @@ export function highestLand(x: number, z: number, reach: number): number {
 
 /** The whole map as one surface that follows the land. `surround` continues it flat, far out to sea. */
 export function landSurface(surround = 0): VertexData {
-	const positions: number[] = [], normals: number[] = [], uvs: number[] = [], indices: number[] = [];
+	const positions = new Floats(), normals = new Floats(), uvs = new Floats(), indices = new Indices();
 	for (let j = 0; j < RELIEF_ROWS; j++) {
 		for (let i = 0; i < RELIEF_COLUMNS; i++) {
 			const u = i / (RELIEF_COLUMNS - 1), v = j / (RELIEF_ROWS - 1);
@@ -60,7 +61,8 @@ export function landSurface(surround = 0): VertexData {
 			uvs.push(u, 1 - v);
 			if (i === RELIEF_COLUMNS - 1 || j === RELIEF_ROWS - 1) continue;
 			const at = j * RELIEF_COLUMNS + i, below = at + RELIEF_COLUMNS;
-			indices.push(below + 1, at + 1, at, below, below + 1, at);
+			indices.push(below + 1, at + 1, at);
+			indices.push(below, below + 1, at);
 		}
 	}
 	if (surround) {
@@ -73,11 +75,12 @@ export function landSurface(surround = 0): VertexData {
 		}
 		for (let k = 0; k < 4; k++) {
 			const next = (k + 1) % 4;
-			indices.push(first + k, first + 4 + k, first + 4 + next, first + k, first + 4 + next, first + next);
+			indices.push(first + k, first + 4 + k, first + 4 + next);
+			indices.push(first + k, first + 4 + next, first + next);
 		}
 	}
 	const data = new VertexData();
-	Object.assign(data, { positions, normals, uvs, indices });
+	Object.assign(data, { positions: positions.packed(), normals: normals.packed(), uvs: uvs.packed(), indices: indices.packed() });
 	return data;
 }
 
@@ -116,22 +119,24 @@ function cut(triangle: number[][]): number[][][] {
 
 /**
  * Lays triangles over the land, like drape, for shapes made in code. A point is x, z and any numbers that go with it,
- * which are carried over to the new points. Returns `height` above the land and those numbers in `extras`.
+ * which are carried over to the new points. Returns `height` above the land, and the first four
+ * of those numbers as `colors` and the next two as `uvs`.
  */
-export function layOver(points: number[][], order: number[], height: number): { positions: number[]; extras: number[][]; indices: number[] } {
+export function layOver(points: number[][], order: number[], height: number): VertexData {
 	const grid = points.map(([x, z, ...rest]) => [columnOf(x), rowOf(z), ...rest]);
-	const positions: number[] = [], extras: number[][] = [], indices: number[] = [];
+	const positions = new Floats(), colors = new Floats(), uvs = new Floats(), indices = new Indices();
 	for (let i = 0; i < order.length; i += 3) {
 		for (const piece of cut([grid[order[i]], grid[order[i + 1]], grid[order[i + 2]]])) {
-			const base = extras.length;
+			const base = positions.length / 3;
 			for (const [u, v, ...rest] of piece) {
 				positions.push((u / (RELIEF_COLUMNS - 1)) * HALF_W * 2 - HALF_W, height + heightOnGrid(u, v), HALF_H - (v / (RELIEF_ROWS - 1)) * HALF_H * 2);
-				extras.push(rest);
+				colors.push(rest[0], rest[1], rest[2], rest[3]);
+				uvs.push(rest[4], rest[5]);
 			}
 			for (let k = 1; k < piece.length - 1; k++) indices.push(base, base + k, base + k + 1);
 		}
 	}
-	return { positions, extras, indices };
+	return Object.assign(new VertexData(), { positions: positions.packed(), colors: colors.packed(), uvs: uvs.packed(), indices: indices.packed() });
 }
 
 /**
@@ -147,7 +152,7 @@ function drape(mesh: Mesh): void {
 	for (let i = 0; i < from.length / 3; i++) {
 		points.push([columnOf(from[i * 3] + mx), rowOf(from[i * 3 + 2] + mz), from[i * 3 + 1], ...(tints ? [tints[i * 4], tints[i * 4 + 1], tints[i * 4 + 2], tints[i * 4 + 3]] : [])]);
 	}
-	const positions: number[] = [], colors: number[] = [], indices: number[] = [];
+	const positions = new Floats(), colors = new Floats(), indices = new Indices();
 	const known = new Map<string, number>();
 	const add = (p: number[]): number => {
 		// lines meet in points of different colours, so only plain meshes share their points
@@ -168,10 +173,10 @@ function drape(mesh: Mesh): void {
 		}
 	}
 	const data = new VertexData();
-	data.positions = positions;
-	data.indices = indices;
-	data.normals = positions.map((_, i) => (i % 3 === 1 ? 1 : 0));
-	if (tints) data.colors = colors;
+	data.positions = positions.packed();
+	data.indices = positions.length / 3 < 65535 ? new Uint16Array(indices.packed()) : indices.packed();
+	data.normals = data.positions.map((_, i) => (i % 3 === 1 ? 1 : 0));
+	if (tints) data.colors = colors.packed();
 	data.applyToMesh(mesh);
 }
 
@@ -189,14 +194,17 @@ export function lift(mesh: Mesh): void {
 	mesh.refreshBoundingInfo();
 }
 
-/** Gives the authored flat map its relief. To be called once, before anything measures or copies the scenery. */
-export function shapeLand(scene: Scene): void {
+/** Gives the authored flat map its relief, a piece at a time. To be gone through once, before anything measures or copies the scenery. */
+export function* shapeLand(scene: Scene): Generator<void> {
 	const land = scene.getMeshByName("MapTerrain") as Mesh | null;
 	if (land) landSurface().applyToMesh(land);
+	yield;
 	for (const mesh of [...scene.meshes]) {
 		const parent = mesh.parent?.name;
-		if (parent === "Provinces") drape(mesh as Mesh);
-		else if (mesh.name === "Roads") mesh.setEnabled(false); // winding ones take their place, see country.ts
+		if (parent === "Provinces") {
+			drape(mesh as Mesh);
+			yield;
+		} else if (mesh.name === "Roads") mesh.setEnabled(false); // winding ones take their place, see country.ts
 		else if (mesh.name === "ProvinceBorders") lift(mesh as Mesh); // recoloured by point number, so it must keep its points
 		else if (parent === "Decor" || parent === "Settlements") {
 			// the land itself has hills now
