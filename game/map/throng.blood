@@ -32,6 +32,12 @@ pub fn Throng.end(mut t: Throng, mut s: sultan.stage.Stage) { s.move_crowd(t.mes
 /// Upright, turned about y only; cheaper than `lean`.
 pub fn Throng.stand(mut t: Throng, x: f64, y: f64, z: f64, yaw: f64, size: f64) {
     if size < 0.02 { return }
-    let (s, c) = (std.f64.sin(yaw) * size, std.f64.cos(yaw) * size)
+    t.face(x, y, z, std.f64.sin(yaw), std.f64.cos(yaw), size)
+}
+
+/// As `stand`, but by the direction in which it looks, of length 1.
+pub fn Throng.face(mut t: Throng, x: f64, y: f64, z: f64, ux: f64, uz: f64, size: f64) {
+    if size < 0.02 { return }
+    let (s, c) = (ux * size, uz * size)
     for v in [c, 0.0, -s, 0.0, 0.0, size, 0.0, 0.0, s, 0.0, c, 0.0, x, y, z, 1.0] { t.places.push(v.to_f32()) }
 }

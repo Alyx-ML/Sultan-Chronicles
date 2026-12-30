@@ -21,6 +21,8 @@ struct Person {
     /// The last to go home are those with a low rank; the watch stays all night.
     rank: f64
     watch: bool
+    /// The middle of the way there, and how far it reaches from it.
+    around: [f64; 4]
 }
 
 struct Place { x: f64, z: f64, people: Vec<Person> }
@@ -57,7 +59,7 @@ pub fn Citizens.settle(mut c: Citizens, relief: sultan.relief.Relief, quarters: 
 pub fn Citizens.set_detail(mut c: Citizens, detail: u64) { c.share = [1.0f64, 0.65, 0.3][detail] }
 
 pub fn Citizens.update(mut c: Citizens, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, sky: sultan.daylight.Daylight, time: f64, view: sultan.heading.View, season: [f64; 4]) {
-    c.cast.begin(view.height)
+    c.cast.begin(view.height, s.eye)
     let size = sultan.cast.size_at(view.height)
     let awake = (1.0 - 0.94 * sultan.number.clamp((sky.dark_at(view.focus[0]) - 0.15) / 0.5, 0.0, 1.0)) * (1.0 - 0.3 * season[3]) * c.share
     if size > 0.02 {
@@ -69,6 +71,7 @@ pub fn Citizens.update(mut c: Citizens, mut s: sultan.stage.Stage, relief: sulta
                 let one = c.places[p].people[k]
                 let here = if one.watch { 1.0 } else { sultan.number.clamp((awake - one.rank) * 12.0, 0.0, 1.0) }
                 if here <= 0.0 { continue }
+                if c.cast.past_all(one.around, tight * here) { continue }
                 let seen = one.now(time, tight * here)
                 c.cast.lean(one.look, seen.x, seen.y + seen.hop, seen.z, seen.yaw, tight * here, seen.roll, seen.pitch)
             }
@@ -175,7 +178,14 @@ priv fn Town.add(mut t: Town, look: sultan.model.Look, move points: Vec<[f64; 3]
     }
     let seed = t.dice.roll()
     let rank = if how.watch { 0.0 } else { t.dice.roll() * 0.97 }
-    t.people.push(Person { look: index_of(look), points: move points, at, round: how.round, pace, stay, facing, seed, rank, watch: how.watch })
+    t.people.push(Person { around: around(points), look: index_of(look), points: move points, at, round: how.round, pace, stay, facing, seed, rank, watch: how.watch })
+}
+
+priv fn around(points: Vec<[f64; 3]>) -> [f64; 4] {
+    let b = sultan.space.no_bounds()
+    for p in points { b.join(sultan.space.Bounds { low: p, high: p }) }
+    let m = b.middle()
+    [m[0], m[1], m[2], sultan.space.length(sultan.space.minus(b.high, m))]
 }
 
 priv fn Town.guard(mut t: Town, move points: Vec<[f64; 3]>, turn: f64) { t.add(.Guard, move points, Ways { facing: .Some([turn, 0.0]), watch: true, ..PLAIN }) }

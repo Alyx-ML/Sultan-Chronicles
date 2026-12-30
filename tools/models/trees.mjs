@@ -17,11 +17,16 @@ const TREES = [
 	["oak1", "oregon-white-oak", 38, 5, 74],
 	["oak2", "oregon-white-oak", 52, 9, 80],
 ];
-/** The most triangles that Telperion's leaves, the wood within them and the wood of a bare tree may have, and how much larger the pictures are than the groups they stand for. */
+/**
+ * The most triangles that Telperion's leaves, the wood within them and the wood of a bare tree may have, and how much larger
+ * the pictures are than the groups they stand for. Where Telperion has nothing as light as that, `keep` is the share of its
+ * groups that stay: one for oaks and one for spruces. "shade" is never seen itself: it throws the shadows of trees far away.
+ */
 const TIERS = [
 	{ tier: "near", leaves: 620, wood: 400, bare: 1800, larger: 1.06 },
 	{ tier: "far", leaves: 150, wood: 120, bare: 300, larger: 1.3 },
 	{ tier: "distant", leaves: 90, wood: 70, bare: 130, larger: 1.4 },
+	{ tier: "shade", leaves: 90, wood: 40, bare: 130, larger: 2.05, keep: [0.36, 0.6] },
 ];
 /** Left, bottom, right and top of a picture on the sheet, see game/model/foliage.blood. */
 const cell = (x, y) => [x / 4 + 0.002, y / 4 + 0.002, (x + 1) / 4 - 0.002, (y + 1) / 4 - 0.002];
@@ -84,7 +89,7 @@ function grow(engine, presetById, [name, species, age, seed, high]) {
 		for (const part of ["length", "width", "connectorLength"]) thin.element[part] *= 0.3;
 		woods = engine.build(thin, { surface: "limbs", foliage: true, steps: { finest: 0.6 } }).steps.levels;
 	}
-	return TIERS.map(({ tier, leaves: most, wood, bare, larger }) => {
+	return TIERS.map(({ tier, leaves: most, wood, bare, larger, keep }) => {
 		const level = pick(grown.steps.levels, "foliage", most);
 		const leaves = level.foliage;
 		const mesh = { name: `${name}.${tier}`, wood: 0, positions: [], normals: [], colors: [], uvs: [], indices: [] };
@@ -99,7 +104,10 @@ function grow(engine, presetById, [name, species, age, seed, high]) {
 		const lit = open[(leaves.flowers * 0.92) | 0] / 255;
 		const at = (i) => [leaves.positions[i * 3] * slim, leaves.positions[i * 3 + 1] * k - 1.5, leaves.positions[i * 3 + 2] * slim];
 		const pictures = [];
-		for (const group of groupsOf(leaves)) {
+		const groups = groupsOf(leaves);
+		// evenly from all over the crown: they stand in the order in which the branches grow
+		const share = keep?.[oak ? 0 : 1] ?? 1;
+		for (const group of groups.filter((_, i) => Math.floor((i + 1) * share) > Math.floor(i * share))) {
 			let [low, tip] = [group[0], group[0]];
 			for (const i of group) {
 				if (leaves.coords[i * 2] < leaves.coords[low * 2]) low = i;

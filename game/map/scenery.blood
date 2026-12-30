@@ -233,7 +233,7 @@ pub fn Scenery.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sul
         for shape in 0..SHAPES {
             if kind.model is .Grown(reach) {
                 geometries.push(s.tree(kit.grown(kind.data, shape, reach), kind.data == 1))
-                shades.push(s.tree(kit.grown(kind.data, shape, .Distant), kind.data == 1))
+                shades.push(s.tree(kit.grown(kind.data, shape, if reach == .Near { .Distant } else { .Shade }), kind.data == 1))
                 continue
             }
             // the near and the far form of a tree are grown with the same dice

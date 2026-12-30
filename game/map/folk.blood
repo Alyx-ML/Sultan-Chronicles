@@ -153,12 +153,14 @@ priv fn Way.walk(w: Way, mut cast: sultan.cast.Cast, view: sultan.heading.View, 
         let pace = (if kind == sultan.cast.CHILD || kind == sultan.cast.DOG { 8.0 } else if kind == sultan.cast.RIDER { 9.0 } else if rolls(kind) { 6.5 } else { 4.2 + 1.8 * sultan.heading.fract(own * 91.7) }) * (1.0 - 0.25 * day.season[3])
         let (at, ux, uz, room) = w.pass(day.time * pace + (i.to_f64() + own) / n.to_f64() * long * 2.0, long)
         if w.road && !view.covers(at[0], at[2], 1.15, 1.5, 0.7) { continue }
+        if cast.past(at[0], at[1], at[2], day.size) { continue }
         // everyone keeps to the right
         let aside = if w.road { 3.0 + 3.0 * sultan.heading.fract(own * 31.0) } else { 1.0 + 4.0 * sultan.heading.fract(own * 31.0) }
         let beat = day.time * 0.8 * pace + own * 40.0
         // those who go on along another road slip away at the end of this one
         let size = day.size * (if w.road { sultan.number.min(1.0, room / 12.0) } else { 1.0 }) * (if rolls(kind) { 0.82 } else { 1.0 })
-        cast.lean(kind, at[0] + uz * aside, at[1] + (if rolls(kind) { 0.0 } else { std.f64.abs(std.f64.sin(beat)) * 0.6 * day.size }), at[2] - ux * aside, std.f64.atan2(ux, uz), size, if rolls(kind) { 0.0 } else { std.f64.sin(beat) * 0.05 }, 0.03)
+        let swing = if rolls(kind) { 0.0 } else { std.f64.sin(beat) }
+        cast.stride(kind, at[0] + uz * aside, at[1] + std.f64.abs(swing) * 0.6 * day.size, at[2] - ux * aside, ux, uz, size, if rolls(kind) { 0.0 } else { swing * 0.05 }, 0.03)
     }
 }
 
@@ -177,6 +179,8 @@ priv fn Way.march(w: Way, mut cast: sultan.cast.Cast, view: sultan.heading.View,
             let odd = if k % 2 == 0 { -1.0 } else { 1.0 }
             let (at, ux, uz, room) = w.pass(lead - k.to_f64() * apart * grown + long * 8.0, long)
             if !view.covers(at[0], at[2], 1.15, 1.5, 0.7) { continue }
+            // small beasts wander up to this far from the middle of the road
+            if cast.past(at[0], at[1], at[2], day.size + grown) { continue }
             // small beasts wander all over the road
             let loose = apart <= 5.0 && k > 0
             let aside = 3.4 + (if loose { odd * (1.0 + 3.4 * sultan.heading.fract(own * 31.0 + k.to_f64() * 0.61)) + std.f64.sin(day.time * 0.6 + k.to_f64()) } else { odd * 2.0 }) * grown

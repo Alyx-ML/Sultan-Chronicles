@@ -36,6 +36,8 @@ const CLOSE: f64 = 460.0
 const SHADED: f64 = 2600.0
 /// Most that are drawn at a time.
 const MOST: u64 = 7000
+/// People stand up to this far from the line on which they walk.
+const ASIDE: f64 = 7.0
 
 pub struct Cast {
     near: Vec<sultan.throng.Throng>
@@ -44,6 +46,9 @@ pub struct Cast {
     close: bool
     shaded: bool
     count: u64
+    sight: sultan.space.Frustum
+    /// How far the largest of them reaches from its middle at size 1.
+    reach: f64
 }
 
 pub fn Cast.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints) -> Cast needs { sultan.gl.Gl } {
@@ -82,13 +87,21 @@ pub fn Cast.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan
     blot.flat(sultan.model.rgb(0.0, 0.0, 0.0), [[std.f64.cos(i.to_f64() * 0.785) * 2.8 + 0.8, 0.0, std.f64.sin(i.to_f64() * 0.785) * 2.3] for i in 0..8u64], [0.0, 1.0, 0.0])
     let shadows = sultan.throng.Throng.new(move blot, mut s, "CitizenShadows", dark)
     s.meshes[shadows.mesh].alpha_index = 1001.0 // over the sheet of the seasons
-    Cast { near, far, shadows, close: true, shaded: true, count: 0 }
+    let reach = 0.0
+    for i in 0..near.len() {
+        for mesh in [near[i].mesh, far[i].mesh] {
+            let b = s.geometries[s.meshes[mesh].geometry].bounds
+            if !b.empty() { reach = sultan.number.max(reach, sultan.space.length([sultan.number.max(-b.low[0], b.high[0]), sultan.number.max(-b.low[1], b.high[1]), sultan.number.max(-b.low[2], b.high[2])])) }
+        }
+    }
+    Cast { near, far, shadows, close: true, shaded: true, count: 0, sight: s.eye.sight().frustum(), reach }
 }
 
 /// How large people are drawn: true to the doors close up, larger than life from above, so that they are seen at work.
 pub fn size_at(height: f64) -> f64 { sultan.number.max(0.5, sultan.heading.true_size(height)) * sultan.number.clamp(height / 2000.0, 1.0, 2.1) * sultan.heading.near(height, 5200.0, 6600.0) }
 
-pub fn Cast.begin(mut c: Cast, height: f64) {
+pub fn Cast.begin(mut c: Cast, height: f64, eye: sultan.stage.Eye) {
+    c.sight = eye.sight().frustum()
     for i in 0..c.near.len() {
         c.near[i].begin()
         c.far[i].begin()
@@ -99,9 +112,40 @@ pub fn Cast.begin(mut c: Cast, height: f64) {
     c.count = 0
 }
 
+/// Whether nobody needs to know how somebody at this place looks. Those beside the picture still count as people, so that
+/// it holds as many as ever.
+pub fn Cast.past(mut c: Cast, x: f64, y: f64, z: f64, size: f64) -> bool { c.past_all([x, y, z, 0.0], size) }
+
+/// As `past`, for somebody who is anywhere in a ball: its middle and its radius.
+pub fn Cast.past_all(mut c: Cast, ball: [f64; 4], size: f64) -> bool {
+    if c.count >= MOST { return true }
+    let room = c.reach * size + ASIDE + ball[3]
+    for p in c.sight.planes {
+        if p[0] * ball[0] + p[1] * ball[1] + p[2] * ball[2] + p[3] < -room {
+            c.count += 1
+            return true
+        }
+    }
+    false
+}
+
+/// Somebody on the way in the direction `ux`, `uz`, of length 1. From far up nobody leans, and no angles are needed.
+pub fn Cast.stride(mut c: Cast, kind: u64, x: f64, y: f64, z: f64, ux: f64, uz: f64, size: f64, roll: f64, pitch: f64) {
+    if c.close {
+        c.lean(kind, x, y, z, std.f64.atan2(ux, uz), size, roll, pitch)
+        return
+    }
+    if c.past(x, y, z, size) { return }
+    c.count += 1
+    c.far[kind].face(x, y, z, ux, uz, size)
+    if c.shaded {
+        if kind >= WAGON { c.shadows.face(x, y + 0.25, z, ux, uz, size * SHADES[kind]) } else { c.shadows.face(x, y + 0.25, z, 0.0, 1.0, size * SHADES[kind]) }
+    }
+}
+
 /// Leaning to a side and forwards, for those seen close up.
 pub fn Cast.lean(mut c: Cast, kind: u64, x: f64, y: f64, z: f64, yaw: f64, size: f64, roll: f64, pitch: f64) {
-    if c.count >= MOST { return }
+    if c.past(x, y, z, size) { return }
     c.count += 1
     if c.close { c.near[kind].lean(x, y, z, yaw, size, roll, pitch) } else { c.far[kind].stand(x, y, z, yaw, size) }
     if c.shaded { c.shadows.stand(x, y + 0.25, z, if kind >= WAGON { yaw } else { 0.0 }, size * SHADES[kind]) }

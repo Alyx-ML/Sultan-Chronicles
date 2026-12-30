@@ -309,7 +309,13 @@ pub fn Hamlets.show_wards(mut h: Hamlets, mut s: sultan.stage.Stage, height: f64
     if is != was {
         // everything has faded into its simple shape by now, so that nobody sees the change
         for m in h.wide { s.meshes[m].enabled = is }
-        for i in 0..h.wards.len() { for m in h.wards[i].far { s.meshes[m].enabled = !is } }
+        for i in 0..h.wards.len() {
+            for m in h.wards[i].far { s.meshes[m].enabled = !is }
+            if !is { continue }
+            // whatever is left of the detailed ones would stay, unseen but drawn
+            for m in h.wards[i].near { h.fades.show(mut s, m, false, sultan.fades.LONG, false) }
+            for m in h.wards[i].green { h.fades.show(mut s, m, false, sultan.fades.LONG, false) }
+        }
         if is { return }
     }
     for i in 0..h.wards.len() {
