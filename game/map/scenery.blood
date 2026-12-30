@@ -18,7 +18,7 @@ struct Thing { x: f64, z: f64, yaw: f64, size: f64 }
 enum Of { Trees, Wild, Bare, Rock }
 
 @derive(Copy, Eq)
-enum Model { Fir, FarFir, Oak, FarOak, Palm, FarPalm, Shrub, BareShrub, Drift, DeadDrift, Reeds, Boulder, Crag, Acacia, FarAcacia, DistantFir, DistantOak }
+enum Model { Grown(sultan.model.Reach), Palm, FarPalm, Shrub, BareShrub, Drift, DeadDrift, Reeds, Boulder, Crag, Acacia, FarAcacia }
 
 /// `data` counts the lists of public/data/landscape.bin: firs, leafy trees, palms, shrubs, grass, boulders, crags; 7 are the
 /// reeds, 8 the acacias. `from` and `to` are the distances from the camera between which it is drawn. `extra` is left out on slow computers.
@@ -28,10 +28,10 @@ const FAR: f64 = 1000000000.0
 
 priv fn kinds() -> Vec<Kind> {
     [
-        Kind { name: "Firs", data: 0, model: .Fir, from: 0.0, to: CLOSE, size: 1.08, of: .Trees, extra: false },
-        Kind { name: "FarFirs", data: 0, model: .FarFir, from: CLOSE, to: DISTANT, size: 1.08, of: .Trees, extra: false },
-        Kind { name: "Broadleaf", data: 1, model: .Oak, from: 0.0, to: CLOSE, size: 1.0, of: .Trees, extra: false },
-        Kind { name: "FarBroadleaf", data: 1, model: .FarOak, from: CLOSE, to: DISTANT, size: 1.0, of: .Trees, extra: false },
+        Kind { name: "Firs", data: 0, model: .Grown(.Near), from: 0.0, to: CLOSE, size: 1.08, of: .Trees, extra: false },
+        Kind { name: "FarFirs", data: 0, model: .Grown(.Far), from: CLOSE, to: DISTANT, size: 1.08, of: .Trees, extra: false },
+        Kind { name: "Broadleaf", data: 1, model: .Grown(.Near), from: 0.0, to: CLOSE, size: 1.0, of: .Trees, extra: false },
+        Kind { name: "FarBroadleaf", data: 1, model: .Grown(.Far), from: CLOSE, to: DISTANT, size: 1.0, of: .Trees, extra: false },
         Kind { name: "Palms", data: 2, model: .Palm, from: 0.0, to: CLOSE, size: 1.05, of: .Trees, extra: false },
         Kind { name: "FarPalms", data: 2, model: .FarPalm, from: CLOSE, to: FAR, size: 1.05, of: .Trees, extra: false },
         Kind { name: "Shrubs", data: 3, model: .Shrub, from: 0.0, to: 7000.0, size: 1.0, of: .Wild, extra: false },
@@ -44,9 +44,8 @@ priv fn kinds() -> Vec<Kind> {
         Kind { name: "Crags", data: 6, model: .Crag, from: 0.0, to: FAR, size: 0.95, of: .Rock, extra: false },
         Kind { name: "Acacias", data: 8, model: .Acacia, from: 0.0, to: CLOSE, size: 1.0, of: .Trees, extra: false },
         Kind { name: "FarAcacias", data: 8, model: .FarAcacia, from: CLOSE, to: FAR, size: 1.0, of: .Trees, extra: false },
-        // these two take their dice from the first two pairs, see pair_of
-        Kind { name: "DistantFirs", data: 0, model: .DistantFir, from: DISTANT, to: FAR, size: 1.08, of: .Trees, extra: false },
-        Kind { name: "DistantBroadleaf", data: 1, model: .DistantOak, from: DISTANT, to: FAR, size: 1.0, of: .Trees, extra: false },
+        Kind { name: "DistantFirs", data: 0, model: .Grown(.Distant), from: DISTANT, to: FAR, size: 1.08, of: .Trees, extra: false },
+        Kind { name: "DistantBroadleaf", data: 1, model: .Grown(.Distant), from: DISTANT, to: FAR, size: 1.0, of: .Trees, extra: false },
     ]
 }
 
@@ -174,17 +173,11 @@ struct Patch { mesh: u64, kind: Kind }
 
 pub struct Scenery { patches: Vec<Patch>, low: bool, fades: sultan.fades.Fades, falls: sultan.falls.Falls }
 
-/// Every form of a tree is grown with the same dice.
-priv fn pair_of(k: u64) -> u64 { if k >= 16 { k - 16 } else { k / 2 } }
-
 priv fn shaped(kit: sultan.model.Kit, model: Model, seed: u64, shape: u64) -> sultan.model.Sculpt {
     let roll = sultan.chance.Dice.new(seed)
     let s = sultan.model.Sculpt.new(kit, if model == .Boulder || model == .Crag { .Rock } else { .Foliage })
     match model {
-        .Fir => sultan.model.fir(mut s, mut roll, false)
-        .FarFir => sultan.model.fir(mut s, mut roll, true)
-        .Oak => sultan.model.oak(mut s, mut roll, false)
-        .FarOak => sultan.model.oak(mut s, mut roll, true)
+        .Grown(_) => {} // the kit has these
         .Palm => sultan.model.palm(mut s, mut roll, false)
         .FarPalm => sultan.model.palm(mut s, mut roll, true)
         .Shrub => sultan.model.shrub(mut s, mut roll, shape)
@@ -195,8 +188,6 @@ priv fn shaped(kit: sultan.model.Kit, model: Model, seed: u64, shape: u64) -> su
         .Boulder => boulder(mut s, kit, mut roll, shape)
         .Acacia => sultan.model.acacia(mut s, mut roll, false)
         .FarAcacia => sultan.model.acacia(mut s, mut roll, true)
-        .DistantFir => sultan.model.distant_fir(mut s, mut roll)
-        .DistantOak => sultan.model.distant_oak(mut s, mut roll)
         .Crag => crag(mut s, kit, mut roll, shape)
     }
     s
@@ -237,20 +228,17 @@ pub fn Scenery.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sul
             .Rock => paints.rock
         }
         let geometries = Vec.new<u64>()
-        for shape in 0..SHAPES {
-            let model = shaped(kit, kind.model, 4001 * (pair_of(k) + 1) + 977 * (shape + 1), shape)
-            geometries.push(s.shape(model.shape, false))
-        }
-        // distant trees throw the shadows of simpler ones
+        // grown trees throw the shadows of simpler ones
         let shades = Vec.new<u64>()
-        let firs = kind.model == .FarFir || kind.model == .DistantFir
-        if firs || kind.model == .FarOak || kind.model == .DistantOak {
-            for shape in 0..SHAPES {
-                let roll = sultan.chance.Dice.new(4001 * (pair_of(k) + 1) + 977 * (shape + 1))
-                let model = sultan.model.plant(kit)
-                if firs { sultan.model.fir_shade(mut model, mut roll) } else { sultan.model.oak_shade(mut model, mut roll) }
-                shades.push(s.shape(model.shape, false))
+        for shape in 0..SHAPES {
+            if kind.model is .Grown(reach) {
+                geometries.push(s.tree(kit.grown(kind.data, shape, reach), kind.data == 1))
+                shades.push(s.tree(kit.grown(kind.data, shape, .Distant), kind.data == 1))
+                continue
             }
+            // the near and the far form of a tree are grown with the same dice
+            let model = shaped(kit, kind.model, 4001 * (k / 2 + 1) + 977 * (shape + 1), shape)
+            geometries.push(s.shape(model.shape, false))
         }
         for b in 0..blocks.len() {
             let (kx, kz) = keys[b]

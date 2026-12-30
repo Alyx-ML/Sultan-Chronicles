@@ -7,6 +7,8 @@ pub const NONE: u64 = 0xFFFF_FFFF
 
 /// The points of a model on the graphics card. A buffer of 0 is one that the model does not have.
 pub struct Geometry {
+    /// How many of the first indices are the tree without leaves, which the others leave out; 0 for what sheds none.
+    pub wood: u64
     pub positions: u32
     pub normals: u32
     pub colors: u32
@@ -319,8 +321,15 @@ pub fn Stage.shape(mut s: Stage, shape: sultan.shape.Shape, keep: bool) -> u64 n
     let twin = NONE
     if keep { for i in 0..s.geometries.len() { if twin == NONE && s.geometries[i].positions == positions && s.geometries[i].indices == indices && s.geometries[i].shape is .Some(_) { twin = i } } }
     let kept: Option<sultan.shape.Shape> = if keep && twin == NONE { .Some(sultan.shape.Shape { positions: shape.positions.clone(), normals: [], colors: [], uvs: [], indices: shape.indices.clone() }) } else { .None }
-    s.geometries.push(Geometry { positions, normals, colors, uvs, uv2s: 0, borns: 0, turns: 0, indices, narrow, count, bounds, shape: move kept, twin })
+    s.geometries.push(Geometry { positions, normals, colors, uvs, uv2s: 0, borns: 0, turns: 0, indices, narrow, count, bounds, shape: move kept, twin, wood: 0 })
     s.geometries.len() - 1
+}
+
+/// A tree that sheds its leaves with the seasons, or keeps them.
+pub fn Stage.tree(mut s: Stage, tree: sultan.model.Grown, sheds: bool) -> u64 needs { sultan.gl.Gl } {
+    let made = s.shape(tree.shape, false)
+    if sheds { s.geometries[made].wood = tree.wood }
+    made
 }
 
 @overflow(wrap)
@@ -1086,8 +1095,11 @@ priv fn Stage.draw(mut s: Stage, mesh: u64, pass: Pass, eye: Eye) needs { sultan
             }
         }
     }
-    let count = s.geometries[geometry].count.to_u32()
-    sultan.gl.Gl.draw(0, count, copies, if s.geometries[geometry].narrow { 1 } else { 0 })
+    // the fine branches of a tree cost much and show only once its leaves fall
+    let wood = s.geometries[geometry].wood
+    let from = if s.shadows.shed <= 0.3 { wood } else { 0 }
+    let count = (if wood > 0 && s.shadows.shed >= 1.0 { wood } else { s.geometries[geometry].count - from }).to_u32()
+    sultan.gl.Gl.draw(from.to_u32(), count, copies, if s.geometries[geometry].narrow { 1 } else { 0 })
 }
 
 priv fn Stage.bind_shadows(mut s: Stage, program: u64) needs { sultan.gl.Gl } {

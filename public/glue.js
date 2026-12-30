@@ -1017,7 +1017,7 @@ window.addEventListener("resize", resize);
 // ---- off we go ------------------------------------------------------------------------------------------------------
 
 /** The files of the game, in the order of FILES in game/play/game.blood. */
-const FILES = ["shaders.glsl", "world.json", "relief.bin", "building-kit.json", "folk-models.json", "rock-models.json", "countryside.json", "landscape.bin", "coast.bin", "mountains.bin", "scene.json", "scene.bin"];
+const FILES = ["shaders.glsl", "world.json", "relief.bin", "building-kit.json", "folk-models.json", "rock-models.json", "countryside.json", "landscape.bin", "coast.bin", "mountains.bin", "scene.json", "scene.bin", "trees.glb"];
 
 function kept(name) {
 	try { return localStorage.getItem(name) ?? ""; } catch { return ""; }

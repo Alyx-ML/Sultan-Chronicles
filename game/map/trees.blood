@@ -1,4 +1,4 @@
-/// Firs, oaks, palms and acacias for the places where the scene has its simple trees. Three of each are modelled, and every tree of
+/// Firs, oaks, palms and acacias for the places where the scene has its simple trees. There are three of each, and every tree of
 /// the scene takes one of them with its own turn and size.
 namespace sultan.trees
 
@@ -13,12 +13,11 @@ struct Grove { close: sultan.throng.Throng, simple: sultan.throng.Throng, places
 
 pub struct Trees { groves: Vec<Grove>, seen_from: [f64; 3] }
 
+/// A palm or an acacia; the kit has the firs and oaks, see game/model/grown.blood.
 priv fn grow(kit: sultan.model.Kit, kind: u64, shape: u64, simple: bool) -> sultan.model.Sculpt {
     let s = sultan.model.plant(kit)
     let dice = sultan.chance.Dice.new(1013 * (kind + 1) + 7919 * (shape + 1))
     match kind {
-        0 => sultan.model.fir(mut s, mut dice, simple)
-        1 => sultan.model.oak(mut s, mut dice, simple)
         2 => sultan.model.palm(mut s, mut dice, simple)
         _ => sultan.model.acacia(mut s, mut dice, simple)
     }
@@ -40,6 +39,10 @@ pub fn plant(mut l: sultan.layout.Layout, kit: sultan.model.Kit) {
     l.trees = base
     for kind in 0..NAMES.len() {
         for shape in 0..SHAPES {
+            if kind < 2 {
+                l.shapes.push(kit.grown(kind, shape, .Near).shape.clone())
+                continue
+            }
             let tree = grow(kit, kind, shape, false)
             l.shapes.push(move tree.shape)
         }
@@ -74,9 +77,10 @@ pub fn Trees.new(mut l: sultan.layout.Layout, mut s: sultan.stage.Stage, kit: su
         let shapes = [l.trees + kind * SHAPES + k for k in 0..SHAPES]
         for k in 0..SHAPES {
             if !l.things.any({ t => t.shape == shapes[k] }) { continue }
-            let detailed = s.shape(l.shapes[shapes[k]], false)
-            let far = grow(kit, kind, k, true)
-            let simple = s.shape(far.shape, false)
+            let grown = kind < 2
+            let detailed = if grown { s.tree(kit.grown(kind, k, .Near), kind == 1) } else { s.shape(l.shapes[shapes[k]], false) }
+            let simple = if grown { s.tree(kit.grown(kind, k, .Far), kind == 1) } else { s.shape(grow(kit, kind, k, true).shape, false) }
+            let shade = if grown { s.tree(kit.grown(kind, k, .Distant), kind == 1) } else { sultan.stage.NONE }
             for shore in [false, true] {
                 let near = s.mesh("$name$k", detailed, paints.foliage)
                 let far = s.mesh("Simple$name$k", simple, paints.foliage)
@@ -85,6 +89,10 @@ pub fn Trees.new(mut l: sultan.layout.Layout, mut s: sultan.stage.Stage, kit: su
                     s.meshes[m].mirrored = shore
                 }
                 s.meshes[far].shaded = true
+                if grown {
+                    s.meshes[near].shade = shade
+                    s.meshes[far].shade = shade
+                }
                 let grove = Grove { close: sultan.throng.Throng.of(mut s, near), simple: sultan.throng.Throng.of(mut s, far), places: [], middles: [] }
                 for i in 0..l.things.len() {
                     if l.things[i].shape != shapes[k] || sky.by_water(l.things[i].at[0], l.things[i].at[2]) != shore { continue }

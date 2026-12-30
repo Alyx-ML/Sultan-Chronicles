@@ -50,11 +50,12 @@ pub struct Kit {
     priv buildings: Vec<Patch>
     priv folk: Vec<Patch>
     priv barks: Vec<Patch>
+    priv trees: Map<str, Grown>
 }
 
-/// Takes in the three files of public/data: buildings, folk and rocks.
-pub fn Kit.read(buildings: [u8], folk: [u8], rocks: [u8]) -> Kit fails { std.json.Bad } {
-    let kit = Kit { parts: Map.new(), buildings: [], folk: [], barks: [bark(.Bark, 0.0, 0.125), bark(.Palm, 0.125, 0.125), bark(.Pine, 0.25, 0.25)] }
+/// Takes in the four files of public/data: buildings, folk, rocks and trees.
+pub fn Kit.read(buildings: [u8], folk: [u8], rocks: [u8], trees: [u8]) -> Kit fails { std.json.Bad } {
+    let kit = Kit { parts: Map.new(), buildings: [], folk: [], barks: [bark(.Bark, 0.0, 0.125), bark(.Palm, 0.125, 0.125), bark(.Pine, 0.25, 0.25)], trees: read_grown(trees)? }
     kit.buildings = read_file(mut kit.parts, buildings)?
     kit.folk = read_file(mut kit.parts, folk)?
     let _ = read_file(mut kit.parts, rocks)?

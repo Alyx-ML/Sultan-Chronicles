@@ -1,0 +1,83 @@
+/// Trees grown by tools/models/trees.mjs with Telperion, as they stand in public/data/trees.glb: spruces and oaks, three of
+/// each, and each at three levels of detail. Their boughs and leaves are pictures of the sheet of foliage.blood.
+namespace sultan.model
+
+@derive(Copy, Eq)
+pub enum Reach { Near, Far, Distant }
+
+/// An oak without its leaves is the first `wood` indices. After them come the simpler wood that the leaves hide, and the leaves.
+pub struct Grown { pub shape: sultan.shape.Shape, pub wood: u64 }
+
+@derive(Copy, std.Json)
+struct GlbView {
+    @std.Json(default)
+    byteOffset: u64
+    @std.Json(default)
+    byteStride: u64
+}
+
+@derive(Copy, std.Json)
+struct GlbList { bufferView: u64, componentType: u64, count: u64 }
+
+const JSON_AT: u64 = 20
+/// The colours of the file are darker by this, to fit into bytes.
+const BRIGHT: f64 = 2.6
+
+/// Takes in the binary glTF file. Only what tools/models/trees.mjs writes is understood.
+pub fn read_grown(bytes: [u8]) -> Map<str, Grown> fails { std.json.Bad } {
+    let long = std.bytes.load_u32_le(bytes, 12).to_u64()
+    let file = std.json.Cursor.new(bytes[JSON_AT..(JSON_AT + long)])
+    let data = JSON_AT + long + 8
+    let views = file.field("bufferViews")?.decode<Vec<GlbView>>()?
+    let lists = file.field("accessors")?.decode<Vec<GlbList>>()?
+    let sizes = Vec.new<f64>()
+    let nodes = file.field("nodes")?
+    while nodes.next_elem()? is .Some(n) { sizes.push(n.field("scale")?.index(0)?.as_f64()?) }
+    let out = Map.new<str, Grown>()
+    let meshes = file.field("meshes")?
+    while meshes.next_elem()? is .Some(m) {
+        let part = m.field("primitives")?.index(0)?
+        let looks = part.field("attributes")?
+        let size = sizes[out.len()]
+        let shape = sultan.shape.Shape.new()
+        let at = lists[looks.field("POSITION")?.as_u64()?]
+        let v = views[at.bufferView]
+        for i in 0..at.count {
+            for c in 0..3u64 { shape.positions.push((std.bytes.load_i16_le(bytes, data + v.byteOffset + i * v.byteStride + c * 2).to_f64() / 32767.0 * size).to_f32()) }
+        }
+        let n = views[lists[looks.field("NORMAL")?.as_u64()?].bufferView]
+        let k = views[lists[looks.field("COLOR_0")?.as_u64()?].bufferView]
+        let t = views[lists[looks.field("TEXCOORD_0")?.as_u64()?].bufferView]
+        for i in 0..at.count {
+            let way: [f64; 3] = [0.0; 3]
+            for c in 0..3u64 {
+                let b = bytes[data + n.byteOffset + i * n.byteStride + c].to_f64()
+                way[c] = if b > 127.0 { b - 256.0 } else { b }
+            }
+            let u = unit(way)
+            sultan.shape.push3(mut shape.normals, u[0], u[1], u[2])
+            for c in 0..3u64 { shape.colors.push((bytes[data + k.byteOffset + i * k.byteStride + c].to_f64() / 255.0 * BRIGHT).to_f32()) }
+            shape.colors.push(1.0f32)
+            // the file counts from the top of the picture
+            let uv = data + t.byteOffset + i * t.byteStride
+            sultan.shape.push2(mut shape.uvs, std.bytes.load_u16_le(bytes, uv).to_f64() / 65535.0, 1.0 - std.bytes.load_u16_le(bytes, uv + 2).to_f64() / 65535.0)
+        }
+        let list = lists[part.field("indices")?.as_u64()?]
+        let from = data + views[list.bufferView].byteOffset
+        for i in 0..list.count { shape.indices.push(if list.componentType == 5123 { std.bytes.load_u16_le(bytes, from + i * 2).to_u32() } else { std.bytes.load_u32_le(bytes, from + i * 4) }) }
+        out.insert(m.field("name")?.as_str()?, Grown { shape: move shape, wood: m.field("extras")?.field("wood")?.as_u64()? })
+    }
+    out
+}
+
+/// `kind` is 0 for spruces and 1 for oaks.
+pub fn Kit.grown(k: Kit, kind: u64, shape: u64, reach: Reach) -> view Grown from { k } {
+    let tree = if kind == 0 { "fir" } else { "oak" }
+    let far = match reach {
+        .Near => "near"
+        .Far => "far"
+        .Distant => "distant"
+    }
+    let assert .Some(g) = k.trees.get_view("$tree$shape.$far") // the file has them all
+    g
+}

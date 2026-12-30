@@ -30,7 +30,7 @@ const FARTHEST: f64 = 300000.0
 /// Behind everything, where neither land nor sheet nor sky is drawn.
 const CLEAR: [f64; 4] = [0.2, 0.2, 0.3, 1.0]
 /// What the game is made from, under public/data.
-pub const FILES: [str; 12] = ["shaders.glsl", "world.json", "relief.bin", "building-kit.json", "folk-models.json", "rock-models.json", "countryside.json", "landscape.bin", "coast.bin", "mountains.bin", "scene.json", "scene.bin"]
+pub const FILES: [str; 13] = ["shaders.glsl", "world.json", "relief.bin", "building-kit.json", "folk-models.json", "rock-models.json", "countryside.json", "landscape.bin", "coast.bin", "mountains.bin", "scene.json", "scene.bin", "trees.glb"]
 const COAST_WIDE: u64 = 895
 const COAST_HIGH: u64 = 671
 
@@ -169,7 +169,7 @@ pub fn Game.new(mut files: Vec<Vec<u8>>, choice: sultan.settings.Choice, settled
     let world = sultan.world.parse(std.text.from_utf8_lossy(files[1]))?
     let stage = sultan.stage.Stage.new(sultan.shaders.Library.read(std.text.from_utf8_lossy(files[0])))
     let relief = sultan.relief.Relief.read(files[2])
-    let kit = sultan.model.Kit.read(files[3], files[4], files[5])?
+    let kit = sultan.model.Kit.read(files[3], files[4], files[5], files[12])?
     let land = sultan.countryside.Countryside.read(files[6])?
     let layout = sultan.layout.Layout.read(files[10], files[11])?
     files[11] = []
