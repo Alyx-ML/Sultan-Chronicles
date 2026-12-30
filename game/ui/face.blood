@@ -383,13 +383,16 @@ pub fn minutes_of(g: sultan.game.Game) -> i64 {
 }
 
 /// Everything the map's names have to keep clear of.
-const COVERS: str = ".sc-top, .sc-clock, .sc-rail, .sc-side, .sc-alert, .sc-desk, .sc-outliner, .sc-feed, .sc-lenses, .sc-finder"
+const COVERS: str = ".sc-top, .sc-clock, .sc-rail, .sc-side, .sc-alert, .sc-desk, .sc-outliner, .sc-feed, .sc-lenses, .sc-chart, .sc-finder"
 
 pub fn Face.measure(mut f: Face, mut g: sultan.game.Game) needs { sultan.dom.Dom } {
     if !g.started || f.now < f.covers_in { return }
     f.covers_in = f.now + 200.0
     let out = Vec.filled(256, 0.0f64)
     let many = std.num.min(sultan.dom.Dom.find_bounds(COVERS, mut out).to_u64(), 64)
+    let frame = Vec.filled(4, 0.0f64)
+    let found = sultan.dom.Dom.find_bounds(".sc-chart-map", mut frame) > 0
+    g.ui.chart = if found { .Some(sultan.labels.Edges { l: frame[0] + 3.0, t: frame[1] + 3.0, r: frame[2] - 3.0, b: frame[3] - 3.0 }) } else { .None }
     g.ui.covers = [sultan.labels.Edges { l: out[i * 4], t: out[i * 4 + 1], r: out[i * 4 + 2], b: out[i * 4 + 3] } for i in 0..many]
 }
 

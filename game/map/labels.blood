@@ -57,6 +57,22 @@ pub struct Counter {
     pub arms: sultan.heraldry.Arms
 }
 
+/// A place on the flat map.
+pub struct Dot { pub spot: [f64; 3], pub color: str, pub size: f64, pub badge: sultan.art.Badge }
+
+/// The way an army is going, from where it is.
+pub struct Route { pub points: Vec<[f64; 3]>, pub color: str }
+
+/// What lies on the map besides the names.
+pub struct Marks {
+    pub counters: Vec<Counter>
+    pub dots: Vec<Dot>
+    pub routes: Vec<Route>
+    /// Places in danger, and how strongly the rings around them glow, 0 to 1.
+    pub alarms: Vec<[f64; 3]>
+    pub glow: f64
+}
+
 pub struct Labels {
     pub labels: Vec<Label>
     /// Pictures of drawings, each made once.
@@ -65,11 +81,13 @@ pub struct Labels {
     /// Height over the base line and of the whole line, for the two faces of a plain name, a city and a capital, and the figures.
     lines: [[f64; 2]; 4]
     fonts: bool
+    /// Armies and where their counters are on the page, for the pointer.
+    stands: Vec<(i64, Edges)>
     /// Stands for everything that was last drawn.
     last: u64
 }
 
-pub fn Labels.new() -> Labels { Labels { labels: [], drawn: [], known: Map.new<str, u64>(), lines: [[0.0; 2]; 4], fonts: false, last: 0 } }
+pub fn Labels.new() -> Labels { Labels { labels: [], drawn: [], known: Map.new<str, u64>(), lines: [[0.0; 2]; 4], fonts: false, stands: [], last: 0 } }
 
 pub fn Labels.add(mut l: Labels, name: str, spot: [f64; 3], city: bool, capital: bool) {
     l.labels.push(Label {
@@ -87,6 +105,15 @@ pub fn Labels.hold(mut l: Labels, at: u64, key: str, color: str, move arms: Opti
     l.labels[at].badge = badge
     l.labels[at].mine = mine
     l.dress(at)
+}
+
+/// Makes a city a capital, or an ordinary one again.
+pub fn Labels.crown(mut l: Labels, at: u64, yes: bool) {
+    if l.labels[at].capital == yes { return }
+    l.labels[at].capital = yes
+    l.labels[at].city = true
+    l.labels[at].held = ""
+    l.lines[0][1] = 0.0 // its letters are of another size, so all are measured again
 }
 
 /// The picture of a drawing.
@@ -172,7 +199,51 @@ priv fn on_page(sight: sultan.space.Mat, p: [f64; 3], wide: f64, high: f64) -> O
     .Some([(q[0] * 0.5 + 0.5) * wide, (0.5 - q[1] * 0.5) * high])
 }
 
-/// The places a label may take: below its city, further below, above, right, left.
+priv fn Edges.holds(e: Edges, p: [f64; 2]) -> bool { p[0] >= e.l && p[0] <= e.r && p[1] >= e.t && p[1] <= e.b }
+
+/// The army whose counter lies under a point of the page, or -1. Where several cover each other it is the one after `past`,
+/// so that clicking again goes through all of them, or the topmost.
+pub fn Labels.army_at(l: Labels, p: [f64; 2], past: i64) -> i64 {
+    let hits = [s.0 for s in l.stands if s.1.holds(p)]
+    if hits.len() == 0 { return -1 }
+    match hits.find_index({ a => a == past }) {
+        .Some(i) => hits[(i + hits.len() - 1) % hits.len()]
+        .None => hits[hits.len() - 1]
+    }
+}
+
+/// The province whose name lies under a point of the page, or -1.
+pub fn Labels.place_at(l: Labels, p: [f64; 2]) -> i64 {
+    for i in 0..l.labels.len() {
+        if !l.labels[i].shown || l.labels[i].alpha <= 0.0 { continue }
+        let size = l.labels[i].size()
+        let e = Edges { l: l.labels[i].x, t: l.labels[i].y, r: l.labels[i].x + size[0], b: l.labels[i].y + size[1] }
+        if e.holds(p) { return i.to_i64() }
+    }
+    -1
+}
+
+/// The province whose middle is nearest to a point of the page, if it is no more than `most` pixels away, or -1.
+pub fn Labels.nearest(l: Labels, eye: sultan.stage.Eye, wide: f64, high: f64, p: [f64; 2], most: f64) -> i64 {
+    let sight = eye.sight()
+    let best = -1i64
+    let least = most
+    for i in 0..l.labels.len() {
+        let .Some(at) = on_page(sight, l.labels[i].spot, wide, high) else { continue }
+        let far = sultan.number.hypot(at[0] - p[0], at[1] - p[1])
+        if far < least {
+            best = i.to_i64()
+            least = far
+        }
+    }
+    best
+}
+
+/// How many places a label may try, and how many a capital on the flat map, whose name should not go missing.
+const PLACES: u64 = 5
+const MORE_PLACES: u64 = 15
+
+/// The places a label may take: below its city, further below, above, right, left. Then those further off, for capitals.
 priv fn Label.spot(l: Label, i: u64, at: [f64; 2]) -> [f64; 2] {
     let row16 = l.size()
     let wide = row16[0]
@@ -184,46 +255,62 @@ priv fn Label.spot(l: Label, i: u64, at: [f64; 2]) -> [f64; 2] {
         1 => [at[0], at[1] + home + high + 3.0]
         2 => [at[0], at[1] - home]
         3 => [at[0] + sultan.number.round(aside), at[1]]
-        _ => [at[0] - sultan.number.round(aside), at[1]]
+        4 => [at[0] - sultan.number.round(aside), at[1]]
+        5 => [at[0] + sultan.number.round(aside), at[1] + home]
+        6 => [at[0] - sultan.number.round(aside), at[1] + home]
+        7 => [at[0] + sultan.number.round(aside), at[1] - home]
+        8 => [at[0] - sultan.number.round(aside), at[1] - home]
+        9 => [at[0], at[1] - home - high - 3.0]
+        10 => [at[0], at[1] + home + 2.0 * (high + 3.0)]
+        11 => [at[0] + sultan.number.round(aside) + COUNTER_W, at[1]]
+        12 => [at[0] - sultan.number.round(aside) - COUNTER_W, at[1]]
+        13 => [at[0], at[1] - home - 2.0 * (high + 3.0)]
+        _ => [at[0], at[1] + home + 3.0 * (high + 3.0)]
     }
 }
 
 /// Draws the labels in `order` and the counters, without letting names cover each other or an army counter. The first in the
 /// order choose first; one that finds no free place around its city stays hidden until there is room.
 /// `covers` are the panels around the map.
-pub fn Labels.draw(mut l: Labels, eye: sultan.stage.Eye, wide: f64, high: f64, dense: f64, order: Vec<u64>, counters: Vec<Counter>, covers: Vec<Edges>) needs { sultan.pen.Pen } {
+pub fn Labels.draw(mut l: Labels, eye: sultan.stage.Eye, wide: f64, high: f64, dense: f64, order: Vec<u64>, marks: Marks, covers: Vec<Edges>, overview: sultan.overview.Overview) needs { sultan.pen.Pen } {
+    let counters = marks.counters
     let sheet = sultan.pen.Pen.overlay(sultan.number.round(wide * dense).to_u32(), sultan.number.round(high * dense).to_u32())
     l.measure(sheet)
     let sight = eye.sight()
     let taken = covers.clone()
     let stands = Vec.new<Option<[f64; 3]>>()
+    l.stands.clear()
     for c in counters {
         stands.push(match on_page(sight, c.spot, wide, high) {
             .Some(at) => {
                 let e = around(at[0], at[1] + COUNTER_DROP, COUNTER_W, COUNTER_H)
                 taken.push(e)
+                l.stands.push((c.army, e))
                 .Some([e.l, e.t, clearance(e, covers)])
             }
             .None => .None
         })
     }
     for i in 0..l.labels.len() { l.labels[i].shown = false }
+    // from a capital to its name, where that had to move away
+    let leads = Vec.new<([f64; 2], [f64; 2])>()
     for i in order {
         let .Some(at) = on_page(sight, l.labels[i].spot, wide, high) else { continue }
+        let places = if l.labels[i].capital && marks.dots.len() > 0 { MORE_PLACES } else { PLACES }
         let row17 = l.labels[i].size()
         let w = row17[0]
         let h = row17[1]
-        let boxes: [Edges; 5] = [around(0.0, 0.0, 0.0, 0.0); 5]
-        for k in 0..5u64 {
+        let boxes = Vec.new<Edges>()
+        for k in 0..places {
             let p = l.labels[i].spot(k, at)
-            boxes[k] = around(p[0], p[1], w, h)
+            boxes.push(around(p[0], p[1], w, h))
         }
-        let now = l.labels[i].place
+        let now = if l.labels[i].place < places.to_i64() { l.labels[i].place } else { -1 }
         let next = -1i64
-        for k in 0..5u64 { if next < 0 && (now < 0 || k.to_i64() < now) && free(boxes[k], taken, EASE) { next = k.to_i64() } }
+        for k in 0..places { if next < 0 && (now < 0 || k.to_i64() < now) && free(boxes[k], taken, EASE) { next = k.to_i64() } }
         if next < 0 && now >= 0 {
             if free(boxes[now.to_u64()], taken, 1.0) { next = now }
-            else { for k in 0..5u64 { if next < 0 && free(boxes[k], taken, 1.0) { next = k.to_i64() } } }
+            else { for k in 0..places { if next < 0 && free(boxes[k], taken, 1.0) { next = k.to_i64() } } }
         }
         l.labels[i].place = next
         if next < 0 { continue }
@@ -233,17 +320,54 @@ pub fn Labels.draw(mut l: Labels, eye: sultan.stage.Eye, wide: f64, high: f64, d
         l.labels[i].x = e.l
         l.labels[i].y = e.t
         l.labels[i].alpha = clearance(e, covers)
+        if next >= PLACES.to_i64() { leads.push(([at[0], at[1]], [sultan.number.clamp(at[0], e.l + 12.0, e.r - 12.0), sultan.number.clamp(at[1], e.t + 8.0, e.b - 8.0)])) }
     }
 
     // a view that stands still needs no new sheet
+    let dots = [on_page(sight, d.spot, wide, high) for d in marks.dots]
+    let alarms = [on_page(sight, a, wide, high) for a in marks.alarms]
+    let routes = Vec.new<Vec<[f64; 2]>>()
+    for r in marks.routes {
+        let line = Vec.new<[f64; 2]>()
+        for p in r.points { if on_page(sight, p, wide, high) is .Some(at) { line.push(at) } }
+        routes.push(move line)
+    }
     let mark = l.mark([wide, high, dense], counters, stands)
+    for i in 0..dots.len() { if dots[i] is .Some(at) { mark = std.hash.fnv1a_from(stir(stir(stir(mark, at[0]), at[1]), marks.dots[i].size), marks.dots[i].color) } }
+    for a in alarms { if a is .Some(at) { mark = stir(stir(stir(mark, at[0]), at[1]), marks.glow) } }
+    for i in 0..routes.len() {
+        mark = std.hash.fnv1a_from(mark, marks.routes[i].color)
+        for at in routes[i] { mark = stir(stir(mark, at[0]), at[1]) }
+    }
+    for x in overview.numbers() { mark = stir(mark, x) }
+    for d in marks.dots { mark = stir_picture(mark, l.picture(sultan.art.dot(d.color, d.size, d.badge))) }
     if mark == l.last { return }
     l.last = mark
     sultan.pen.Pen.wipe(sheet)
-    if order.len() == 0 && counters.len() == 0 { return }
+    if order.len() == 0 && counters.len() == 0 && marks.dots.len() == 0 && overview.box is .None { return }
     sultan.pen.Pen.save(sheet)
     sultan.pen.Pen.scale(sheet, dense, dense)
     // plain names and cities in the order of the provinces, as they were put on the map, then the armies, the selected one last
+    let ring = 58.0
+    for a in alarms {
+        let .Some(at) = a else { continue }
+        let size = ring * (0.8 + 0.3 * marks.glow)
+        sultan.pen.Pen.alpha(sheet, 0.45 + 0.55 * marks.glow)
+        let picture = l.picture(sultan.art.alarm(ring))
+        show(sheet, picture, at[0] - size / 2.0, at[1] - size / 2.0, size, size)
+    }
+    sultan.pen.Pen.alpha(sheet, 1.0)
+    for i in 0..routes.len() { travel(sheet, routes[i], marks.routes[i].color) }
+    for a in leads {
+        stroke(sheet, a.0, a.1, 4.0, "#160a0b")
+        stroke(sheet, a.0, a.1, 1.8, "#ffdf7e")
+    }
+    for i in 0..dots.len() {
+        let .Some(at) = dots[i] else { continue }
+        let size = marks.dots[i].size
+        let picture = l.picture(sultan.art.dot(marks.dots[i].color, size, marks.dots[i].badge))
+        show(sheet, picture, at[0] - size / 2.0, at[1] - size / 2.0, size, size)
+    }
     for i in 0..l.labels.len() { if l.labels[i].shown { l.letter(sheet, i) } }
     for pass in 0..2u64 {
         for i in 0..counters.len() {
@@ -251,6 +375,7 @@ pub fn Labels.draw(mut l: Labels, eye: sultan.stage.Eye, wide: f64, high: f64, d
             if stands[i] is .Some(at) { l.count(sheet, counters[i], at) }
         }
     }
+    overview.draw(sheet)
     sultan.pen.Pen.restore(sheet)
 }
 
@@ -284,6 +409,31 @@ priv fn Labels.mark(mut l: Labels, page: [f64; 3], counters: Vec<Counter>, stand
         h = stir_picture(stir_picture(h, standard), plate)
     }
     h
+}
+
+/// A straight line.
+pub fn stroke(sheet: u32, from: [f64; 2], to: [f64; 2], wide: f64, color: str) needs { sultan.pen.Pen } {
+    let x = to[0] - from[0]
+    let y = to[1] - from[1]
+    sultan.pen.Pen.save(sheet)
+    sultan.pen.Pen.move_by(sheet, from[0], from[1])
+    sultan.pen.Pen.turn(sheet, std.f64.atan2(y, x))
+    sultan.pen.Pen.fill(sheet, -wide / 2.0, -wide / 2.0, sultan.number.hypot(x, y) + wide, wide, color)
+    sultan.pen.Pen.restore(sheet)
+}
+
+/// A way across the map with an arrow at its end.
+priv fn travel(sheet: u32, line: Vec<[f64; 2]>, color: str) needs { sultan.pen.Pen } {
+    if line.len() < 2 { return }
+    let end = line[line.len() - 1]
+    let before = line[line.len() - 2]
+    let way = std.f64.atan2(end[1] - before[1], end[0] - before[0])
+    for pass in 0..2u64 {
+        let wide = if pass == 0 { 6.5 } else { 3.2 }
+        let ink = if pass == 0 { "#160a0b" } else { color }
+        for i in 1..line.len() { stroke(sheet, line[i - 1], line[i], wide, ink) }
+        for side in [2.55f64, -2.55] { stroke(sheet, end, [end[0] + std.f64.cos(way + side) * 13.0, end[1] + std.f64.sin(way + side) * 13.0], wide, ink) }
+    }
 }
 
 priv fn show(sheet: u32, image: u32, x: f64, y: f64, wide: f64, high: f64) needs { sultan.pen.Pen } {

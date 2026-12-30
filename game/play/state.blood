@@ -51,6 +51,9 @@ pub struct State {
     /// Realm opened in the diplomacy panel.
     pub diplomacy_with: i64
     pub outliner: bool
+    /// The overview map in the corner is open, and where its frame leaves room for the drawing.
+    pub charted: bool
+    pub chart: Option<sultan.labels.Edges>
     /// The search line is open.
     pub finding: bool
     /// Parts of the window the interface lies on. Names on the map keep clear of them.
@@ -62,7 +65,7 @@ pub struct State {
     pub version: u64
 }
 
-pub fn State.new() -> State { State { warmth: 0.0, panel: .None, diplomacy_with: -1, outliner: true, finding: false, covers: [], dialog: .None, toast: .None, toasts: 0, version: 0 } }
+pub fn State.new() -> State { State { warmth: 0.0, panel: .None, diplomacy_with: -1, outliner: true, charted: true, chart: .None, finding: false, covers: [], dialog: .None, toast: .None, toasts: 0, version: 0 } }
 
 pub fn State.notify(mut u: State) { u.version += 1 }
 
@@ -97,6 +100,12 @@ pub fn State.toggle_outliner(mut u: State) {
     u.notify()
 }
 
+pub fn State.toggle_chart(mut u: State) {
+    u.charted = !u.charted
+    if !u.charted { u.chart = .None }
+    u.notify()
+}
+
 pub fn State.show_dialog(mut u: State, move dialog: Dialog) {
     u.dialog = .Some(move dialog)
     u.notify()
@@ -120,6 +129,7 @@ pub fn State.reset(mut u: State) {
     u.panel = .None
     u.finding = false
     u.covers = []
+    u.chart = .None
     u.diplomacy_with = -1
     u.dialog = .None
     u.toast = .None

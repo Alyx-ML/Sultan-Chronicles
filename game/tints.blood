@@ -71,5 +71,56 @@ pub fn of_province(sim: sultan.sim.Sim, mode: MapMode, pid: i64) -> Option<str> 
     }
 }
 
+/// The colours of the atlas are those of dyed cloth, and much alike on a map: these stand in for them there.
+const VIVID: [(str, str); 8] = [
+    ("#962a23", "#e02f26"), ("#176a76", "#10b7bd"), ("#724690", "#8f45e0"), ("#ad591c", "#ff9a1f"),
+    ("#3459a2", "#2b68ee"), ("#427136", "#45b32f"), ("#93385e", "#ff70b5"), ("#435566", "#9db6cf"),
+]
+/// Land that nobody holds.
+pub const NOBODY: str = "#c9bd9c"
+
+/// A realm's colour as its land shows it: the same hue as on its banners, but bright and strong.
+pub fn vivid(hex: str) -> str {
+    for v in VIVID { if v.0 == hex { return v.1.clone() } }
+    let c = parsed(hex)
+    let most = sultan.number.max(c[0], sultan.number.max(c[1], c[2]))
+    let least = sultan.number.min(c[0], sultan.number.min(c[1], c[2]))
+    if most <= 0.0 { return "#8a8a8a" }
+    let part = (most - least) / most
+    // greys stay grey, everything else gets stronger
+    let strong = if part < 0.12 { part } else { sultan.number.min(0.92, part * 1.15 + 0.06) }
+    let light = 0.62 + 0.36 * most
+    let out: [f64; 3] = [0.0; 3]
+    for k in 0..3u64 { out[k] = light * (1.0 - strong * (if part > 0.0 { (most - c[k]) / (most - least) } else { 0.0 })) * 255.0 }
+    sultan.heraldry.hex_of(out[0], out[1], out[2])
+}
+
+/// Colour of a province on the flat maps.
+pub fn on_paper(sim: sultan.sim.Sim, mode: MapMode, pid: i64) -> str {
+    match of_province(sim, mode, pid) {
+        .Some(color) => vivid(color)
+        .None => {
+            let holder = sim.provinces[pid.to_u64()].controller
+            if holder < 0 { NOBODY.clone() } else { vivid(sim.realms[holder.to_u64()].color) }
+        }
+    }
+}
+
 /// "#rrggbb" as three numbers from 0 to 1.
 pub fn parsed(hex: str) -> [f64; 3] { [sultan.heraldry.channel(hex, 0).to_f64() / 255.0, sultan.heraldry.channel(hex, 1).to_f64() / 255.0, sultan.heraldry.channel(hex, 2).to_f64() / 255.0] }
+
+/// What a grey has to be in the picture (second) to come out of its grading as wanted (first), measured with GT7's curve.
+const GRADED: [[f64; 2]; 10] = [[0.0, 0.0], [0.012, 0.02], [0.024, 0.04], [0.054, 0.08], [0.12, 0.15], [0.24, 0.25], [0.435, 0.4], [0.66, 0.6], [0.85, 0.8], [0.968, 1.0]]
+
+/// A colour that looks on the screen as it is written here, although the picture is graded after it is drawn.
+pub fn glowing(color: str) -> [f64; 3] {
+    let out = parsed(color)
+    for k in 0..3u64 {
+        let c = sultan.number.min(out[k], 0.968)
+        let i = 1u64
+        while GRADED[i][0] < c { i += 1 }
+        let t = (c - GRADED[i - 1][0]) / (GRADED[i][0] - GRADED[i - 1][0])
+        out[k] = GRADED[i - 1][1] + (GRADED[i][1] - GRADED[i - 1][1]) * t
+    }
+    out
+}

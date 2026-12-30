@@ -2,7 +2,7 @@
 /// colour fills the whole realm. The band follows the borders as they move.
 namespace sultan.band
 
-const WIDE: u64 = 448
+pub const WIDE: u64 = 448
 const HIGH: u64 = 336
 const CELL: f64 = 17900.0 / 448.0
 /// Distance to the border that the brightest point of the picture stands for.
@@ -28,10 +28,13 @@ pub fn RealmBand.new(l: sultan.layout.Layout, count: u64, mut s: sultan.stage.St
 
 /// Called with the camera's height above the map. Close to the ground only a faint narrow band is left: how far the band reaches inland, and how much of the colour is left behind it.
 pub fn RealmBand.see(b: RealmBand, mut s: sultan.stage.Stage, height: f64) {
-    let t = sultan.number.clamp((height - 3200.0) / 7300.0, 0.0, 1.0)
+    let t = sultan.number.clamp((height - 2800.0) / 4800.0, 0.0, 1.0)
     let near = sultan.number.clamp((height - 350.0) / 1100.0, 0.0, 1.0)
     for m in b.materials { s.materials[m].pair("rbShape", 70.0 + 80.0 * near + 420.0 * t, 0.05 + 0.95 * t * t * (3.0 - 2.0 * t)) }
 }
+
+/// Which province lies in every cell, in rows from the south-west corner; below 0 for the sea.
+pub fn RealmBand.cells(b: RealmBand) -> Vec<i64> { b.provinces.clone() }
 
 /// Measures the distance to the borders again after a province changed hands.
 pub fn RealmBand.refresh(b: RealmBand, sim: sultan.sim.Sim) needs { sultan.gl.Gl } {

@@ -1,0 +1,148 @@
+/// The small map in the corner: who holds what, the player's armies, the enemies near them, and the part of the world in view.
+/// It is drawn on the sheet of the labels, in a frame that belongs to the interface.
+namespace sultan.overview
+
+/// A dot on it. Places run from 0 to 1, from the top left.
+pub struct Spot { pub at: [f64; 2], pub color: str, pub size: f64 }
+
+pub struct Overview {
+    /// Where the frame is on the page, if it is open.
+    pub box: Option<sultan.labels.Edges>
+    /// The land in its colours; the next one takes its place as soon as the browser has read it.
+    image: u32
+    next: u32
+    key: str
+    pub spots: Vec<Spot>
+    /// The corners of what the camera sees.
+    pub view: Vec<[f64; 2]>
+}
+
+pub fn Overview.new() -> Overview { Overview { box: .None, image: 0, next: 0, key: "", spots: [], view: [] } }
+
+/// Draws the land anew if a province has another colour than before. `cells` says which province lies in every cell, in rows
+/// from the south-west corner, below 0 for none.
+pub fn Overview.paint(mut o: Overview, cells: Vec<i64>, wide: u64, colors: Vec<str>) needs { sultan.pen.Pen } {
+    let key = std.text.join(colors, "")
+    if key == o.key { return }
+    o.key = move key
+    let high = cells.len() / wide
+    // one path for each colour, made of the runs in every row, and one for the borders
+    let known = Map.new<str, u64>()
+    let paths = Vec.new<(str, str)>()
+    let which = Vec.new<u64>()
+    for c in colors {
+        let at = known.get_cloned(c) ?? paths.len()
+        if at == paths.len() {
+            known.insert(c.clone(), at)
+            paths.push((c.clone(), ""))
+        }
+        which.push(at)
+    }
+    let seams = ""
+    for row in 0..high {
+        let y = high - 1 - row
+        let x = 0u64
+        while x < wide {
+            let cell = cells[row * wide + x]
+            if cell < 0 {
+                x += 1
+                continue
+            }
+            let own = which[cell.to_u64()]
+            let end = x + 1
+            while end < wide && cells[row * wide + end] >= 0 && which[cells[row * wide + end].to_u64()] == own { end += 1 }
+            // a little too tall, so that no sea shows between the rows
+            paths[own].1.push("M$x ${y}h${end - x}v1.2h-${end - x}z")
+            if end < wide && cells[row * wide + end] >= 0 { seams.push("M$end ${y}v1.2") }
+            if row > 0 {
+                // where the row below belongs to somebody else
+                let from = x
+                for i in x..(end + 1) {
+                    let below = if i < end { cells[(row - 1) * wide + i] } else { -1 }
+                    if below >= 0 && which[below.to_u64()] != own { continue }
+                    if i > from { seams.push("M$from ${y + 1}h${i - from}") }
+                    from = i + 1
+                }
+            }
+            x = end
+        }
+    }
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$wide\" height=\"$high\" viewBox=\"0 0 $wide $high\">"
+    for p in paths { svg.push("<path fill=\"${p.0}\" d=\"${p.1}\"/>") }
+    svg.push("<path stroke=\"#1b0f10\" stroke-width=\"1.3\" stroke-opacity=\".8\" d=\"$seams\"/></svg>")
+    if o.next != 0 { sultan.pen.Pen.drop_image(o.next) }
+    o.next = sultan.pen.Pen.image(svg)
+}
+
+/// Where a point of the page lies on it, from 0 to 1, or none beside it.
+pub fn Overview.under(o: Overview, p: [f64; 2]) -> Option<[f64; 2]> {
+    let .Some(b) = o.box else { return .None }
+    if p[0] < b.l || p[0] > b.r || p[1] < b.t || p[1] > b.b { return .None }
+    .Some(o.nearest(b, p))
+}
+
+/// The same for a pointer that slipped off the edge while it was held down.
+pub fn Overview.nearest(o: Overview, b: sultan.labels.Edges, p: [f64; 2]) -> [f64; 2] {
+    [sultan.number.clamp((p[0] - b.l) / (b.r - b.l), 0.0, 1.0), sultan.number.clamp((p[1] - b.t) / (b.b - b.t), 0.0, 1.0)]
+}
+
+/// Brings in a picture that has arrived.
+pub fn Overview.settle(mut o: Overview) needs { sultan.pen.Pen } {
+    if o.next == 0 || sultan.pen.Pen.image_state(o.next) == 0 { return }
+    if o.image != 0 { sultan.pen.Pen.drop_image(o.image) }
+    o.image = o.next
+    o.next = 0
+}
+
+/// Everything that decides how it looks.
+pub fn Overview.numbers(o: Overview) -> Vec<f64> {
+    let out = Vec.new<f64>()
+    let .Some(b) = o.box else { return out }
+    for x in [b.l, b.t, b.r, b.b, o.image.to_f64()] { out.push(x) }
+    for s in o.spots { for x in [s.at[0], s.at[1], s.size, std.hash.fnv1a(s.color).to_f64()] { out.push(x) } }
+    for p in o.view { for x in p { out.push(x) } }
+    out
+}
+
+/// The part of a line inside the unit square.
+priv fn inside(a: [f64; 2], b: [f64; 2]) -> Option<([f64; 2], [f64; 2])> {
+    let from = 0.0
+    let to = 1.0
+    let way = [b[0] - a[0], b[1] - a[1]]
+    for k in 0..2u64 {
+        if way[k] == 0.0 {
+            if a[k] < 0.0 || a[k] > 1.0 { return .None }
+            continue
+        }
+        let p = -a[k] / way[k]
+        let q = (1.0 - a[k]) / way[k]
+        from = sultan.number.max(from, sultan.number.min(p, q))
+        to = sultan.number.min(to, sultan.number.max(p, q))
+    }
+    if from >= to { return .None }
+    .Some(([a[0] + way[0] * from, a[1] + way[1] * from], [a[0] + way[0] * to, a[1] + way[1] * to]))
+}
+
+pub fn Overview.draw(o: Overview, sheet: u32) needs { sultan.pen.Pen } {
+    let .Some(b) = o.box else { return }
+    let wide = b.r - b.l
+    let high = b.b - b.t
+    sultan.pen.Pen.alpha(sheet, 1.0)
+    sultan.pen.Pen.fill(sheet, b.l, b.t, wide, high, "#2f6079")
+    if o.image != 0 { sultan.pen.Pen.draw(sheet, o.image, b.l, b.t, wide, high) }
+    for s in o.spots {
+        let x = b.l + s.at[0] * wide
+        let y = b.t + s.at[1] * high
+        let half = s.size / 2.0
+        sultan.pen.Pen.fill(sheet, x - half - 1.0, y - half - 1.0, s.size + 2.0, s.size + 2.0, "#160a0b")
+        sultan.pen.Pen.fill(sheet, x - half, y - half, s.size, s.size, s.color)
+    }
+    for pass in 0..2u64 {
+        for i in 0..o.view.len() {
+            let .Some(part) = inside(o.view[i], o.view[(i + 1) % o.view.len()]) else { continue }
+            let from = [b.l + part.0[0] * wide, b.t + part.0[1] * high]
+            let to = [b.l + part.1[0] * wide, b.t + part.1[1] * high]
+            if pass == 0 { sultan.labels.stroke(sheet, from, to, 3.5, "#160a0b99") } else { sultan.labels.stroke(sheet, from, to, 1.5, "#fff3d2") }
+        }
+    }
+}

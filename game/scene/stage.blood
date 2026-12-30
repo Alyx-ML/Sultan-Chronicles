@@ -271,6 +271,8 @@ pub struct Stage {
     pub shadows: Shadows
     /// Frames still count as loading while a shader is missing.
     pub waiting: u64
+    /// If there is anything in it, nothing else is drawn.
+    pub only: Vec<u64>
     /// While loading: whether to draw what can fade with or without the shader for that, so that both are made.
     pub rehearsal: Option<bool>
     priv programs: Vec<Program>
@@ -300,7 +302,7 @@ pub fn Stage.new(move library: sultan.shaders.Library) -> Stage needs { sultan.g
             on: false, size: 2048, darkness: 0.38, bias: 0.003, normal_bias: 0.01, far: 300000.0, least: 0.0, most: 1.0, soft: false, breadth: 0.1, penumbra: 1.0, stale: true, lambda: 0.7, overlap: 0.1, steady: false, quality: 0, shed: 0.0
             texture: 0, depths: 0, targets: [], spans: [[1.0; 3]; 4], matrices: [same, same, same, same], ends: [0.0; 4], lengths: [0.0; 4]
         }
-        waiting: 0, rehearsal: .None, programs: [], known: Map.new<str, u64>(), marked: Map.new<u64, u64>(), held: [], by_numbers: Map.new<u64, u64>(), by_name: Map.new<u32, u64>(), scene_block: sultan.gl.Gl.buffer(), light_blocks: [sultan.gl.Gl.buffer(), sultan.gl.Gl.buffer()], scratch: []
+        waiting: 0, only: [], rehearsal: .None, programs: [], known: Map.new<str, u64>(), marked: Map.new<u64, u64>(), held: [], by_numbers: Map.new<u64, u64>(), by_name: Map.new<u32, u64>(), scene_block: sultan.gl.Gl.buffer(), light_blocks: [sultan.gl.Gl.buffer(), sultan.gl.Gl.buffer()], scratch: []
         look: Look { view: [0.0; 16], wide: 0.0, high: 0.0, light: sultan.space.ZERO, shade: false }, looks: 0, sight: same.frustum()
     }
 }
@@ -1160,7 +1162,9 @@ priv fn Stage.paint_from(mut s: Stage, eye: Eye, pass: Pass) needs { sultan.gl.G
     let clear = Vec.new<(f64, f64, u64)>()
     let holed = Vec.new<(f64, u64)>()
     let ground = Vec.new<u64>()
-    for i in 0..s.meshes.len() {
+    let some = s.only.len()
+    for k in 0..(if some > 0 { some } else { s.meshes.len() }) {
+        let i = if some > 0 { s.only[k] } else { k }
         if (pass == .Mirror && !s.meshes[i].mirrored) || !s.shows(i, sight) { continue }
         if s.transparent(i) {
             let far = sultan.space.length(sultan.space.minus(s.bounds_of(i).middle(), eye.place))

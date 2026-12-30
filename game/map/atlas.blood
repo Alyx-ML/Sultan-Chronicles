@@ -1,0 +1,138 @@
+/// The flat map that takes the place of the land when the view is far away, as a sheet of paper laid over it: every realm in
+/// one strong colour that is darkest along its borders, the same by day and night and in every season.
+namespace sultan.atlas
+
+/// Camera heights at which the sheet is laid down and taken away again.
+const LAID: f64 = 10500.0
+const LIFTED: f64 = 9700.0
+/// How long that takes, in milliseconds.
+const TIME: f64 = 320.0
+const SEA: str = "#2f6079"
+const LAND: str = "#f3e7c6"
+/// How far the colour of a realm reaches inland at full strength, and how much of it is left behind that.
+const EDGE: f64 = 190.0
+const INNER: f64 = 0.9
+/// The order in which the layers lie on each other; the realms' names have 999.
+const LAYER: f64 = 900.0
+
+pub struct Atlas {
+    /// The sea and all land, then every province once more in its colour, then the borders.
+    ground: Vec<u64>
+    provinces: Vec<u64>
+    borders: u64
+    materials: Vec<u64>
+    inks: Map<str, u64>
+    band: u32
+    laid: bool
+    share: f64
+}
+
+priv fn paper(name: str, color: str) -> sultan.stage.Material {
+    let m = sultan.stage.Material.standard(name)
+    m.unlit = true
+    m.specular = sultan.space.ZERO
+    m.diffuse = sultan.space.ZERO
+    m.emissive = sultan.tints.glowing(color)
+    m.culls = false
+    lay(mut m)
+    m
+}
+
+/// Lies over whatever has been drawn before it, and says so to those who read the depth.
+priv fn lay(mut m: sultan.stage.Material) {
+    m.blended = true
+    m.depth = sultan.gl.DEPTH_ALWAYS
+    m.writes_depth = true
+    m.forces_depth = true
+    m.alpha = 0.0
+}
+
+/// `provinces` and `borders` are the meshes on the land, whose shapes the sheet shares.
+pub fn Atlas.new(mut s: sultan.stage.Stage, provinces: Vec<u64>, borders: u64, band: u32) -> Atlas needs { sultan.gl.Gl } {
+    let sea = s.add_material(paper("Atlas_Sea", SEA))
+    let land = s.add_material(paper("Atlas_Land", LAND))
+    let a = Atlas { ground: [], provinces: [], borders: sultan.stage.NONE, materials: [sea, land], inks: Map.new<str, u64>(), band, laid: false, share: 0.0 }
+    let sheet = sultan.shape.Shape.new()
+    for p in [[-1.0f64, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]] {
+        sultan.shape.push3(mut sheet.positions, p[0] * 60000.0, 0.0, p[1] * 60000.0)
+        sultan.shape.push3(mut sheet.normals, 0.0, 1.0, 0.0)
+    }
+    sheet.triangle(0, 1, 2)
+    sheet.triangle(0, 2, 3)
+    let wide = s.shape(sheet, false)
+    let water = s.mesh("AtlasSea", wide, sea)
+    s.meshes[water].alpha_index = LAYER
+    s.meshes[water].always = true
+    a.ground.push(water)
+    let blank = a.ink(mut s, LAND)
+    for p in provinces {
+        let geometry = s.meshes[p].geometry
+        let world = s.meshes[p].world
+        for layer in 1..3u64 {
+            let mesh = s.mesh("AtlasProvince", geometry, if layer == 1 { land } else { blank })
+            s.meshes[mesh].world = world
+            s.meshes[mesh].alpha_index = LAYER + layer.to_f64()
+            if layer == 1 { a.ground.push(mesh) } else { a.provinces.push(mesh) }
+        }
+    }
+    if borders != sultan.stage.NONE {
+        let lines = s.materials[s.meshes[borders].material].like("Atlas_Lines")
+        lay(mut lines)
+        let ink = s.add_material(move lines)
+        a.materials.push(ink)
+        a.borders = s.mesh("AtlasBorders", s.meshes[borders].geometry, ink)
+        s.meshes[a.borders].world = s.meshes[borders].world
+        s.meshes[a.borders].vertex_alpha = s.meshes[borders].vertex_alpha
+        s.meshes[a.borders].alpha_index = LAYER + 3.0
+    }
+    for m in a.sheets() { s.meshes[m].enabled = false }
+    a
+}
+
+/// Every mesh of the sheet.
+pub fn Atlas.sheets(a: Atlas) -> Vec<u64> {
+    let out = a.ground.clone()
+    for m in a.provinces { out.push(m) }
+    if a.borders != sultan.stage.NONE { out.push(a.borders) }
+    out
+}
+
+priv fn Atlas.ink(mut a: Atlas, mut s: sultan.stage.Stage, color: str) -> u64 {
+    if a.inks.get_cloned(color) is .Some(known) { return known }
+    let m = paper("Atlas_$color", color)
+    m.alpha = a.share
+    m.plugins = m.plugins | sultan.shaders.Plugin.Band.bit()
+    m.sample("rbDistance", a.band)
+    m.pair("rbShape", EDGE, INNER)
+    let made = s.add_material(move m)
+    a.inks.insert(color.clone(), made)
+    a.materials.push(made)
+    made
+}
+
+/// Gives a province its colour.
+pub fn Atlas.paint(mut a: Atlas, mut s: sultan.stage.Stage, province: u64, color: str) {
+    let ink = a.ink(mut s, color)
+    s.meshes[a.provinces[province]].material = ink
+}
+
+/// Lights up a province, or none.
+pub fn Atlas.mark(a: Atlas, mut s: sultan.stage.Stage, province: u64, over: Option<[f64; 4]>) { s.meshes[a.provinces[province]].overlay = over }
+
+/// 0 while only the land shows, 1 when nothing but the sheet does.
+pub fn Atlas.flat(a: Atlas) -> f64 { a.share * a.share * (3.0 - 2.0 * a.share) }
+
+/// Lays the sheet down or takes it away, by the height of the camera. `allowed` is false where it never belongs.
+pub fn Atlas.update(mut a: Atlas, mut s: sultan.stage.Stage, height: f64, dt: f64, allowed: bool) {
+    a.laid = allowed && height > (if a.laid { LIFTED } else { LAID })
+    let goal = if a.laid { 1.0 } else { 0.0 }
+    if a.share == goal { return }
+    let step = dt / TIME
+    a.share = if goal > a.share { sultan.number.min(1.0, a.share + step) } else { sultan.number.max(0.0, a.share - step) }
+    let alpha = a.flat()
+    for m in a.materials {
+        s.materials[m].alpha = alpha
+        s.materials[m].touch()
+    }
+    for m in a.sheets() { s.meshes[m].enabled = a.share > 0.0 }
+}

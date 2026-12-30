@@ -47,6 +47,7 @@ priv fn hud(mut s: sultan.dom.Sheet, mut g: sultan.game.Game, mut f: sultan.face
     s.close()
     sultan.hud.outliner(mut s, g, f)
     sultan.hud.lenses(mut s, g)
+    sultan.hud.chart(mut s, g)
     sultan.hud.feed(mut s, g, f)
     sultan.hud.toast(mut s, g)
     sultan.finder.finder(mut s, g, mut f)
@@ -205,6 +206,7 @@ priv fn act_on(mut g: sultan.game.Game, mut f: sultan.face.Face, a: sultan.act.A
         .Clear => { g.select(-1, -1) }
         .MapMode(mode) => { g.set_map_mode(mode) }
         .Outliner => { g.ui.toggle_outliner() }
+        .Chart => { g.ui.toggle_chart() }
         .Feed => {
             f.feed = !f.feed
             g.ui.notify()

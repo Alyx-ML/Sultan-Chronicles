@@ -31,6 +31,8 @@ pub enum Act {
     Clear
     MapMode(sultan.tints.MapMode)
     Outliner
+    /// Folds the overview map open or shut.
+    Chart
     Feed
     /// Folds a group of the outliner.
     Group(str)

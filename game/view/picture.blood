@@ -341,7 +341,8 @@ pub fn Picture.ready(mut p: Picture, mut s: sultan.stage.Stage) -> bool needs { 
 }
 
 /// Draws the map and brings it to the screen. False if it cannot yet, and the last picture stays.
-pub fn Picture.show(mut p: Picture, mut s: sultan.stage.Stage, air: sultan.air.Air, sky: [f64; 4]) -> bool needs { sultan.gl.Gl } {
+/// Without `airy` neither weather nor hour lies over it.
+pub fn Picture.show(mut p: Picture, mut s: sultan.stage.Stage, air: sultan.air.Air, sky: [f64; 4], airy: bool) -> bool needs { sultan.gl.Gl } {
     if p.wide == 0 || p.high == 0 { return false }
     if p.stale { p.build(mut s) }
     let .Some(steps) = p.steps(mut s) else { return false }
@@ -362,19 +363,21 @@ pub fn Picture.show(mut p: Picture, mut s: sultan.stage.Stage, air: sultan.air.A
     if p.gather {
         let small_w = p.scene.wide
         let small_h = p.scene.high
-        p.begin(mut s, steps.air, p.aired.target, small_w, small_h)
-        s.show(steps.air, "textureSampler", at)
-        s.show(steps.air, "depthSampler", p.scene.depth)
-        s.send(steps.air, "lens", four(plain.at(0), plain.at(5), plain.at(10), plain.at(14)))
-        s.send(steps.air, "size", [small_w.to_f64().to_f32(), small_h.to_f64().to_f32()])
-        s.send(steps.air, "turn", [(p.frame % 64).to_f64().to_f32(), (if p.detail == .Low { 0.0 } else { OCCLUSION }).to_f32()])
-        air.bind(mut s, steps.air)
-        p.cover()
+        if airy {
+            p.begin(mut s, steps.air, p.aired.target, small_w, small_h)
+            s.show(steps.air, "textureSampler", at)
+            s.show(steps.air, "depthSampler", p.scene.depth)
+            s.send(steps.air, "lens", four(plain.at(0), plain.at(5), plain.at(10), plain.at(14)))
+            s.send(steps.air, "size", [small_w.to_f64().to_f32(), small_h.to_f64().to_f32()])
+            s.send(steps.air, "turn", [(p.frame % 64).to_f64().to_f32(), (if p.detail == .Low { 0.0 } else { OCCLUSION }).to_f32()])
+            air.bind(mut s, steps.air)
+            p.cover()
+        }
 
         let to = p.writing
         let from = 1 - to
         p.begin(mut s, steps.gather, p.past[to].target, p.wide, p.high)
-        s.show(steps.gather, "textureSampler", p.aired.color)
+        s.show(steps.gather, "textureSampler", if airy { p.aired.color } else { p.scene.color })
         s.show(steps.gather, "depthSampler", p.scene.depth)
         s.show(steps.gather, "historySampler", p.past[from].color)
         s.send(steps.gather, "back", p.back)

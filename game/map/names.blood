@@ -155,6 +155,9 @@ pub fn Names.refresh(mut n: Names, mut s: sultan.stage.Stage, relief: sultan.rel
     }
 }
 
+/// The meshes of all names in use.
+pub fn Names.sheets(n: Names) -> Vec<u64> { [p.mesh for p in n.plates if p.used] }
+
 /// Letters drawn before the web font arrived would keep the fallback face.
 pub fn Names.watch_fonts(mut n: Names, mut s: sultan.stage.Stage, relief: sultan.relief.Relief, sim: sultan.sim.Sim) needs { sultan.gl.Gl, sultan.pen.Pen } {
     if n.fonts || sultan.pen.Pen.fonts_ready() == 0 { return }

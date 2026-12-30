@@ -123,3 +123,30 @@ pub fn development(sim: sultan.sim.Sim, realm: i64) -> i64 {
     for p in sim.provinces { if p.owner == realm { sum += p.dev } }
     sum
 }
+
+/// An enemy army that is in the player's land or close to the capital.
+@derive(Copy)
+pub struct Invader {
+    pub army: i64
+    pub province: i64
+    pub men: f64
+    /// At the capital, next to it, or on the way there.
+    pub at_capital: bool
+}
+
+/// The strongest first, those at the capital before all others.
+pub fn invaders(sim: sultan.sim.Sim) -> Vec<Invader> {
+    let out: Vec<Invader> = []
+    let me = sim.player
+    if me < 0 || !sim.at_war(me) { return out }
+    let seat = sim.realms[me.to_u64()].capital
+    let near: Vec<i64> = if seat >= 0 { sim.around(seat) } else { [] }
+    for a in sim.armies {
+        if a.retreating || !sim.hostile(me, a.realm) { continue }
+        let at_capital = seat >= 0 && (a.province == seat || near.contains(a.province) || a.path.contains(seat))
+        if !at_capital && sim.provinces[a.province.to_u64()].owner != me { continue }
+        out.push(Invader { army: a.id, province: a.province, men: a.men, at_capital })
+    }
+    out.sort_by({ a, b => if a.at_capital != b.at_capital { b.at_capital.cmp(a.at_capital) } else { b.men.to_i64().cmp(a.men.to_i64()) } })
+    out
+}

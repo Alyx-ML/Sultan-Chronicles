@@ -332,6 +332,24 @@ priv fn all_alerts(sim: sultan.sim.Sim) -> Vec<Alert> {
     let battles: Vec<i64> = []
     for b in sim.battles { if sim.armies.any({ a => a.province == b && a.realm == id }) { battles.push(b) } }
     let income = sim.income(id)
+    let foes = sultan.facts.invaders(sim)
+    let close = [f for f in foes if f.at_capital]
+    if close.len() > 0 {
+        let men = 0.0
+        for f in close { men += f.men }
+        out.push(Alert {
+            id: "capital", icon: "warning", rank: 0, label: "Capital in danger", title: "Enemies at your capital", about: "", act: .GoTo(close[0].province),
+            text: "${sultan.sim.fmt_men(men)} enemy soldiers are at or near ${names_of(sim, [me.capital], 1)}. Click to see them.",
+        })
+    }
+    if foes.len() > close.len() {
+        let rest = [f for f in foes if !f.at_capital]
+        let n = rest.len().to_i64()
+        out.push(Alert {
+            id: "invaders", icon: "swords", rank: 0, label: if n == 1 { "1 invader" } else { "$n invaders" }, title: "Enemy armies in your land", about: "", act: .GoTo(rest[0].province),
+            text: "${std.text.join(["${sultan.sim.fmt_men(f.men)} at ${sim.world.provinces[at(f.province)].name}" for f in rest], ", ")}.",
+        })
+    }
     if battles.len() > 0 {
         let label = sultan.parts.plural(battles.len().to_i64(), "battle")
         out.push(Alert {
@@ -704,6 +722,23 @@ pub fn lenses(mut s: sultan.dom.Sheet, g: sultan.game.Game) {
     sultan.icons.icon(mut s, "eye", 22.0)
     s.close()
     s.close()
+    s.close()
+}
+
+/// The overview map: a frame for what overview.blood draws and the map answers to.
+pub fn chart(mut s: sultan.dom.Sheet, g: sultan.game.Game) {
+    s.open("aside", "sc-chart")
+    s.attr("aria-label", "Overview map")
+    sultan.parts.press(mut s, "sc-outliner-head", .Chart)
+    s.says("aria-expanded", g.ui.charted)
+    s.say("chart", .Top, "${if g.ui.charted { "Hide" } else { "Show" }} the overview map (N). Click on it to go there.")
+    sultan.icons.icon(mut s, "down", 14.0)
+    s.leaf("span", "", "Overview")
+    s.close()
+    if g.ui.charted {
+        s.open("div", "sc-chart-map")
+        s.close()
+    } else { s.hole() }
     s.close()
 }
 
