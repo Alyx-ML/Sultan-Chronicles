@@ -86,7 +86,7 @@ pub fn Cast.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan
 }
 
 /// How large people are drawn: true to the doors close up, larger than life from above, so that they are seen at work.
-pub fn size_at(height: f64) -> f64 { sultan.number.max(0.72, sultan.heading.true_size(height)) * sultan.number.clamp(height / 2000.0, 1.0, 2.1) * sultan.heading.near(height, 5200.0, 6600.0) }
+pub fn size_at(height: f64) -> f64 { sultan.number.max(0.5, sultan.heading.true_size(height)) * sultan.number.clamp(height / 2000.0, 1.0, 2.1) * sultan.heading.near(height, 5200.0, 6600.0) }
 
 pub fn Cast.begin(mut c: Cast, height: f64) {
     for i in 0..c.near.len() {

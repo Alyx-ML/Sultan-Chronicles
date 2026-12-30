@@ -7,7 +7,7 @@ const STEEL: Rgb = Rgb { r: 0.66, g: 0.68, b: 0.71 }
 const WOOD: Rgb = Rgb { r: 0.42, g: 0.29, b: 0.17, skin: .Plank }
 const LINEN: Rgb = Rgb { r: 0.86, g: 0.8, b: 0.68 }
 const SACK: Rgb = Rgb { r: 0.72, g: 0.6, b: 0.42, skin: .Cloth }
-const STRAW: Rgb = Rgb { r: 0.82, g: 0.66, b: 0.3 }
+const STRAW: Rgb = Rgb { r: 0.64, g: 0.52, b: 0.31 }
 
 /// The foot of the flag pole in the model of an army, and its top. The flag itself is a picture and drawn apart.
 pub const POLE_LINE: [f64; 3] = [0.0, 0.0, 9.0]

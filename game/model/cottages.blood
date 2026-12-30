@@ -1,0 +1,633 @@
+/// How a house of the 1600s is put together: a stone base, walls of plaster between dark beams or of field stone, casements
+/// with shutters, steep roofs with dormers, chimneys with pots, wings, porches and lean-tos. Fronts look to -z.
+namespace sultan.model
+
+const CREAM: Rgb = Rgb { r: 0.86, g: 0.78, b: 0.63, skin: .Plaster3 }
+const GLASS: Rgb = Rgb { r: 0.085, g: 0.105, b: 0.125, skin: .None }
+const LINTEL: Rgb = Rgb { r: 0.62, g: 0.55, b: 0.44, skin: .None }
+const POT: Rgb = Rgb { r: 0.58, g: 0.31, b: 0.20, skin: .None }
+
+/// What one part of a house is made of and how large it is. `hip` is the share of the gable that the roof leans over.
+@derive(Copy)
+struct Volume {
+    wide: f64
+    deep: f64
+    floors: u64
+    /// Height of one floor, and of the stone under the walls.
+    high: f64
+    base: f64
+    rise: f64
+    hip: f64
+    roof: Rgb
+    trim: Rgb
+    wall: Rgb
+    wood: Rgb
+    shutter: Rgb
+    /// Beams show in the walls; the ground floor may be of stone all the same.
+    framed: bool
+    stone: bool
+    /// Where the door is, and whether there is one.
+    door: f64
+    open: bool
+}
+
+priv fn Volume.eaves(v: Volume) -> f64 { v.base + v.floors.to_f64() * v.high }
+
+/// A flat piece on a wall that looks to -z.
+priv fn board(mut s: Sculpt, color: Rgb, x0: f64, x1: f64, y0: f64, y1: f64, z: f64) {
+    s.flat(color, [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], [0.0, 0.0, -1.0])
+}
+
+/// A slanting beam on a wall that looks to -z.
+priv fn strut(mut s: Sculpt, wood: Rgb, a: [f64; 2], b: [f64; 2], thick: f64, z: f64) {
+    let far = sultan.number.max(0.001, sultan.number.hypot(b[0] - a[0], b[1] - a[1]))
+    let (nx, ny) = (-(b[1] - a[1]) / far * thick / 2.0, (b[0] - a[0]) / far * thick / 2.0)
+    s.flat(wood, [[a[0] - nx, a[1] - ny, z], [b[0] - nx, b[1] - ny, z], [b[0] + nx, b[1] + ny, z], [a[0] + nx, a[1] + ny, z]], [0.0, 0.0, -1.0])
+}
+
+/// A beam that stands out of a wall and catches light and snow on top.
+priv fn ledge(mut s: Sculpt, wood: Rgb, x0: f64, x1: f64, y0: f64, y1: f64, z: f64, out: f64) {
+    board(mut s, wood, x0, x1, y0, y1, z - out)
+    s.flat(shade(wood, 1.15), [[x0, y1, z - out], [x1, y1, z - out], [x1, y1, z], [x0, y1, z]], UP)
+}
+
+/// A window with its frame and bars, and shutters if there is room for them.
+priv fn casement(mut s: Sculpt, mut lamps: Vec<Window>, x: f64, y: f64, z: f64, wide: f64, high: f64, shutter: Rgb, wings: bool) {
+    let (w, h) = (wide / 2.0, high / 2.0)
+    board(mut s, LINTEL, x - w - 0.24, x + w + 0.24, y - h - 0.24, y + h + 0.24, z - 0.2)
+    board(mut s, GLASS, x - w, x + w, y - h, y + h, z - 0.27)
+    board(mut s, LINTEL, x - 0.08, x + 0.08, y - h, y + h, z - 0.33)
+    board(mut s, LINTEL, x - w, x + w, y + h * 0.2, y + h * 0.2 + 0.15, z - 0.33)
+    ledge(mut s, shade(LINTEL, 0.9), x - w - 0.4, x + w + 0.4, y - h - 0.5, y - h - 0.16, z, 0.55)
+    if wings { for side in [-1.0f64, 1.0] {
+        let (a, b) = (x + side * (w + 0.26), x + side * (w * 2.0 + 0.2))
+        board(mut s, shutter, sultan.number.min(a, b), sultan.number.max(a, b), y - h - 0.12, y + h + 0.12, z - 0.3)
+    } }
+    lamps.push(Window { at: s.spot([x, y, z - 0.5]), yaw: s.yaw() + std.f64.PI, wide: wide * s.size(), high: high * s.size() })
+}
+
+/// The four walls of a part, floor by floor.
+priv fn walls(mut s: Sculpt, mut dice: sultan.chance.Dice, mut lamps: Vec<Window>, v: Volume) {
+    s.block(shade(FIELDSTONE, 0.9), [0.0, v.base - 5.0, 0.0], [v.wide + 0.7, 10.0, v.deep + 0.7])
+    for f in 0..v.floors {
+        let framed = v.framed && !(v.stone && f == 0)
+        let out = if f == 0 || !v.framed { 0.0 } else { 0.55 * f.to_f64() }
+        let y = v.base + f.to_f64() * v.high
+        for k in 0..4u64 {
+            let was = s.enter(NOWHERE, k.to_f64() * std.f64.PI / 2.0, 1.0)
+            let half = (if k % 2 == 0 { v.wide } else { v.deep }) / 2.0 + out
+            let z = -(if k % 2 == 0 { v.deep } else { v.wide }) / 2.0 - out
+            board(mut s, if framed || !v.framed { v.wall } else { shade(FIELDSTONE, 1.12) }, -half, half, y, y + v.high, z)
+            let n = std.num.max(2, sultan.number.round(half * 2.0 / 3.3).to_u64())
+            let step = half * 2.0 / n.to_f64()
+            if framed {
+                ledge(mut s, v.wood, -half - 0.2, half + 0.2, y - 0.1, y + 0.7, z, 0.32)
+                board(mut s, v.wood, -half - 0.2, half + 0.2, y + v.high - 0.75, y + v.high, z - 0.2)
+                board(mut s, shade(v.wood, 1.1), -half, half, y + v.high * 0.36, y + v.high * 0.36 + 0.45, z - 0.12)
+                for i in 0..=n {
+                    let x = -half + i.to_f64() * step
+                    board(mut s, shade(v.wood, 0.92 + dice.roll() * 0.3), x - 0.33, x + 0.33, y, y + v.high, z - 0.17)
+                }
+            }
+            for i in 0..n {
+                let x = -half + (i.to_f64() + 0.5) * step
+                if k == 0 && f == 0 && v.open && std.f64.abs(x - v.door) < step * 0.75 { continue }
+                let light = if k == 0 { n < 4 || i % 2 == 0 || dice.roll() < 0.4 } else { (i + f) % 2 == 1 && dice.roll() < 0.8 }
+                if light {
+                    casement(mut s, mut lamps, x, y + v.high * 0.62, z, 1.25, v.high * 0.36, v.shutter, step > 3.0 && k % 2 == 0)
+                } else if framed {
+                    // braces in the empty bays: a cross, a slanting pair, or one
+                    let (a, b, low, top) = (x - step / 2.0 + 0.2, x + step / 2.0 - 0.2, y + 0.6, y + v.high - 0.6)
+                    let way = dice.pick(3)
+                    if way == 0 {
+                        strut(mut s, v.wood, [a, low], [b, top], 0.42, z - 0.1)
+                        strut(mut s, v.wood, [a, top], [b, low], 0.42, z - 0.11)
+                    } else if (i.to_f64() + 0.5) * 2.0 < n.to_f64() { strut(mut s, v.wood, [a, low], [b, top], 0.46, z - 0.1) } else { strut(mut s, v.wood, [a, top], [b, low], 0.46, z - 0.1) }
+                }
+            }
+            s.leave(was)
+        }
+    }
+}
+
+/// A steep roof along x with boards at its edges, and the gables under it.
+priv fn steep(mut s: Sculpt, mut lamps: Vec<Window>, v: Volume) {
+    let out = if v.framed { 0.55 * (v.floors - 1).to_f64() } else { 0.0 }
+    let (w, d, y) = (v.wide / 2.0 + out, v.deep / 2.0 + out, v.eaves())
+    let straw = v.roof.skin == .Thatch
+    let (over, verge, thick): (f64, f64, f64) = if straw { (1.7, 1.2, 1.3) } else { (1.25, 0.9, 0.6) }
+    let low = y - v.rise * over / d
+    let reach = w + verge
+    let cut = if v.hip > 0.0 { 1.0 - v.hip } else { 1.0 }
+    let (yc, zc) = (y + v.rise * cut, d * (1.0 - cut))
+    let top = y + v.rise
+    let ridge = reach - v.hip * d * 1.1
+    for side in [-1.0f64, 1.0] {
+        let n = unit([0.0, d, v.rise * side])
+        let z = (d + over) * side
+        s.flat(v.roof, [[-reach, low, z], [reach, low, z], [reach, yc, zc * side], [-reach, yc, zc * side]], n)
+        if v.hip > 0.0 {
+            s.flat(v.roof, [[-reach, yc, zc * side], [reach, yc, zc * side], [ridge, top, 0.0], [-ridge, top, 0.0]], n)
+            s.flat(v.roof, [[reach * side, yc, -zc], [reach * side, yc, zc], [ridge * side, top, 0.0]], unit([v.rise * side, d, 0.0]))
+        }
+        s.flat(shade(v.roof, 0.5), [[-reach, low - thick, z], [reach, low - thick, z], [reach, low, z], [-reach, low, z]], [0.0, 0.0, side])
+        // boards along the gable
+        for end in [-1.0f64, 1.0] { s.flat(v.trim, [[(reach + 0.05) * end, low - thick, z], [(reach + 0.05) * end, low, z], [(reach + 0.05) * end, yc + 0.1, zc * side], [(reach + 0.05) * end, yc - thick, zc * side]], [end, 0.0, 0.0]) }
+        let was = s.enter(NOWHERE, side * std.f64.PI / 2.0, 1.0)
+        if v.hip > 0.0 { s.flat(v.wall, [[-d, y, -w], [d, y, -w], [zc, yc, -w], [-zc, yc, -w]], [0.0, 0.0, -1.0]) } else { s.flat(v.wall, [[-d, y, -w], [d, y, -w], [0.0, top, -w]], [0.0, 0.0, -1.0]) }
+        if v.framed {
+            ledge(mut s, v.wood, -d, d, y - 0.1, y + 0.6, -w, 0.3)
+            let c = 0.42
+            board(mut s, v.wood, -d * (1.0 - c), d * (1.0 - c), y + v.rise * c, y + v.rise * c + 0.45, -w - 0.14)
+            board(mut s, v.wood, -0.3, 0.3, y, y + v.rise * sultan.number.min(cut, 0.9), -w - 0.16)
+            for e in [-1.0f64, 1.0] { strut(mut s, v.wood, [e * d * 0.78, y + 0.4], [e * 0.3, y + v.rise * c], 0.4, -w - 0.1) }
+        }
+        if v.rise > 6.0 { casement(mut s, mut lamps, 0.0, y + v.rise * 0.25, -w - 0.1, 1.2, 1.7, v.shutter, false) }
+        s.leave(was)
+    }
+    if straw { s.pole(shade(v.roof, 0.78), [-ridge, top + 0.1, 0.0], [ridge, top + 0.1, 0.0], 0.85, 0.85, 6) } else { s.pole(shade(v.roof, 0.82), [-ridge, top, 0.0], [ridge, top, 0.0], 0.42, 0.42, 5) }
+}
+
+priv fn volume(mut s: Sculpt, mut dice: sultan.chance.Dice, mut lamps: Vec<Window>, v: Volume) {
+    walls(mut s, mut dice, mut lamps, v)
+    steep(mut s, mut lamps, v)
+    if v.open {
+        // the door under its beam, with a step and a lantern
+        let z = -v.deep / 2.0
+        board(mut s, shade(v.wood, 0.8), v.door - 1.5, v.door + 1.5, v.base - 0.4, v.base + 4.9, z - 0.36)
+        board(mut s, shade(v.shutter, 0.8), v.door - 1.1, v.door + 1.1, v.base - 0.3, v.base + 4.4, z - 0.44)
+        s.block(shade(STONE, 1.0), [v.door, v.base - 2.6, z - 1.1], [3.6, 4.4, 2.0])
+        s.block(shade(STONE, 0.92), [v.door, v.base - 3.6, z - 2.2], [4.2, 5.0, 2.0])
+        s.block(IRON, [v.door + 2.1, v.base + 4.0, z - 0.9], [0.5, 0.8, 0.5])
+    }
+}
+
+/// A stack of brick or stone with its cap and clay pots.
+priv fn chimney(mut s: Sculpt, x: f64, z: f64, foot: f64, top: f64, stone: Rgb, pots: u64) {
+    s.block(stone, [x, (foot + top) / 2.0, z], [2.1, top - foot, 1.7])
+    s.block(shade(stone, 1.12), [x, top + 0.1, z], [2.7, 0.7, 2.3])
+    for i in 0..pots {
+        let px = x + (i.to_f64() - (pots - 1).to_f64() / 2.0) * 0.95
+        s.pole(POT, [px, top + 0.4, z], [px, top + 2.0, z], 0.42, 0.34, 6)
+    }
+}
+
+/// A window under a small roof of its own, in the slope that looks to -z.
+priv fn dormer(mut s: Sculpt, mut lamps: Vec<Window>, v: Volume, x: f64, up: f64) {
+    let out = if v.framed { 0.55 * (v.floors - 1).to_f64() } else { 0.0 }
+    let d = v.deep / 2.0 + out
+    let y = v.eaves() + v.rise * up
+    let front = -d * (1.0 - up) - 0.3
+    let (w, high, rise): (f64, f64, f64) = (1.6, 2.7, 1.9)
+    // back to where its ridge meets the slope
+    let back = sultan.number.min(0.0, -d * (1.0 - up - (high + rise) / v.rise))
+    for side in [-1.0f64, 1.0] {
+        s.flat(v.wall, [[x + w * side, y - 0.6, front], [x + w * side, y - 0.6, back], [x + w * side, y + high, back], [x + w * side, y + high, front]], [side, 0.0, 0.0])
+        s.flat(v.roof, [[x + (w + 0.5) * side, y + high - 0.5, front - 0.6], [x + (w + 0.5) * side, y + high - 0.5, back], [x, y + high + rise, back], [x, y + high + rise, front - 0.6]], unit([rise * side, w, 0.0]))
+        s.flat(v.trim, [[x + (w + 0.5) * side, y + high - 1.0, front - 0.62], [x + (w + 0.5) * side, y + high - 0.5, front - 0.62], [x, y + high + rise, front - 0.62], [x, y + high + rise - 0.6, front - 0.62]], [0.0, 0.0, -1.0])
+    }
+    s.flat(v.wall, [[x - w, y - 0.6, front], [x + w, y - 0.6, front], [x + w, y + high, front], [x, y + high + rise * 0.9, front], [x - w, y + high, front]], [0.0, 0.0, -1.0])
+    casement(mut s, mut lamps, x, y + high * 0.48, front, 1.5, 1.8, v.shutter, false)
+}
+
+/// A little roof on two posts over the door.
+priv fn porch(mut s: Sculpt, v: Volume) {
+    let (x, z, y) = (v.door, -v.deep / 2.0, v.base + 5.4)
+    for side in [-1.0f64, 1.0] {
+        s.pole(v.wood, [x + 2.1 * side, -4.0, z - 3.6], [x + 2.1 * side, y, z - 3.6], 0.3, 0.28, 4)
+        s.flat(v.roof, [[x + 2.9 * side, y - 0.4, z - 4.2], [x + 2.9 * side, y - 0.4, z], [x, y + 2.3, z], [x, y + 2.3, z - 4.2]], unit([2.7 * side, 2.9, 0.0]))
+        s.flat(v.trim, [[x + 2.9 * side, y - 0.9, z - 4.22], [x + 2.9 * side, y - 0.4, z - 4.22], [x, y + 2.3, z - 4.22], [x, y + 1.6, z - 4.22]], [0.0, 0.0, -1.0])
+    }
+    s.block(shade(STONE, 0.9), [x, v.base - 3.2, z - 2.0], [5.0, 5.0, 4.4])
+}
+
+/// A shed of boards against the wall on one side, its roof falling away from the house.
+priv fn lean_to(mut s: Sculpt, v: Volume, side: f64, long: f64) {
+    let was = s.enter(NOWHERE, side * std.f64.PI / 2.0, 1.0)
+    let z = -v.wide / 2.0
+    let (w, out, y): (f64, f64, f64) = (long / 2.0, 4.2, v.base + 3.4)
+    let wood = shade(PLANK, 0.72)
+    s.block(wood, [1.0, y / 2.0 - 2.0, z - out / 2.0], [long, y + 4.0, out])
+    for e in [-1.0f64, 1.0] { s.flat(wood, [[1.0 + w * e, y, z - out], [1.0 + w * e, y, z], [1.0 + w * e, y + 2.6, z]], [e, 0.0, 0.0]) }
+    s.flat(v.roof, [[0.4 - w, y - 0.5, z - out - 0.7], [1.6 + w, y - 0.5, z - out - 0.7], [1.6 + w, y + 2.7, z], [0.4 - w, y + 2.7, z]], unit([0.0, out, -2.7]))
+    s.flat(shade(v.roof, 0.5), [[0.4 - w, y - 1.0, z - out - 0.7], [1.6 + w, y - 1.0, z - out - 0.7], [1.6 + w, y - 0.5, z - out - 0.7], [0.4 - w, y - 0.5, z - out - 0.7]], [0.0, 0.0, -1.0])
+    s.leave(was)
+}
+
+/// A part of the house that stands out to the front or the back, its gable outward.
+priv fn wing(mut s: Sculpt, mut dice: sultan.chance.Dice, mut lamps: Vec<Window>, v: Volume, x: f64, front: bool, wide: f64, long: f64, floors: u64) {
+    let turn = if front { -std.f64.PI / 2.0 } else { std.f64.PI / 2.0 }
+    let z = (if front { -1.0 } else { 1.0 }) * (v.deep / 2.0 + long / 2.0 - 1.4)
+    let was = s.enter([x, 0.0, z], turn, 1.0)
+    let part = Volume { wide: long + 2.8, deep: wide, floors, high: v.high, base: v.base, rise: wide * 0.5 * v.rise / (v.deep * 0.5), hip: v.hip, roof: v.roof, trim: v.trim, wall: v.wall, wood: v.wood, shutter: v.shutter, framed: v.framed, stone: v.stone, door: 0.0, open: false }
+    walls(mut s, mut dice, mut lamps, part)
+    steep(mut s, mut lamps, part)
+    s.leave(was)
+}
+
+/// Paints that shutters and doors were given.
+priv fn paint_of(mut dice: sultan.chance.Dice) -> Rgb {
+    [skinned(0.20, 0.33, 0.24, .Plank), skinned(0.46, 0.15, 0.11, .Plank), skinned(0.21, 0.30, 0.40, .Plank), skinned(0.40, 0.29, 0.18, .Plank), skinned(0.27, 0.37, 0.27, .Plank)][dice.pick(5)]
+}
+
+/// A house of the mild lands between dark beams; kinds as in `dwelling`.
+priv fn timbered(mut s: Sculpt, mut dice: sultan.chance.Dice, mut lamps: Vec<Window>, kind: u64, style: u64) {
+    let straw = shade(THATCH, 0.82 + dice.roll() * 0.2)
+    let clay = shade(skinned(0.60, 0.36, 0.26, .Tile), 0.86 + dice.roll() * 0.24)
+    let slate = shade(skinned(0.42, 0.43, 0.45, .Slate), 0.9 + dice.roll() * 0.2)
+    let shingle = shade(skinned(0.36, 0.28, 0.21, .Slate), 0.9 + dice.roll() * 0.25)
+    let roof = [if kind == 4 { shingle } else { straw }, clay, if kind == 10 || kind == 13 { shingle } else { slate }][style]
+    let wood = shade(TIMBER, 0.8 + dice.roll() * 0.35)
+    let light = 0.94 + dice.roll() * 0.12
+    let wall = [shade(CREAM, light), skinned(0.86 * light, 0.72 * light, 0.52 * light, .Plaster3), skinned(0.82 * light, 0.78 * light, 0.70 * light, .Plaster3), skinned(0.80 * light, 0.63 * light, 0.48 * light, .Plaster3)][[0u64, 1, 0, 2, 0, 0, 3, 2, 0, 1, 0, 1, 2, 0, 3][kind]]
+    let trim = if dice.roll() < 0.4 { skinned(0.44, 0.14, 0.10, .Plank) } else { shade(wood, 1.35) }
+    let cottage = kind == 0 || kind == 1 || kind == 5 || kind == 13 || kind == 14
+    let wide = if cottage { 12.4 + dice.roll() * 2.4 } else { 11.4 + dice.roll() * 2.6 }
+    let deep = if cottage { 9.2 } else { 9.8 + dice.roll() * 0.8 }
+    let v = Volume {
+        wide, deep, floors: if cottage { 1 } else if kind == 3 || kind == 9 { 3 } else { 2 }, high: if cottage { 5.9 } else { 5.5 }, base: 1.3 + dice.roll() * 0.7,
+        rise: if style == 0 { 7.4 } else { 6.6 + dice.roll() * 1.5 }, hip: if kind == 5 || kind == 6 || kind == 10 || kind == 13 { 0.42 } else { 0.0 },
+        roof, trim, wall, wood, shutter: paint_of(mut dice), framed: true, stone: kind == 2 || kind == 7 || kind == 9 || kind == 11 || kind == 12, door: 0.0, open: true,
+    }
+    if kind == 4 {
+        // a barn of boards on a stone foot, with a gate for carts
+        let b = Volume { wide: 15.0, deep: 10.4, floors: 1, high: 7.2, base: 1.4, rise: 7.2, hip: 0.0, roof, trim, wall: shade(PLANK, 0.62), wood, shutter: v.shutter, framed: false, stone: false, door: 0.0, open: false }
+        s.block(shade(FIELDSTONE, 0.9), [0.0, b.base - 5.0, 0.0], [b.wide + 0.7, 10.0, b.deep + 0.7])
+        s.block(b.wall, [0.0, b.base + b.high / 2.0, 0.0], [b.wide, b.high, b.deep])
+        for x in [-7.2f64, -3.4, 3.4, 7.2] { for side in [-1.0f64, 1.0] { s.block(wood, [x, b.base + b.high / 2.0, side * b.deep / 2.0], [0.7, b.high, 0.6]) } }
+        steep(mut s, mut lamps, b)
+        board(mut s, shade(wood, 0.45), -2.9, 2.9, 0.4, 7.4, -b.deep / 2.0 - 0.14)
+        for side in [-1.0f64, 1.0] { s.flat_seen(shade(PLANK, 0.9), [[2.9 * side, 0.6, -5.3], [5.4 * side, 0.6, -7.3], [5.4 * side, 7.2, -7.3], [2.9 * side, 7.2, -5.3]], [0.0, 0.2, -1.0], [0.0, 0.0, -1.0]) }
+        lean_to(mut s, b, 1.0, 8.6)
+        return
+    }
+    v.door = if kind % 3 == 0 { -wide * 0.18 } else if kind % 3 == 1 { wide * 0.2 } else { 0.0 }
+    volume(mut s, mut dice, mut lamps, v)
+    let brick = if kind % 2 == 0 { skinned(0.47, 0.29, 0.22, .Stone) } else { shade(FIELDSTONE, 0.95) }
+    let top = v.eaves() + v.rise
+    // where the smoke comes out: at the end of the house or beside the ridge
+    if kind % 3 == 0 { chimney(mut s, wide / 2.0 + 1.0 + 0.55 * (v.floors - 1).to_f64(), 0.6, -4.0, top + 2.0, brick, 2) } else { chimney(mut s, -wide * 0.22, 1.5, v.eaves(), top + 2.2, brick, 1 + kind % 2) }
+    if !cottage && kind % 2 == 1 { chimney(mut s, wide * 0.3, -1.4, v.eaves(), top + 1.8, brick, 1) }
+    let far = dice.roll()
+    match kind {
+        0 => {
+            dormer(mut s, mut lamps, v, wide * 0.2, 0.1)
+            lean_to(mut s, v, -1.0, 6.4)
+        }
+        1 => {
+            wing(mut s, mut dice, mut lamps, v, -wide * 0.24, true, 6.0, 4.6, 1)
+        }
+        5 => {
+            wing(mut s, mut dice, mut lamps, v, wide * 0.2, false, 6.4, 5.4, 1)
+            porch(mut s, v)
+        }
+        2 | 8 => {
+            wing(mut s, mut dice, mut lamps, v, wide * 0.22, false, 7.0, 6.0, 2)
+            for x in [-wide * 0.28, wide * 0.28] { dormer(mut s, mut lamps, v, x, 0.12) }
+            if kind == 8 { porch(mut s, v) }
+        }
+        3 | 9 => { for x in [-wide * 0.26, wide * 0.26] { dormer(mut s, mut lamps, v, x, 0.1) } }
+        6 => {
+            wing(mut s, mut dice, mut lamps, v, wide * 0.2, true, 6.6, 3.6, 2)
+            lean_to(mut s, v, -1.0, 7.0)
+        }
+        7 => {
+            wing(mut s, mut dice, mut lamps, v, -wide * 0.2, true, 6.2, 3.4, 2)
+            dormer(mut s, mut lamps, v, wide * 0.26, 0.12)
+        }
+        10 => {
+            porch(mut s, v)
+            wing(mut s, mut dice, mut lamps, v, -wide * 0.2, false, 6.6, 5.0, 1)
+        }
+        11 => {
+            // the inn has its yard between two wings, and a sign over the street
+            for x in [-wide * 0.32, wide * 0.32] { wing(mut s, mut dice, mut lamps, v, x, false, 5.8, 8.0, 2) }
+            for x in [-wide * 0.3, 0.0, wide * 0.3] { dormer(mut s, mut lamps, v, x, 0.1) }
+            s.pole(IRON, [wide * 0.4, 8.6, -deep / 2.0 - 0.4], [wide * 0.4, 8.9, -deep / 2.0 - 4.0], 0.16, 0.14, 4)
+            s.block(skinned(0.52, 0.36, 0.13, .Plank), [wide * 0.4, 7.2, -deep / 2.0 - 2.9], [0.3, 2.4, 2.4])
+        }
+        12 => {
+            // a store: a hoist under the gable over the street
+            wing(mut s, mut dice, mut lamps, v, 0.0, true, 7.4, 2.6, 2)
+            s.pole(wood, [0.0, top - 2.0, -deep / 2.0], [0.0, top - 1.6, -deep / 2.0 - 5.4], 0.36, 0.3, 4)
+            s.pole(shade(LINTEL, 0.8), [0.0, top - 1.7, -deep / 2.0 - 5.0], [0.0, 5.0, -deep / 2.0 - 5.0], 0.09, 0.09, 3)
+            crate_(mut s, -5.0, -deep / 2.0 - 2.4, 2.2, far)
+            barrel(mut s, 5.2, -deep / 2.0 - 2.2)
+        }
+        _ => { dormer(mut s, mut lamps, v, -wide * 0.24, 0.1) }
+    }
+}
+
+/// A house of the moors of dressed stone, with a wing and a chimney at each end.
+priv fn dalehouse(mut s: Sculpt, mut dice: sultan.chance.Dice, mut lamps: Vec<Window>, kind: u64) {
+    let stone = shade(FIELDSTONE, 0.98 + dice.roll() * 0.3)
+    let roof = shade(skinned(0.40, 0.42, 0.44, .Slate), 0.9 + dice.roll() * 0.25)
+    let wide = 12.6 + dice.roll() * 2.8
+    let v = Volume { wide, deep: 9.4, floors: 2, high: 5.4, base: 0.9, rise: 5.8 + dice.roll(), hip: 0.0, roof, trim: shade(stone, 1.12), wall: stone, wood: shade(TIMBER, 1.0), shutter: paint_of(mut dice), framed: false, stone: true, door: if kind % 2 == 0 { 0.0 } else { -wide * 0.16 }, open: true }
+    volume(mut s, mut dice, mut lamps, v)
+    let top = v.eaves() + v.rise
+    for side in [-1.0f64, 1.0] { chimney(mut s, side * (wide / 2.0 - 0.9), 0.0, v.eaves(), top + 2.4, shade(stone, 0.88), 2) }
+    if kind % 2 == 0 { wing(mut s, mut dice, mut lamps, v, wide * 0.22, false, 6.6, 5.8, 1) } else { porch(mut s, v) }
+    if kind == 6 || kind == 11 { for x in [-wide * 0.25, wide * 0.25] { dormer(mut s, mut lamps, v, x, 0.1) } }
+    if kind == 3 || kind == 8 { lean_to(mut s, v, 1.0, 7.0) }
+}
+
+// ---- gardens and yards ---------------------------------------------------------------------------------------------
+
+/// Woven rods between stakes, the common fence of a village.
+priv fn wattle(mut s: Sculpt, mut dice: sultan.chance.Dice, points: [[f64; 2]], high: f64) {
+    let rods = skinned(0.36, 0.27, 0.18, .Thatch)
+    for i in 1..points.len() {
+        let (a, b) = (points[i - 1], points[i])
+        let far = sultan.number.hypot(b[0] - a[0], b[1] - a[1])
+        let n = std.num.max(1, sultan.number.round(far / 3.6).to_u64())
+        let side = unit([b[1] - a[1], 0.0, a[0] - b[0]])
+        let was = high * (0.9 + dice.roll() * 0.2)
+        for k in 0..n {
+            let (t0, t1) = (k.to_f64() / n.to_f64(), (k + 1).to_f64() / n.to_f64())
+            let next = high * (0.86 + dice.roll() * 0.26)
+            let (px, pz, qx, qz) = (lerp(a[0], b[0], t0), lerp(a[1], b[1], t0), lerp(a[0], b[0], t1), lerp(a[1], b[1], t1))
+            let tone = shade(rods, 0.85 + dice.roll() * 0.35)
+            for e in [-0.22f64, 0.22] {
+                let n_ = [side[0] * e * 4.5, 0.25, side[2] * e * 4.5]
+                s.flat_seen(tone, [[px + side[0] * e, -2.0, pz + side[2] * e], [qx + side[0] * e, -2.0, qz + side[2] * e], [qx + side[0] * e, next, qz + side[2] * e], [px + side[0] * e, was, pz + side[2] * e]], unit(n_), [side[0] * e, 0.0, side[2] * e])
+            }
+            // the top holds snow
+            s.flat(shade(tone, 1.2), [[px - side[0] * 0.24, was, pz - side[2] * 0.24], [px + side[0] * 0.24, was, pz + side[2] * 0.24], [qx + side[0] * 0.24, next, qz + side[2] * 0.24], [qx - side[0] * 0.24, next, qz - side[2] * 0.24]], UP)
+            s.pole(shade(TIMBER, 1.5), [px, -2.5, pz], [px, was + 0.8, pz], 0.26, 0.2, 4)
+            was = next
+        }
+    }
+}
+
+/// Pales of split wood, close together.
+priv fn pales(mut s: Sculpt, mut dice: sultan.chance.Dice, points: [[f64; 2]], high: f64) {
+    for i in 1..points.len() {
+        let (a, b) = (points[i - 1], points[i])
+        let far = sultan.number.hypot(b[0] - a[0], b[1] - a[1])
+        let was = s.enter([a[0], 0.0, a[1]], std.f64.atan2(-(b[1] - a[1]), b[0] - a[0]), 1.0)
+        let n = std.num.max(1, (far / 1.7).to_u64())
+        for k in 0..n {
+            let x = (k.to_f64() + 0.5) * far / n.to_f64()
+            let y = high * (0.9 + dice.roll() * 0.2)
+            for e in [-1.0f64, 1.0] { s.flat_seen(shade(PLANK, 0.8 + dice.roll() * 0.4), [[x - 0.55, -2.0, 0.1 * e], [x + 0.55, -2.0, 0.1 * e], [x + 0.55, y, 0.1 * e], [x - 0.55, y, 0.1 * e]], unit([0.0, 0.25, e]), [0.0, 0.0, e]) }
+        }
+        ledge(mut s, shade(TIMBER, 1.6), 0.0, far, high * 0.6, high * 0.72, 0.0, 0.34)
+        s.leave(was)
+    }
+}
+
+/// Everything between a house and its neighbours, in the frame of the house: 0 to 2 reach far back, 3 to 5 are shallow. The
+/// middle is that of the house, which leaves 8 to both sides and 7 to the front free.
+pub fn plot(kit: Kit, land: Folkland, kind: u64) -> Model {
+    let s = Sculpt.new(kit, .Buildings)
+    let green = plant(kit)
+    let dice = sultan.chance.Dice.new(7717 + kind * 59 + (match land { .Mild => 0u64, .Moor => 1000, .Sands => 2000, .Steppe => 3000 }))
+    let (w, front, back): (f64, f64, f64) = (10.8, -10.0, if kind < 3 { 23.0 } else { 13.6 })
+    let gate = [-2.4f64, 2.6, 0.0][kind % 3]
+    let round: Vec<[f64; 2]> = [[gate - 2.2, front], [-w, front + 0.4], [-w - 0.4, 2.0], [-w, back], [0.4, back + 0.5], [w, back], [w + 0.3, 3.0], [w, front], [gate + 2.2, front]]
+    match land {
+        .Mild => {
+            if kind == 1 { pales(mut s, mut dice, round, 3.0) } else if kind == 4 { rails(mut s, round, shade(TIMBER, 1.5), 3.2) } else { wattle(mut s, mut dice, round, 3.1) }
+        }
+        .Moor => stones(mut s, mut dice, round, FIELDSTONE, 2.9),
+        .Sands => {
+            for i in 1..round.len() {
+                let (a, b) = (round[i - 1], round[i])
+                let far = sultan.number.hypot(b[0] - a[0], b[1] - a[1])
+                let was = s.enter([a[0], 0.0, a[1]], std.f64.atan2(-(b[1] - a[1]), b[0] - a[0]), 1.0)
+                s.block(shade(MUD, 0.9 + dice.roll() * 0.16), [far / 2.0, 1.2, 0.0], [far + 0.9, 7.4, 1.1])
+                s.leave(was)
+            }
+        }
+        .Steppe => {
+            for i in 1..round.len() {
+                let (a, b) = (round[i - 1], round[i])
+                let n = std.num.max(1, (sultan.number.hypot(b[0] - a[0], b[1] - a[1]) / 2.2).to_u64())
+                for k in 0..n {
+                    let t = k.to_f64() / n.to_f64()
+                    let (x, z) = (lerp(a[0], b[0], t), lerp(a[1], b[1], t))
+                    s.pole(shade(TIMBER, 1.3 + dice.roll() * 0.6), [x, -2.0, z], [x + dice.roll() - 0.5, 3.6 + dice.roll() * 1.4, z + dice.roll() - 0.5], 0.34, 0.16, 4)
+                }
+                s.pole(shade(TIMBER, 1.5), [a[0], 2.4, a[1]], [b[0], 2.5, b[1]], 0.26, 0.24, 3)
+            }
+        }
+    }
+    for side in [-1.0f64, 1.0] { s.pole(shade(TIMBER, 1.2), [gate + 2.2 * side, -3.0, front], [gate + 2.2 * side, 4.6, front], 0.42, 0.38, 5) }
+    // the path to the door, trodden or laid with stones
+    s.flat(if kind % 2 == 0 { shade(COBBLE, 0.92) } else { shade(EARTH, 0.72) }, [[gate - 1.4, 0.34, front - 1.0], [gate + 1.4, 0.34, front - 1.0], [1.5, 0.34, -6.6], [-1.5, 0.34, -6.6]], UP)
+    let warm = land == .Mild || land == .Moor
+    // shrubs along the front and in the corners
+    if warm || kind % 2 == 0 {
+        for i in 0..(if warm { 7u64 } else { 3 }) {
+            let (x, z) = if i < 4 { (([-1.0f64, 1.0, -1.0, 1.0][i]) * (9.0 - dice.roll() * 1.4), [front + 1.7, front + 1.7, 5.4, 9.0][i]) } else { ((dice.roll() * 2.0 - 1.0) * 8.6, back - 1.8 - dice.roll() * 1.4) }
+            let was = green.enter([x, 0.0, z], dice.roll() * 6.0, 0.42 + dice.roll() * 0.34)
+            shrub(mut green, mut dice, i % 3)
+            green.leave(was)
+        }
+    }
+    match kind {
+        0 => {
+            if warm || land == .Steppe { garden(mut s, mut dice, -7.6, 15.6, 3) } else { oven(mut s, -5.4, 16.0) }
+            outhouse(mut s, 7.4, 19.4, if warm { shade(THATCH, 0.9) } else { shade(MUD, 1.05) })
+            logs(mut s, 8.0, 10.4, 0.0)
+            barrel(mut s, -8.6, 1.4)
+        }
+        1 => {
+            if land == .Mild {
+                // a summer house with a green roof
+                for i in 0..6u64 { s.pole(LINTEL, [-4.6 + std.f64.sin(i.to_f64() * 1.0472) * 3.0, -2.0, 17.0 + std.f64.cos(i.to_f64() * 1.0472) * 3.0], [-4.6 + std.f64.sin(i.to_f64() * 1.0472) * 3.0, 5.0, 17.0 + std.f64.cos(i.to_f64() * 1.0472) * 3.0], 0.26, 0.24, 4) }
+                s.pole(shade(STONE, 0.95), [-4.6, -2.0, 17.0], [-4.6, 0.7, 17.0], 3.7, 3.6, 6)
+                s.pole(rgb(0.20, 0.38, 0.35), [-4.6, 4.8, 17.0], [-4.6, 7.6, 17.0], 4.2, 0.9, 6)
+                s.pole(rgb(0.24, 0.43, 0.39), [-4.6, 7.4, 17.0], [-4.6, 9.8, 17.0], 1.1, 0.08, 6)
+            } else { haycock(mut s, -4.8, 17.0, 3.0) }
+            garden(mut s, mut dice, 2.4, 15.8, 2)
+            for i in 0..3u64 { s.pole(shade(THATCH, 1.1), [8.8, -0.4, 9.6 + i.to_f64() * 2.4], [8.8, 2.4, 9.6 + i.to_f64() * 2.4], 1.0, 0.4, 7) }
+        }
+        2 => {
+            haycock(mut s, 6.0, 17.4, 3.4)
+            cart(mut s, -5.0, 16.0, 0.6)
+            coop(mut s, 0.4, 20.0)
+            logs(mut s, -8.4, 9.6, 0.0)
+        }
+        3 => {
+            logs(mut s, 8.6, 9.4, 1.57)
+            barrel(mut s, -8.8, 8.4)
+            barrel(mut s, -8.6, 10.9)
+            garden(mut s, mut dice, -9.4, 3.0, 1)
+        }
+        4 => {
+            cart(mut s, 7.0, 10.4, 1.4)
+            haycock(mut s, -7.0, 10.6, 2.6)
+        }
+        _ => {
+            // the washing, and a coop
+            for x in [-8.8f64, 3.2] { s.pole(TIMBER, [x, -2.0, 11.0], [x, 6.0, 11.0], 0.24, 0.2, 4) }
+            s.pole(LINTEL, [-8.8, 5.9, 11.0], [3.2, 5.9, 11.0], 0.06, 0.06, 3)
+            for i in 0..4u64 {
+                let x = -7.2 + i.to_f64() * 2.9
+                for e in [-1.0f64, 1.0] { s.flat_seen([skinned(0.84, 0.80, 0.71, .Cloth), skinned(0.42, 0.48, 0.56, .Cloth), skinned(0.80, 0.75, 0.64, .Cloth), skinned(0.52, 0.26, 0.20, .Cloth)][i], [[x - 1.1, 2.6, 11.0], [x + 1.1, 2.6, 11.0], [x + 1.1, 5.9, 11.0], [x - 1.1, 5.9, 11.0]], unit([0.0, 0.4, e]), [0.0, 0.0, e]) }
+            }
+            coop(mut s, 7.2, 10.4)
+        }
+    }
+    Model { shape: s, trees: .Some(green), lamps: [] }
+}
+
+priv fn haycock(mut s: Sculpt, x: f64, z: f64, r: f64) {
+    let hay = skinned(0.55, 0.45, 0.26, .Hay)
+    s.pole(shade(TIMBER, 1.3), [x, 0.0, z], [x, r * 2.5, z], 0.2, 0.14, 4)
+    s.pole(shade(hay, 0.8), [x, -0.5, z], [x, r * 0.9, z], r * 0.92, r, 9)
+    s.pole(hay, [x, r * 0.9, z], [x, r * 1.7, z], r, r * 0.6, 9)
+    s.pole(shade(hay, 1.1), [x, r * 1.7, z], [x, r * 2.2, z], r * 0.6, r * 0.08, 9)
+}
+
+/// A hut of boards for tools or the pig.
+priv fn outhouse(mut s: Sculpt, x: f64, z: f64, roof: Rgb) {
+    let was = s.enter([x, 0.0, z], 0.0, 1.0)
+    s.block(shade(PLANK, 0.72), [0.0, 0.6, 0.0], [5.2, 8.0, 4.6])
+    gable(mut s, roof, shade(PLANK, 0.66), 5.2, 4.6, 4.6, 2.8, 0.7)
+    board(mut s, shade(TIMBER, 0.6), -0.9, 0.9, 0.2, 3.8, -2.42)
+    s.leave(was)
+}
+
+priv fn coop(mut s: Sculpt, x: f64, z: f64) {
+    s.block(shade(PLANK, 0.8), [x, 1.9, z], [3.8, 2.6, 2.8])
+    for side in [-1.0f64, 1.0] { s.flat(shade(skinned(0.36, 0.28, 0.21, .Slate), 1.0), [[x - 2.3, 2.9, z + 1.9 * side], [x + 2.3, 2.9, z + 1.9 * side], [x + 2.3, 4.7, z], [x - 2.3, 4.7, z]], unit([0.0, 1.0, side])) }
+}
+
+/// A round oven of clay.
+priv fn oven(mut s: Sculpt, x: f64, z: f64) {
+    s.pole(shade(MUD, 0.94), [x, -1.0, z], [x, 2.0, z], 2.6, 2.4, 9)
+    s.pole(shade(MUD, 1.0), [x, 2.0, z], [x, 3.8, z], 2.4, 0.8, 9)
+    board(mut s, GLOOM, x - 0.8, x + 0.8, 0.8, 2.2, z - 2.6)
+}
+
+// ---- the middle of a place -----------------------------------------------------------------------------------------
+
+/// A stall: cloth over four poles, a table and what lies on it.
+priv fn booth(mut s: Sculpt, mut dice: sultan.chance.Dice, x: f64, z: f64, yaw: f64) {
+    let was = s.enter([x, 0.0, z], yaw, 1.0)
+    for p in [-3.0f64, 3.0] {
+        s.pole(TIMBER, [p, -2.0, -1.9], [p, 5.2, -1.9], 0.2, 0.18, 4)
+        s.pole(TIMBER, [p, -2.0, 1.9], [p, 6.6, 1.9], 0.2, 0.18, 4)
+    }
+    let dye = [skinned(0.50, 0.17, 0.13, .Cloth), skinned(0.24, 0.32, 0.42, .Cloth), skinned(0.56, 0.43, 0.20, .Cloth), skinned(0.30, 0.37, 0.24, .Cloth)][dice.pick(4)]
+    let pale = skinned(0.80, 0.74, 0.62, .Cloth)
+    for i in 0..5u64 {
+        let (a, b) = (-3.5 + i.to_f64() * 1.4, -2.1 + i.to_f64() * 1.4)
+        let c = if i % 2 == 0 { dye } else { pale }
+        s.flat(c, [[a, 5.0, -2.7], [b, 5.0, -2.7], [b, 6.8, 2.3], [a, 6.8, 2.3]], unit([0.0, 1.0, -0.36]))
+        board(mut s, shade(c, 0.85), a, b, 4.2, 5.0, -2.72)
+    }
+    s.block(shade(PLANK, 0.9), [0.0, 1.0, -0.8], [6.2, 3.8, 2.0])
+    for i in 0..5u64 {
+        let color = [rgb(0.48, 0.22, 0.11), rgb(0.50, 0.42, 0.18), rgb(0.28, 0.34, 0.16), rgb(0.62, 0.55, 0.42), rgb(0.36, 0.22, 0.14)][dice.pick(5)]
+        s.pole(color, [-2.4 + i.to_f64() * 1.2, 2.9, -0.8], [-2.4 + i.to_f64() * 1.2, 3.8, -0.8], 0.62, 0.3, 6)
+    }
+    crate_(mut s, 2.0, 1.4, 1.6, 0.4)
+    s.leave(was)
+}
+
+/// A well under a little roof.
+priv fn wellhead(mut s: Sculpt, x: f64, z: f64) {
+    let was = s.enter([x, 0.0, z], 0.4, 1.0)
+    s.pole(FIELDSTONE, [0.0, -3.0, 0.0], [0.0, 2.7, 0.0], 2.5, 2.4, 10)
+    s.pole(shade(FIELDSTONE, 1.2), [0.0, 2.6, 0.0], [0.0, 3.1, 0.0], 2.7, 2.7, 10)
+    s.flat(rgb(0.05, 0.07, 0.08), [[std.f64.cos(i.to_f64() * 0.785) * 1.9, 3.14, std.f64.sin(i.to_f64() * 0.785) * 1.9] for i in 0..8u64], UP)
+    for side in [-1.0f64, 1.0] { s.pole(TIMBER, [2.5 * side, -1.0, 0.0], [2.5 * side, 7.4, 0.0], 0.3, 0.26, 4) }
+    s.pole(shade(TIMBER, 1.3), [-2.5, 5.4, 0.0], [2.5, 5.4, 0.0], 0.42, 0.42, 6)
+    gable(mut s, skinned(0.34, 0.27, 0.2, .Slate), shade(PLANK, 0.7), 6.0, 4.4, 7.2, 2.6, 0.5)
+    s.leave(was)
+}
+
+/// A pointed window on a wall that looks to -z.
+priv fn lancet(mut s: Sculpt, mut lamps: Vec<Window>, x: f64, y: f64, z: f64, wide: f64, high: f64, trim: Rgb) {
+    let w = wide / 2.0
+    for (grow, color, out) in [(0.45f64, trim, 0.18f64), (0.0, GLASS, 0.26)] {
+        s.flat(color, [[x - w - grow, y - grow, z - out], [x + w + grow, y - grow, z - out], [x + w + grow, y + high * 0.66, z - out], [x + w * 0.55 + grow * 0.6, y + high * 0.87, z - out], [x, y + high + grow, z - out], [x - w * 0.55 - grow * 0.6, y + high * 0.87, z - out], [x - w - grow, y + high * 0.66, z - out]], [0.0, 0.0, -1.0])
+    }
+    board(mut s, trim, x - 0.09, x + 0.09, y, y + high * 0.9, z - 0.32)
+    lamps.push(Window { at: s.spot([x, y + high * 0.45, z - 0.5]), yaw: s.yaw() + std.f64.PI, wide: wide * s.size(), high: high * s.size() })
+}
+
+/// The church of a parish: a nave with buttresses and tall windows, a tower with its stair, a belfry under a shingled spire,
+/// and the graves inside a round wall. The way in is from -z; about 24 around the middle.
+priv fn parish(mut s: Sculpt, mut dice: sultan.chance.Dice, mut lamps: Vec<Window>, land: Folkland) {
+    let stone = shade(skinned(0.63, 0.59, 0.51, .Stone), if land == .Moor { 0.86 } else { 1.0 })
+    let trim = shade(STONE, 1.22)
+    let roof = if land == .Mild { skinned(0.56, 0.34, 0.25, .Tile) } else { skinned(0.39, 0.40, 0.42, .Slate) }
+    let spire = skinned(0.31, 0.26, 0.22, .Slate)
+    // the nave runs along x, the tower stands at its west end
+    let was = s.enter([5.0, 0.0, 2.0], 0.0, 1.0)
+    s.block(shade(stone, 0.86), [0.0, -3.0, 0.0], [23.0, 9.0, 12.4])
+    s.block(stone, [0.0, 6.0, 0.0], [22.0, 12.0, 11.4])
+    gable(mut s, roof, stone, 22.0, 11.4, 12.0, 8.6, 0.8)
+    for side in 0..2u64 {
+        let turn = s.enter(NOWHERE, side.to_f64() * std.f64.PI, 1.0)
+        for i in 0..4u64 { lancet(mut s, mut lamps, -7.6 + i.to_f64() * 5.0, 4.0, -5.7, 1.9, 6.0, trim) }
+        for i in 0..5u64 {
+            let x = -10.1 + i.to_f64() * 5.0
+            s.block(shade(stone, 0.94), [x, 2.4, -6.5], [1.4, 12.0, 1.9])
+            s.flat(shade(stone, 1.1), [[x - 0.7, 8.4, -7.45], [x + 0.7, 8.4, -7.45], [x + 0.7, 10.6, -5.7], [x - 0.7, 10.6, -5.7]], unit([0.0, 1.0, -1.0]))
+        }
+        s.leave(turn)
+    }
+    // the choir, lower and round at the end
+    s.pole(stone, [11.0, -6.0, 0.0], [11.0, 9.6, 0.0], 4.9, 4.8, 10)
+    s.pole(roof, [11.0, 9.4, 0.0], [11.0, 15.4, 0.0], 5.6, 0.2, 10)
+    s.leave(was)
+    let tower = s.enter([-10.6, 0.0, 2.0], 0.0, 1.0)
+    s.block(shade(stone, 0.88), [0.0, -3.0, 0.0], [10.6, 9.0, 10.6])
+    s.block(stone, [0.0, 12.0, 0.0], [9.6, 24.0, 9.6])
+    for y in [9.0f64, 17.0, 23.6] { s.block(trim, [0.0, y, 0.0], [10.2, 0.6, 10.2]) }
+    for k in 0..4u64 {
+        let side = s.enter(NOWHERE, k.to_f64() * std.f64.PI / 2.0, 1.0)
+        // the belfry is open between its posts
+        lancet(mut s, mut lamps, -1.6, 18.2, -4.8, 1.6, 4.4, trim)
+        lancet(mut s, mut lamps, 1.6, 18.2, -4.8, 1.6, 4.4, trim)
+        if k > 0 { lancet(mut s, mut lamps, 0.0, 11.0, -4.8, 1.5, 4.0, trim) }
+        for e in [-1.0f64, 1.0] { s.block(shade(stone, 0.95), [4.3 * e, 5.0, -5.4], [1.5, 18.0, 1.6]) }
+        // a small gable on each side of the spire
+        s.flat(shade(stone, 1.05), [[-3.2, 23.8, -5.0], [3.2, 23.8, -5.0], [0.0, 28.4, -5.0]], [0.0, 0.0, -1.0])
+        for e in [-1.0f64, 1.0] { s.flat(spire, [[3.8 * e, 23.6, -5.4], [0.0, 29.0, -5.4], [0.0, 29.0, -1.6], [3.8 * e, 23.6, -3.6]], unit([e, 0.7, 0.0])) }
+        s.leave(side)
+    }
+    s.pole(spire, [0.0, 23.9, 0.0], [0.0, 30.0, 0.0], 6.6, 3.7, 8)
+    s.pole(shade(spire, 1.08), [0.0, 30.0, 0.0], [0.0, 47.0, 0.0], 3.7, 0.12, 8)
+    s.pole(IRON, [0.0, 46.0, 0.0], [0.0, 50.6, 0.0], 0.14, 0.1, 4)
+    s.block(skinned(0.60, 0.46, 0.18, .None), [0.7, 50.0, 0.0], [2.2, 1.3, 0.2])
+    // the stair in its round turret
+    s.pole(shade(stone, 1.04), [5.0, -6.0, -5.2], [5.0, 15.6, -5.2], 2.3, 2.2, 9)
+    s.pole(spire, [5.0, 15.4, -5.2], [5.0, 20.6, -5.2], 2.8, 0.1, 9)
+    // the door
+    lancet(mut s, mut lamps, 0.0, 0.4, -4.95, 3.6, 7.0, trim)
+    board(mut s, shade(PLANK, 0.6), -1.7, 1.7, 0.2, 4.9, -5.3)
+    s.block(shade(STONE, 0.95), [0.0, -1.6, -6.6], [6.0, 4.0, 3.4])
+    s.leave(tower)
+    // the wall around the graves, open in front
+    let ring = Vec.new<[f64; 2]>()
+    for i in 0..15u64 {
+        let a = 3.55 + i.to_f64() / 14.0 * 5.46
+        ring.push([std.f64.sin(a) * 25.0, std.f64.cos(a) * 20.0 + 1.5])
+    }
+    stones(mut s, mut dice, ring, FIELDSTONE, 3.4)
+    for i in 0..13u64 {
+        let (x, z) = (-6.0 + dice.roll() * 24.0, if i % 2 == 0 { -10.4 - dice.roll() * 4.0 } else { 11.4 + dice.roll() * 5.0 })
+        if i % 4 == 0 {
+            s.block(shade(STONE, 0.9), [x, 1.4, z], [0.45, 4.6, 0.4])
+            s.block(shade(STONE, 0.9), [x, 2.5, z], [1.9, 0.45, 0.4])
+        } else { s.block(shade(STONE, 0.8 + dice.roll() * 0.3), [x, 0.4, z], [1.5, 3.4, 0.45]) }
+    }
+}
+
+/// A barrel of water on legs, for fires.
+priv fn cistern(mut s: Sculpt, x: f64, z: f64) {
+    for i in 0..4u64 {
+        let a = i.to_f64() * 1.5708 + 0.78
+        s.pole(TIMBER, [x + std.f64.sin(a) * 3.4, -3.0, z + std.f64.cos(a) * 3.4], [x + std.f64.sin(a) * 2.6, 10.0, z + std.f64.cos(a) * 2.6], 0.42, 0.38, 4)
+    }
+    s.pole(shade(PLANK, 0.85), [x, 9.6, z], [x, 16.0, z], 3.3, 3.1, 11)
+    for y in [10.6f64, 14.6] { s.pole(IRON, [x, y, z], [x, y + 0.4, z], 3.36, 3.32, 11) }
+    s.pole(skinned(0.34, 0.27, 0.2, .Slate), [x, 15.8, z], [x, 19.0, z], 3.9, 0.2, 11)
+}

@@ -172,9 +172,9 @@ pub fn Sculpt.part(mut s: Sculpt, kit: Kit, name: str, at: [f64; 3], yaw: f64, s
     lit
 }
 
-/// A part of the kit as it is, `size` times as large.
+/// A part of the kit as it is, `size` times as large. Hay has bleached since it was painted.
 pub fn Sculpt.piece(mut s: Sculpt, kit: Kit, name: str, at: [f64; 3], yaw: f64, size: f64) -> Vec<Window> {
-    s.part(kit, name, at, yaw, [size, size, size], rgb(1.0, 1.0, 1.0), .None)
+    s.part(kit, name, at, yaw, [size, size, size], if name == "stack" { rgb(0.72, 0.70, 0.78) } else { rgb(1.0, 1.0, 1.0) }, .None)
 }
 
 /// A smooth surface through rows of points. `out` says which way is outside at a point;

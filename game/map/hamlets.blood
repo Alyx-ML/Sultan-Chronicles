@@ -144,6 +144,7 @@ pub fn Plan.new(relief: sultan.relief.Relief, land: sultan.countryside.Countrysi
     out.sprawl(mut g, relief, land, layout)
     for t in layout.things { if t.parent == "Settlements" { g.mark(t.at[0], t.at[2], 165.0, BUILT) } }
     out.settle(mut g, relief)
+    out.wayside(mut g, relief, land)
     let dice = sultan.chance.Dice.new(20011)
     let across = (sultan.relief.HALF_W * 2.0 / STRIDE).to_u64()
     let down = (sultan.relief.HALF_H * 2.0 / STRIDE).to_u64()
@@ -180,7 +181,7 @@ priv fn uneven(relief: sultan.relief.Relief, x: f64, z: f64, reach: f64) -> f64 
 
 pub fn Plan.put(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief, what: What, folk: sultan.model.Folkland, kind: u64, x: f64, z: f64, yaw: f64, reach: f64, mut dice: sultan.chance.Dice) {
     let (low, high) = relief.ring(x, z, reach * 0.7)
-    p.sites.push(Site { what, folk, kind, at: [x, FOOT + sultan.number.lerp(low, high, 0.6), z], yaw, size: 0.94 + dice.roll() * 0.12 })
+    p.sites.push(Site { what, folk, kind, at: [x, FOOT + sultan.number.lerp(low, high, 0.6), z], yaw, size: (0.94 + dice.roll() * 0.12) * (if what == .Town || what == .Village { 1.18 } else { 1.0 }) })
     g.mark(x, z, reach + 12.0, BUILT)
 }
 
@@ -286,6 +287,9 @@ struct Patch { mesh: u64, to: f64, shade_to: f64 }
 pub struct Hamlets {
     patches: Vec<Patch>
     wards: Vec<Ward>
+    /// The simple houses once more, in few large groups, for when all of them are simple; and for how long they have been.
+    wide: Vec<u64>
+    simple: f64
     /// Streets with people in them.
     pub ways: Vec<Vec<[f64; 2]>>
     /// For scenery.blood: trees that people have planted, and what is taken.
@@ -330,7 +334,7 @@ priv fn same(a: Site, b: Site) -> bool {
 
 pub fn Hamlets.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints, relief: sultan.relief.Relief, plan: Plan, trodden: u32) -> Hamlets needs { sultan.gl.Gl } {
     tread(plan, trodden)
-    let h = Hamlets { patches: [], wards: [], ways: plan.ways.clone(), trees: plan.trees.clone(), ground: Ground { taken: plan.ground.taken.clone() }, low: false, fades: sultan.fades.Fades.new(), lights: [], hearths: [], quarters: [] }
+    let h = Hamlets { patches: [], wards: [], wide: [], simple: 0.0, ways: plan.ways.clone(), trees: plan.trees.clone(), ground: Ground { taken: plan.ground.taken.clone() }, low: false, fades: sultan.fades.Fades.new(), lights: [], hearths: [], quarters: [] }
     let panes = Vec.new<sultan.daylight.Lamp>()
     let glows = Vec.new<f32>()
     let wide_glows = Vec.new<f32>()
@@ -380,7 +384,7 @@ pub fn Hamlets.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sul
         }
     }
     h.wards(mut s, kit, paints, plan, mut panes)
-    for i in 0..plan.houses.len() { if i % 9 == 0 && plan.houses[i].kind < sultan.model.BACKYARD { h.hearths.push(sultan.settlements.Quarter { at: plan.houses[i].at, yaw: 0.0, size: 1.0, level: 5, reach: 1.0 }) } }
+    for i in 0..plan.houses.len() { if i % 9 == 0 && plan.houses[i].kind < sultan.model.PLOT { h.hearths.push(sultan.settlements.Quarter { at: plan.houses[i].at, yaw: 0.0, size: 1.0, level: 5, reach: 1.0 }) } }
     let one = Vec.new<f32>()
     for n in sultan.space.identity().m { one.push(n) }
     h.lights.push(sultan.daylight.LitGroup { name: "Places", lamps: move panes, halo: [1.0, 0.0], places: move one, version: 0 })
@@ -448,7 +452,7 @@ priv fn Hamlets.enclose(mut h: Hamlets, mut s: sultan.stage.Stage, kit: sultan.m
         s.crowd(mesh, move places, [], false)
         s.divide(mesh, 300.0)
         s.meshes[mesh].shaded = true
-        let to: f64 = [5200.0f64, 4200.0, 4600.0, 3600.0, 6500.0, 9000.0][kind]
+        let to: f64 = [4400.0f64, 3400.0, 4200.0, 3000.0, 6500.0, 9000.0][kind]
         h.patches.push(Patch { mesh, to, shade_to: if kind == TOWNWALL { 1800.0 } else if grows { 0.0 } else { 900.0 } })
     }
 }

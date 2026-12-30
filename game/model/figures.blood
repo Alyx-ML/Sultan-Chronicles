@@ -8,14 +8,14 @@ pub fn far_townsman(kit: Kit, look: Look) -> Sculpt {
     let s = Sculpt.new(kit, .Folk)
     let (coat, hat): (Rgb, Rgb) = match look {
         .Man => (rgb(0.52, 0.34, 0.22), rgb(0.30, 0.22, 0.16))
-        .Elder => (rgb(0.34, 0.40, 0.56), rgb(0.72, 0.70, 0.66))
-        .Wife => (rgb(0.72, 0.26, 0.20), LINEN)
-        .Maid => (rgb(0.30, 0.48, 0.66), LINEN)
-        .Child => (rgb(0.86, 0.66, 0.30), rgb(0.44, 0.28, 0.16))
-        .Water => (rgb(0.78, 0.68, 0.50), rgb(0.50, 0.32, 0.18))
+        .Elder => (rgb(0.27, 0.30, 0.38), rgb(0.40, 0.38, 0.36))
+        .Wife => (rgb(0.50, 0.20, 0.16), LINEN)
+        .Maid => (rgb(0.27, 0.36, 0.46), LINEN)
+        .Child => (rgb(0.56, 0.42, 0.25), rgb(0.44, 0.28, 0.16))
+        .Water => (rgb(0.58, 0.50, 0.38), rgb(0.50, 0.32, 0.18))
         .Porter => (rgb(0.44, 0.46, 0.28), rgb(0.34, 0.24, 0.16))
         .Barrow => (rgb(0.60, 0.44, 0.28), STRAW)
-        .Hoe => (rgb(0.80, 0.74, 0.62), STRAW)
+        .Hoe => (rgb(0.60, 0.54, 0.45), STRAW)
         .Sheaf => (rgb(0.66, 0.42, 0.26), STRAW)
         .Guard => (rgb(0.55, 0.16, 0.13), STEEL)
     }
@@ -42,10 +42,14 @@ pub fn far_townsman(kit: Kit, look: Look) -> Sculpt {
     s
 }
 
+/// Skirts or a long coat, a bodice with arms, a head under a hat with a brim.
 priv fn person(mut s: Sculpt, coat: Rgb, hat: Rgb) {
-    s.pole(coat, [0.0, 0.0, 0.0], [0.0, 9.6, 0.0], 3.1, 1.7, 6)
-    s.pole(FACE, [0.0, 9.4, 0.1], [0.0, 11.6, 0.1], 1.4, 1.5, 5)
-    s.pole(hat, [0.0, 11.3, 0.0], [0.0, 13.4, 0.0], 2.3, 0.3, 6)
+    s.pole(shade(coat, 0.72), [0.0, 0.0, 0.0], [0.0, 6.0, 0.0], 2.5, 1.35, 7)
+    s.pole(coat, [0.0, 5.6, 0.0], [0.0, 10.2, 0.0], 1.35, 1.75, 6)
+    for side in [-1.0f64, 1.0] { s.pole(shade(coat, 0.9), [1.7 * side, 9.8, 0.0], [2.2 * side, 5.6, 1.3], 0.62, 0.5, 4) }
+    s.pole(FACE, [0.0, 10.0, 0.1], [0.0, 12.0, 0.1], 0.85, 1.05, 6)
+    s.pole(hat, [0.0, 11.7, 0.0], [0.0, 12.0, 0.0], 1.9, 1.8, 7)
+    s.pole(hat, [0.0, 12.0, 0.0], [0.0, 13.3, 0.0], 1.15, 0.8, 6)
 }
 
 /// A reaper with his scythe.

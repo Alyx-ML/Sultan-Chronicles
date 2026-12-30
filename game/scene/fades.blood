@@ -3,7 +3,7 @@
 namespace sultan.fades
 
 /// Milliseconds that something takes to appear or to go.
-const LONG: f64 = 450.0
+pub const LONG: f64 = 450.0
 
 pub struct Fades { priv shares: Map<u64, f64> }
 

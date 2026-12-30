@@ -7170,8 +7170,8 @@ void main(void) {
 	}
 
 	// every ridge further away is a little paler and bluer, the heights rise out of the thickest of it
-	float away = max(0.0, long_ / state.x - 0.95);
-	float pale = (1.0 - exp(-away * (0.42 + 0.35 * misty + 0.12 * state.y + 0.5 * fall.x + 0.9 * fall.y))) * mix(1.0, 0.62, smoothstep(60.0, 320.0, p.y)) * 0.72;
+	float away = max(0.0, long_ / state.x - 0.90);
+	float pale = (1.0 - exp(-away * (0.52 + 0.35 * misty + 0.26 * state.y + 0.5 * fall.x + 0.9 * fall.y))) * mix(1.0, 0.62, smoothstep(60.0, 320.0, p.y)) * 0.72;
 	// towards a low sun the distance glows
 	float golden = pow(sunward, 5.0) * smoothstep(0.35, 1.0, slant) * scSun.z;
 	color.rgb = mix(color.rgb, mix(vec3(0.60, 0.71, 0.83), light * vec3(1.08, 0.92, 0.80), golden * 0.75) * hour.rgb, pale);
@@ -7228,6 +7228,10 @@ void main(void) {
 		// mist and rain give the light something to fall on
 		color.rgb += light * hour.rgb * shaft * slant * (0.19 + 0.16 * min(1.0, lying + misty)) * (0.6 + 0.8 * sunward);
 	}
+	// what the sun reaches is warm, what it does not only sees the blue sky
+	float bright = dot(color.rgb, vec3(0.25, 0.60, 0.15));
+	float open_ = (1.0 - hour.a) * (0.35 + 0.65 * scSun.z) * (1.0 - 0.5 * upHigh);
+	color.rgb *= mix(vec3(1.0), mix(vec3(0.89, 0.965, 1.13), vec3(1.05, 1.0, 0.94), smoothstep(0.14, 0.72, bright)), open_ * (0.55 + 0.3 * state.y));
 	glFragColor = color;
 }
 //@ sultanAurora.vert
@@ -8201,9 +8205,9 @@ vec3 scSnowfield(vec2 p, float fine, inout float snow) {
 	float lit = (dot(n, toSun) - toSun.y) * scSun.z + (n.z * -0.18 - n.x * 0.08) * (1.0 - 0.6 * scSun.z);
 	vec3 color = mix(vec3(0.58, 0.665, 0.785), vec3(0.835, 0.87, 0.915), smoothstep(-0.32, 0.03, lit));
 	color = mix(color, vec3(1.0, 0.985, 0.95), smoothstep(0.0, 0.24, lit));
-	color *= mix(vec3(1.0), grain, 0.50);
+	color *= mix(vec3(1.0), grain, 0.20);
 	// swept bare between the drifts, where stubble and earth look out
-	float swept = sgNoise(p / 330.0 + 3.0) * 0.5 + sgNoise(p / 88.0) * 0.3 + (1.0 - h / 34.0) * 0.32 + (1.0 - grain.g) * 0.55;
+	float swept = sgNoise(p / 330.0 + 3.0) * 0.5 + sgNoise(p / 88.0) * 0.3 + (1.0 - h / 34.0) * 0.32 + (1.0 - grain.g) * 0.16;
 	snow *= 1.0 - 0.75 * smoothstep(0.74, 0.96, swept + (1.0 - snow) * 0.25);
 	// crystals glitter in the sun
 	float glint = step(0.988, sgHash(floor(p / 1.3))) * (1.0 - smoothstep(0.5, 1.3, pixel)) * step(0.0, lit);
@@ -8342,7 +8346,7 @@ void main(void) {
 		color = mix(land * 0.80, color, smoothstep(2.5, 6.5, ragged));
 		alpha = shown * smoothstep(0.0, 6.0, ragged);
 		// furrows show through the snow, and hold the rain
-		lies -= 0.55 * (1.0 - furrow) * close + 0.06 * close;
+		lies -= (mix(0.55, 0.24, snow) * (1.0 - furrow) + 0.04) * close;
 		color = mix(color, scSky(vPlace) * 0.8, smoothstep(0.45, 0.95, wet) * smoothstep(0.62, 0.9, 1.0 - furrow + (rough - 0.5) * 0.7) * close * bare * 0.6);
 	} else if (kind < 10.5) {
 		// a river: banks, a darker bed and ripples that run downstream
@@ -9579,9 +9583,9 @@ vec3 scSnowfield(vec2 p, float fine, inout float snow) {
 	float lit = (dot(n, toSun) - toSun.y) * scSun.z + (n.z * -0.18 - n.x * 0.08) * (1.0 - 0.6 * scSun.z);
 	vec3 color = mix(vec3(0.58, 0.665, 0.785), vec3(0.835, 0.87, 0.915), smoothstep(-0.32, 0.03, lit));
 	color = mix(color, vec3(1.0, 0.985, 0.95), smoothstep(0.0, 0.24, lit));
-	color *= mix(vec3(1.0), grain, 0.50);
+	color *= mix(vec3(1.0), grain, 0.20);
 	// swept bare between the drifts, where stubble and earth look out
-	float swept = sgNoise(p / 330.0 + 3.0) * 0.5 + sgNoise(p / 88.0) * 0.3 + (1.0 - h / 34.0) * 0.32 + (1.0 - grain.g) * 0.55;
+	float swept = sgNoise(p / 330.0 + 3.0) * 0.5 + sgNoise(p / 88.0) * 0.3 + (1.0 - h / 34.0) * 0.32 + (1.0 - grain.g) * 0.16;
 	snow *= 1.0 - 0.75 * smoothstep(0.74, 0.96, swept + (1.0 - snow) * 0.25);
 	// crystals glitter in the sun
 	float glint = step(0.988, sgHash(floor(p / 1.3))) * (1.0 - smoothstep(0.5, 1.3, pixel)) * step(0.0, lit);
@@ -9624,7 +9628,7 @@ vec3 scSnowfield(vec2 p, float fine, inout float snow) {
 			// what looks out of the snow is dead and brown
 			ground.rgb = mix(ground.rgb, dot(ground.rgb, vec3(0.4, 0.5, 0.1)) * vec3(1.45, 1.27, 1.02), 0.7);
 		}
-		snow *= smoothstep(0.0, 0.4, snow * 1.1 - bump * 0.5 + 0.08);
+		snow *= smoothstep(0.0, 0.4, snow * 1.16 - bump * 0.36 + 0.06);
 		// rain soaks in, darkens the land and stands in the hollows
 		float wet = scWet(p) * (1.0 - snow);
 		float pool = 0.0;
@@ -9649,7 +9653,7 @@ vec3 scSnowfield(vec2 p, float fine, inout float snow) {
 		// blades, ripples and stones catch the light, as long as they are larger than a pixel
 		vec3 ax = dFdx(vPositionW), ay = dFdy(vPositionW);
 		float right = dFdx(bump), up = dFdy(bump);
-		float near = (1.0 - smoothstep(0.9, 5.0, max(length(ax), length(ay)))) * scFine * ashore * (1.0 - snow * 0.7) * (1.0 - pool) * (1.0 + wet * 0.5);
+		float near = (1.0 - smoothstep(0.9, 5.0, max(length(ax), length(ay)))) * scFine * ashore * (1.0 - snow * 0.93) * (1.0 - pool) * (1.0 + wet * 0.5);
 		if (near > 0.0) {
 			vec3 across = cross(ay, normalW), along = cross(normalW, ax);
 			float area = dot(ax, across);
@@ -9749,7 +9753,7 @@ float scCloud(vec2 p) {
 #if SCWILD == 2
 		if (baseColor.a < 0.15) discard;
 #else
-		if (twig > 0.5 ? baseColor.a < mix(0.36, 0.1, min(level / 4.0, 1.0)) : baseColor.a < 0.2 || baseColor.a * (1.0 + level * 0.3) * (1.0 - fallen) < 0.42) discard;
+		if (twig > 0.5 ? baseColor.a < mix(0.46, 0.16, min(level / 4.0, 1.0)) : baseColor.a < 0.2 || baseColor.a * (1.0 + level * 0.3) * (1.0 - fallen) < 0.42) discard;
 #endif
 	}
 #endif
@@ -9757,7 +9761,7 @@ float scCloud(vec2 p) {
 	baseColor.rgb = mix(baseColor.rgb, mix(vec3(1.0, 0.72, 0.80), vec3(1.0, 0.95, 0.96), step(0.4, pick)) * min(light * 1.9, 1.05), fruit * smoothstep(0.25, 0.8, scSeason.x) * 0.92);
 	leaf += fruit * (1.0 - step(0.001, scSeason.x));
 	baseColor.rgb = mix(baseColor.rgb, turned * light * 1.15, leaf * scSeason.z);
-	baseColor.rgb = mix(baseColor.rgb, vec3(0.72, 0.58, 0.42) * light, leaf * scSeason.w * 0.8);
+	baseColor.rgb = mix(baseColor.rgb, vec3(0.84, 0.64, 0.46) * light, leaf * scSeason.w * 0.85);
 	baseColor.rgb = mix(baseColor.rgb, vec3(1.1, 0.8, 0.42) * light, grass * max(scSeason.z, scSeason.y * 0.6) * 0.6);
 	baseColor.rgb = mix(baseColor.rgb, vec3(0.78, 1.12, 0.45) * light, (leaf + grass) * scSeason.x * 0.35);
 #if !defined(SCKEYED)
@@ -9789,7 +9793,17 @@ float scCloud(vec2 p) {
 		vec3 toSun = normalize(vec3(scSun.x, 620.0, scSun.y));
 		baseColor.rgb += vec3(1.0, 0.94, 0.82) * wet * scSun.z * pow(max(dot(normalW, normalize(toSun + viewDirectionW)), 0.0), 42.0) * 0.6 * (1.0 - cloud);
 	}
+#if defined(SCKEYED)
 	float lain = scSnow(vPositionW.xz), snow = lain * smoothstep(0.05, 0.5, normalW.y);
+#else
+	float lain = scSnow(vPositionW.xz), snow = 0.0;
+	if (lain > 0.0) {
+		vec3 lies = normalize(vNormalW);
+		float drift = scNoise(vPositionW.xz / 5.2 + vPositionW.y / 7.0) * 0.62 + scNoise(vPositionW.xz / 1.7 - vPositionW.y / 2.6) * 0.38;
+		snow = lain * smoothstep(0.30, 0.55, lies.y) * smoothstep(0.10, 0.27, drift + (lies.y - 0.70) * 0.7 + (lain - 0.9) * 0.5);
+		normalW = normalize(mix(normalW, lies + vec3(drift - 0.5, 0.0, 0.5 - drift) * 0.22, snow * 0.92));
+	}
+#endif
 #if defined(SCKEYED)
 	// snow lies on twigs and needles in clumps, and the dark of the tree shows between them
 	if (snow > 0.0) {
@@ -9797,19 +9811,19 @@ float scCloud(vec2 p) {
 #if SCWILD == 2
 	snow *= 0.55;
 #endif
-	snow *= 1.0 - 0.45 * twig;
+	snow *= 1.0 - 0.6 * twig;
 	snow *= smoothstep(0.30, 0.62, clump * 0.75 + light * 0.55);
 	baseColor.rgb = mix(baseColor.rgb, vec3(0.86, 0.91, 0.98) * clamp(0.62 + light * 0.9, 0.0, 1.05), snow * 0.84);
 	}
 #else
-	baseColor.rgb = mix(baseColor.rgb, vec3(0.9, 0.94, 1.0), snow * 0.88);
+	baseColor.rgb = mix(baseColor.rgb, vec3(0.92, 0.95, 1.0), snow * 0.95);
 #endif
 #if defined(SCWILD) && SCWILD != 1
 	// thin twigs cover only a part of what is behind them
 #if SCWILD == 2
 	twig = 1.0;
 #endif
-	baseColor.rgb = mix(baseColor.rgb, mix(vec3(0.44, 0.39, 0.25), vec3(0.80, 0.85, 0.92), lain), twig * (1.0 - smoothstep(0.05, 0.48, baseColor.a)) * 0.65);
+	baseColor.rgb = mix(baseColor.rgb, mix(vec3(0.44, 0.39, 0.25), vec3(0.62, 0.62, 0.66), lain), twig * (1.0 - smoothstep(0.05, 0.48, baseColor.a)) * 0.55);
 #endif
 	baseColor.rgb *= 1.0 - cloud * 0.36;
 }

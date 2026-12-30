@@ -13,8 +13,8 @@ const SKIES: [(f64, [f64; 3]); 6] = [
 ]
 
 const LAMP: [f64; 3] = [1.0, 0.54, 0.17]
-/// Low winter sun: a cooler, slightly blue light over everything, but hardly darker.
-const WINTER: [f64; 3] = [0.89, 0.97, 1.06]
+/// Low winter sun: a slightly cooler light over everything; its shadows are blue, see sultanAir.frag.
+const WINTER: [f64; 3] = [0.96, 0.985, 1.04]
 const EMBER: [f64; 3] = [1.0, 0.4, 0.1]
 const FLAME: [f64; 3] = [1.0, 0.78, 0.35]
 

@@ -3,14 +3,24 @@ namespace sultan.hamlets
 
 /// Houses are drawn in squares of this size: the detailed ones near what is looked at, simple ones further off.
 const WARD: f64 = 1800.0
-/// Up to this height, and this far from what is looked at, houses are the detailed ones.
-const NEAR_HEIGHT: f64 = 1500.0
-const NEAR: f64 = 1300.0
-/// Room between the middle of a street and that of a house.
-const ASIDE: f64 = 15.5
+/// Up to this height houses are the detailed ones, and shrubs stand in the gardens up to that one.
+const NEAR_HEIGHT: f64 = 1350.0
+const LEAFY: f64 = 850.0
+/// From here on the simple ones are drawn in few large groups.
+const WIDE_HEIGHT: f64 = 2600.0
+/// Streets begin this far from the middle of the market.
+const START: f64 = 31.0
 
 @derive(Copy)
-pub struct House { pub folk: sultan.model.Folkland, pub kind: u64, pub at: [f64; 3], pub yaw: f64, pub size: f64 }
+pub struct House {
+    pub folk: sultan.model.Folkland
+    pub kind: u64
+    pub at: [f64; 3]
+    pub yaw: f64
+    pub size: f64
+    /// How the ground climbs along x and z under a plot; houses stand level.
+    pub lean: [f64; 2] = [0.0, 0.0]
+}
 
 pub fn Ground.has(g: Ground, x: f64, z: f64, what: u8) -> bool {
     let (i, j) = (column(x), row(z))
@@ -36,15 +46,15 @@ priv fn street(g: Ground, relief: sultan.relief.Relief, x: f64, z: f64, turn: f6
 
 /// Builds a town (`large`) or a village around a place, if there is room. Says whether it did.
 priv fn Plan.township(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief, x: f64, z: f64, large: bool, mut dice: sultan.chance.Dice) -> bool {
-    if g.count(x, z, if large { 60.0 } else { 40.0 }, BUILT | RIVER | FIELD | ROCK, 1) > 0 || g.count(x, z, 26.0, ROAD | TREE, 1) > 0 { return false }
+    if g.count(x, z, if large { 72.0 } else { 52.0 }, BUILT | RIVER | FIELD | ROCK, 1) > 0 || g.count(x, z, 26.0, ROAD | TREE, 1) > 0 { return false }
     if uneven(relief, x, z, 22.0) > 8.0 { return false }
-    let reach = if large { 100.0 + dice.roll() * 25.0 } else { 58.0 + dice.roll() * 16.0 }
+    let reach = if large { 165.0 + dice.roll() * 50.0 } else { 100.0 + dice.roll() * 45.0 }
     if g.count(x, z, reach, BUILT | RIVER | FIELD | ROCK | TREE, 100000).to_f64() > reach * reach / 400.0 * 3.14 * 0.34 { return false }
     let folk = folk_at(relief, x, z)
     let streets = Vec.new<Vec<[f64; 2]>>()
     let turn = dice.roll() * 6.2832
     let had = p.paths.len()
-    p.path(mut g, relief, x, z, 22.0, mut dice)
+    p.path(mut g, relief, x, z, START, mut dice)
     if p.paths.len() > had {
         // the way to the high road is the main street
         let way = p.paths[had].clone()
@@ -63,38 +73,42 @@ priv fn Plan.township(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief, 
     let manner = if large { dice.pick(3) } else { [0u64, 0, 2, 3, 3][dice.pick(5)] }
     if manner == 1 {
         for axis in 0..2u64 {
-            for i in 0..5u64 {
-                let off = (i.to_f64() - 2.0) * 47.0
+            for i in 0..7u64 {
+                let off = (i.to_f64() - 3.0) * 66.0
+                if std.f64.abs(off) > reach { continue }
                 let a = turn + axis.to_f64() * 1.5708
                 for way in [0.0f64, std.f64.PI] {
                     if off == 0.0 && axis == 0 && way == 0.0 && streets.len() > 0 { continue }
-                    let from = if off == 0.0 { 22.0 } else { 0.0 }
+                    let from = if off == 0.0 { START } else { 0.0 }
                     let line = street(g, relief, x + std.f64.cos(a) * off, z - std.f64.sin(a) * off, a + way, 0.0, from, std.f64.sqrt(sultan.number.max(0.0, reach * reach - off * off)))
                     if line.len() > 2 { streets.push(move line) }
                 }
             }
         }
     } else {
-        let arms = if large { 5u64 } else if manner == 3 { 2 } else { 3 }
+        let arms = if large { 6u64 } else if manner == 3 { 2 } else { 4 }
         for i in 0..arms {
             if i == 0 && streets.len() > 0 { continue }
             let a = turn + i.to_f64() / arms.to_f64() * 6.2832 + (dice.roll() - 0.5) * 0.45
             let bend = (dice.roll() - 0.5) * 0.09
-            let line = street(g, relief, x, z, a, bend, 22.0, reach * (0.8 + dice.roll() * 0.35) * (if manner == 3 { 1.45 } else { 1.0 }))
+            let line = street(g, relief, x, z, a, bend, START, reach * (0.8 + dice.roll() * 0.35) * (if manner == 3 { 1.45 } else { 1.0 }))
             if line.len() < 3 { continue }
-            if large && manner == 0 && line.len() > 6 {
-                // lanes between the streets
-                let from = line[5]
+            // lanes between the streets
+            let k = 4u64 + dice.pick(3)
+            while manner != 2 && k + 2 < line.len() {
+                let from = line[k]
                 for side in [-1.0f64, 1.0] {
-                    let lane = street(g, relief, from[0], from[1], a + side * (1.35 + dice.roll() * 0.4), -side * 0.05, 9.0, reach * 0.55)
+                    if dice.roll() < (if large { 0.1 } else { 0.35 }) { continue }
+                    let lane = street(g, relief, from[0], from[1], a + bend * k.to_f64() + side * (1.35 + dice.roll() * 0.4), -side * 0.05, 9.0, reach * (0.4 + dice.roll() * 0.25))
                     if lane.len() > 3 { streets.push(move lane) }
                 }
+                k += 8
             }
             streets.push(move line)
         }
         if manner == 2 {
             for k in 0..(if large { 2u64 } else { 1 }) {
-                let r = 50.0 + k.to_f64() * 44.0
+                let r = 76.0 + k.to_f64() * 68.0
                 for i in 0..4u64 {
                     let a = turn + 0.3 + i.to_f64() * 1.5708
                     let line = street(g, relief, x + std.f64.sin(a) * r, z + std.f64.cos(a) * r, a + 1.5708, 9.0 / r, 0.0, r * 1.5708 - 4.0)
@@ -104,16 +118,36 @@ priv fn Plan.township(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief, 
         }
     }
 
-    // the market needs room
-    let greens: Vec<Green> = [Green { x, z, reach: 38.0 }]
+    // the market needs room, and the church behind it, where no street leaves
+    let ways = Vec.new<f64>()
+    for w in streets { if w.len() > 1 && sultan.number.hypot(w[0][0] - x, w[0][1] - z) < START + 14.0 { ways.push(std.f64.atan2(w[1][0] - x, w[1][1] - z)) } }
+    let (yaw, widest): (f64, f64) = (turn + 0.8, -1.0)
+    for i in 0..24u64 {
+        let a = i.to_f64() * 0.2618
+        let free: f64 = 9.0
+        for far in [30.0f64, 52.0] { for off in [-24.0f64, 0.0, 24.0] {
+            let (px, pz) = (x + std.f64.sin(a) * far + std.f64.cos(a) * off, z + std.f64.cos(a) * far - std.f64.sin(a) * off)
+            let up: f64 = relief.height(px, pz) - relief.height(x, z)
+            if relief.height(px, pz) < 2.0 || g.has(px, pz, RIVER | ROCK | BUILT) || std.f64.abs(up) > 9.0 { free = -2.0 }
+        } }
+        for w in ways { free = sultan.number.min(free, std.f64.abs(std.f64.atan2(std.f64.sin(a - w), std.f64.cos(a - w)))) }
+        if free > widest {
+            yaw = a
+            widest = free
+        }
+    }
+    if widest < 0.0 {
+        p.paths.truncate(had)
+        return false
+    }
+    let greens: Vec<Green> = [Green { x, z, reach: 47.0 }, Green { x: x + std.f64.sin(yaw) * 25.0, z: z + std.f64.cos(yaw) * 25.0, reach: 46.0 }]
     let made = p.line(g, relief, streets, Lining { x, z, close: reach, reach: reach * (if manner == 3 { 1.5 } else { 1.0 }), town: if large { 0.62 } else { 0.2 }, folk }, greens, mut dice)
-    if made.len() < (if large { 24 } else { 7 }) {
+    if made.len() < (if large { 34 } else { 14 }) {
         p.paths.truncate(had)
         return false
     }
     for h in made {
-        g.mark(h.at[0], h.at[2], 8.0, BUILT)
-        p.houses.push(h)
+        p.claim(mut g, h)
     }
     for w in 0..streets.len() {
         if w > 0 || p.paths.len() == had { p.lay(mut g, streets[w]) }
@@ -121,7 +155,7 @@ priv fn Plan.township(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief, 
     }
     p.centres.push([x, z, reach])
     let sort = dice.pick(if large { 2 } else { 3 })
-    p.put(mut g, relief, if large { .Town } else { .Village }, folk, sort, x, z, (dice.roll() - 0.5) * 0.8, 30.0, mut dice)
+    p.put(mut g, relief, if large { .Town } else { .Village }, folk, sort, x, z, yaw, 36.0, mut dice)
     if large {
         let fate = dice.roll()
         if fate < 0.7 { p.wall_in(mut g, relief, x, z, reach + 20.0, streets, folk, fate < 0.36, mut dice) }
@@ -130,16 +164,40 @@ priv fn Plan.township(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief, 
     true
 }
 
+/// Adds a house or a plot, and marks its ground as taken.
+pub fn Plan.claim(mut p: Plan, mut g: Ground, h: House) {
+    if h.kind < sultan.model.PLOT { g.mark(h.at[0], h.at[2], 8.0, BUILT) } else {
+        let far = if h.kind < sultan.model.PLOT + 3 { 19.0 } else { 9.0 }
+        g.mark(h.at[0] + std.f64.sin(h.yaw) * far, h.at[2] + std.f64.cos(h.yaw) * far, 10.0, BUILT)
+    }
+    p.houses.push(h)
+}
+
+/// How a plot lies: level with the ground in the middle, and climbing with it.
+pub fn lying(relief: sultan.relief.Relief, x: f64, z: f64) -> ([f64; 3], [f64; 2]) {
+    let (a, b) = (relief.height(x - 13.0, z), relief.height(x + 13.0, z))
+    let (c, d) = (relief.height(x, z - 13.0), relief.height(x, z + 13.0))
+    ([x, FOOT + 1.0 + (a + b + c + d) / 4.0, z], [(b - a) / 26.0, (d - c) / 26.0])
+}
+
 priv fn stand(relief: sultan.relief.Relief, x: f64, z: f64) -> [f64; 3] {
     let (low, high) = relief.ring(x, z, 6.0)
     [x, FOOT + sultan.number.lerp(low, high, 0.6), z]
 }
 
-/// Whether a house can stand here.
-pub fn Plan.room(p: Plan, g: Ground, relief: sultan.relief.Relief, streets: Vec<Vec<[f64; 2]>>, made: Vec<House>, x: f64, z: f64) -> bool {
-    if g.has(x, z, BUILT | RIVER | FIELD | ROCK | TREE) || uneven(relief, x, z, 8.0) > 6.5 { return false }
-    for h in made { if sultan.number.hypot(h.at[0] - x, h.at[2] - z) < 15.6 { return false } }
-    for w in streets { for q in w { if sultan.number.hypot(q[0] - x, q[1] - z) < 12.0 { return false } } }
+/// Whether a house can stand here, `apart` from all others.
+pub fn Plan.room(p: Plan, g: Ground, relief: sultan.relief.Relief, streets: Vec<Vec<[f64; 2]>>, made: Vec<House>, x: f64, z: f64, apart: f64) -> bool {
+    if g.has(x, z, BUILT | RIVER | FIELD | ROCK | TREE) || uneven(relief, x, z, 9.0) > 7.5 { return false }
+    for h in made { if h.kind < sultan.model.PLOT && sultan.number.hypot(h.at[0] - x, h.at[2] - z) < apart { return false } }
+    for w in streets { for q in w { if sultan.number.hypot(q[0] - x, q[1] - z) < 13.5 { return false } } }
+    true
+}
+
+/// Whether a garden can reach to a place behind a house.
+pub fn Plan.spare(p: Plan, g: Ground, relief: sultan.relief.Relief, streets: Vec<Vec<[f64; 2]>>, made: Vec<House>, x: f64, z: f64) -> bool {
+    if g.has(x, z, BUILT | RIVER | FIELD | ROCK) || relief.height(x, z) < 1.5 { return false }
+    for h in made { if h.kind < sultan.model.PLOT && sultan.number.hypot(h.at[0] - x, h.at[2] - z) < 11.0 { return false } }
+    for w in streets { for q in w { if sultan.number.hypot(q[0] - x, q[1] - z) < 7.0 { return false } } }
     true
 }
 
@@ -149,10 +207,10 @@ pub fn Plan.settle(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief) {
     let seats = Vec.new<[f64; 3]>()
     for round in 0..2u64 {
         let large = round == 0
-        for _ in 0..(if large { 9000u64 } else { 16000 }) {
+        for _ in 0..(if large { 9000u64 } else { 40000 }) {
             let x = (dice.roll() * 2.0 - 1.0) * (sultan.relief.HALF_W - 420.0)
             let z = (dice.roll() * 2.0 - 1.0) * (sultan.relief.HALF_H - 420.0)
-            let apart: f64 = if large { 700.0 } else { 300.0 }
+            let apart: f64 = if large { 720.0 } else { 370.0 }
             if seats.any({ s => sultan.number.hypot(s[0] - x, s[1] - z) < apart }) { continue }
             if p.township(mut g, relief, x, z, large, mut dice) { seats.push([x, z, 0.0]) }
         }
@@ -160,18 +218,20 @@ pub fn Plan.settle(mut p: Plan, mut g: Ground, relief: sultan.relief.Relief) {
 }
 
 /// The houses of a square, detailed and simple.
-struct Ward { near: Vec<u64>, far: Vec<u64>, at: [f64; 2] }
+struct Ward { near: Vec<u64>, green: Vec<u64>, far: Vec<u64>, at: [f64; 2] }
 
 pub fn Hamlets.wards(mut h: Hamlets, mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sultan.paints.Paints, plan: Plan, mut panes: Vec<sultan.daylight.Lamp>) needs { sultan.gl.Gl } {
     let squares = Map.new<(i64, i64), u64>()
     for folk in [sultan.model.Folkland.Mild, .Moor, .Sands, .Steppe] {
         for style in 0..sultan.model.STYLES {
-            let simple = s.shape(sultan.model.far_dwelling(kit, folk, style).shape, false)
+            let simple = s.shape(sultan.model.far_dwelling(kit, folk, style, false).shape, false)
+            let plain = s.shape(sultan.model.far_dwelling(kit, folk, style, true).shape, false)
             let far = Map.new<u64, Vec<f32>>()
             for kind in 0..sultan.model.DWELLINGS {
                 if sultan.model.style_of(folk, kind) != style { continue }
-                let sultan.model.Model { shape, trees: _, lamps } = sultan.model.dwelling(kit, folk, kind)
+                let sultan.model.Model { shape, trees, lamps } = sultan.model.dwelling(kit, folk, kind)
                 let built = s.shape(shape.shape, false)
+                let green: Option<u64> = if move trees is .Some(t) { .Some(s.shape(t.shape, false)) } else { .None }
                 let lists = Map.new<u64, Vec<f32>>()
                 for x in plan.houses {
                     if x.folk != folk || x.kind != kind { continue }
@@ -180,26 +240,34 @@ pub fn Hamlets.wards(mut h: Hamlets, mut s: sultan.stage.Stage, kit: sultan.mode
                         .Some(found) => found
                         .None => {
                             squares.insert(key, h.wards.len())
-                            h.wards.push(Ward { near: [], far: [], at: [(key.0.to_f64() + 0.5) * WARD, (key.1.to_f64() + 0.5) * WARD] })
+                            h.wards.push(Ward { near: [], green: [], far: [], at: [(key.0.to_f64() + 0.5) * WARD, (key.1.to_f64() + 0.5) * WARD] })
                             h.wards.len() - 1
                         }
                     }
                     let world = sultan.space.standing(x.at, x.yaw, x.size)
+                    // a plot is slanted with the ground, its posts stay upright
+                    for r in [0u64, 8] { world.m[r + 1] = (world.m[r].to_f64() * x.lean[0] + world.m[r + 2].to_f64() * x.lean[1]).to_f32() }
                     let list = lists.remove(w).unwrap_or([])
                     for n in world.m { list.push(n) }
                     lists.insert(w, move list)
-                    if kind < sultan.model.BACKYARD {
-                        let list = far.remove(w).unwrap_or([])
-                        for n in world.m { list.push(n) }
-                        far.insert(w, move list)
-                    }
-                    if lamps.len() > 0 && kind < sultan.model.BACKYARD {
+                    let list = far.remove(w).unwrap_or([])
+                    for n in world.m { list.push(n) }
+                    far.insert(w, move list)
+                    if lamps.len() > 0 {
                         let l = lamps[0]
                         panes.push(sultan.daylight.Lamp { at: world.point(l.at), yaw: l.yaw + x.yaw, wide: l.wide, high: l.high })
                     }
                 }
                 for w in 0..h.wards.len() {
                     let .Some(list) = lists.remove(w) else { continue }
+                    if green is .Some(leaves) {
+                        let mesh = s.mesh("Shrubs", leaves, paints.foliage)
+                        s.crowd(mesh, list.clone(), [], false)
+                        s.divide(mesh, 300.0)
+                        s.meshes[mesh].shaded = true
+                        s.meshes[mesh].casts = false
+                        h.wards[w].green.push(mesh)
+                    }
                     let mesh = s.mesh("Houses", built, paints.kit)
                     s.crowd(mesh, move list, [], false)
                     s.divide(mesh, 300.0)
@@ -207,8 +275,11 @@ pub fn Hamlets.wards(mut h: Hamlets, mut s: sultan.stage.Stage, kit: sultan.mode
                     h.wards[w].near.push(mesh)
                 }
             }
+            let halves: [Vec<f32>; 2] = [[], []]
             for w in 0..h.wards.len() {
                 let .Some(list) = far.remove(w) else { continue }
+                let half = if h.wards[w].at[0] < 0.0 { 0u64 } else { 1 }
+                for n in list { halves[half].push(n) }
                 let mesh = s.mesh("FarHouses", simple, paints.kit)
                 s.crowd(mesh, move list, [], false)
                 s.divide(mesh, 450.0)
@@ -216,19 +287,41 @@ pub fn Hamlets.wards(mut h: Hamlets, mut s: sultan.stage.Stage, kit: sultan.mode
                 s.meshes[mesh].casts = false
                 h.wards[w].far.push(mesh)
             }
+            for list in move halves {
+                if list.len() == 0 { continue }
+                let mesh = s.mesh("WideHouses", plain, paints.kit)
+                s.crowd(mesh, move list, [], false)
+                s.divide(mesh, 600.0)
+                s.meshes[mesh].shaded = true
+                s.meshes[mesh].casts = false
+                s.meshes[mesh].enabled = false
+                h.wide.push(mesh)
+            }
         }
     }
 }
 
 pub fn Hamlets.show_wards(mut h: Hamlets, mut s: sultan.stage.Stage, height: f64, focus: [f64; 2], dt: f64) {
+    let was = h.simple > sultan.fades.LONG
+    h.simple = if height < WIDE_HEIGHT { 0.0 } else { sultan.number.min(sultan.fades.LONG * 2.0, h.simple + dt) }
+    let is = h.simple > sultan.fades.LONG
+    if is && was { return }
+    if is != was {
+        // everything has faded into its simple shape by now, so that nobody sees the change
+        for m in h.wide { s.meshes[m].enabled = is }
+        for i in 0..h.wards.len() { for m in h.wards[i].far { s.meshes[m].enabled = !is } }
+        if is { return }
+    }
     for i in 0..h.wards.len() {
         let at = h.wards[i].at
         let away = sultan.number.max(0.0, sultan.number.max(std.f64.abs(at[0] - focus[0]), std.f64.abs(at[1] - focus[1])) - WARD / 2.0)
-        let near = height < NEAR_HEIGHT && away < NEAR * (if h.low { 0.5 } else { 1.0 })
+        // what is far behind in a flat view can be simple as well
+        let near = height < NEAR_HEIGHT && away < (350.0 + height * 0.7) * (if h.low { 0.5 } else { 1.0 })
+        for k in 0..h.wards[i].green.len() { h.fades.show(mut s, h.wards[i].green[k], near && height < LEAFY, dt, false) }
         for k in 0..h.wards[i].near.len() {
             let mesh = h.wards[i].near[k]
             h.fades.show(mut s, mesh, near, dt, false)
-            s.meshes[mesh].casts = height < 1200.0
+            s.meshes[mesh].casts = height < 1000.0
         }
         for k in 0..h.wards[i].far.len() { h.fades.show(mut s, h.wards[i].far[k], !near, dt, true) }
     }
