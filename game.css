@@ -453,7 +453,7 @@ button.sc-log:hover span { text-decoration: underline; text-underline-offset: 3p
 
 /* ---------- right edge: see-through lists ---------- */
 /* hangs from behind the frame of the clock (z-index 3), whose play button lies over the first heading */
-.sc-outliner { position: absolute; right: 8px; top: 70px; z-index: 1; width: 240px; max-height: calc(100% - 236px); display: flex; flex-direction: column; }
+.sc-outliner { position: absolute; right: 8px; top: 70px; z-index: 1; width: 240px; max-height: calc(100% - 270px); display: flex; flex-direction: column; }
 .sc-outliner section + section { margin-top: 3px; }
 .sc-outliner section:first-child > .sc-outliner-head { height: 34px; padding-top: 7px; }
 .sc-outliner-head { display: flex; align-items: center; gap: 6px; width: 100%; height: 27px; padding: 0 9px; background: linear-gradient(90deg, #5a1f26, #34161a 60%, rgb(40 20 23 / 0.92)); border-block: 1px solid var(--sc-gilt); box-shadow: inset 0 1px 0 rgb(255 226 170 / 0.22), 0 2px 5px rgb(8 2 3 / 0.45); font: 700 15px/1 var(--font-names), Georgia, serif !important; color: #ffe6b4 !important; }
@@ -473,7 +473,7 @@ button.sc-log:hover span { text-decoration: underline; text-underline-offset: 3p
 .sc-outliner .sc-empty { padding: 6px 9px; background: rgb(33 20 22 / 0.86); }
 
 /* shut, only the tab stands at the edge of the window; the list waits beyond it */
-.sc-feed { position: absolute; right: 0; bottom: 60px; z-index: 1; display: flex; align-items: flex-end; transform: translateX(280px); transition: transform 0.3s var(--sc-ease); }
+.sc-feed { position: absolute; right: 0; bottom: 96px; z-index: 1; display: flex; align-items: flex-end; transform: translateX(280px); transition: transform 0.3s var(--sc-ease); }
 .sc-feed[data-open] { transform: none; }
 .sc-feed-list { width: 280px; background: var(--sc-panel); visibility: hidden; transition: visibility 0.3s; }
 .sc-feed[data-open] .sc-feed-list { visibility: visible; }
@@ -488,6 +488,13 @@ button.sc-log:hover span { text-decoration: underline; text-underline-offset: 3p
 .sc-feed .sc-log time { line-height: 1.3; }
 
 /* ---------- bottom right: the four maps ---------- */
+/* the overview map: the frame is empty, what is in it is drawn below the interface and hears the pointer itself */
+.sc-chart { position: absolute; right: 8px; bottom: 62px; z-index: 1; width: 240px; }
+.sc-root .sc-chart > .sc-outliner-head[aria-expanded="false"] .sc-icon { transform: rotate(180deg); }
+.sc-chart-map { height: 180px; border: 2px solid var(--sc-gilt); border-top: 0; box-shadow: inset 0 0 0 1px #140b0d, 0 3px 8px rgb(8 2 3 / 0.55); }
+.sc-hud:has(.sc-chart-map) .sc-outliner { max-height: calc(100% - 450px); }
+.sc-hud:has(.sc-chart-map) .sc-feed { bottom: 276px; }
+
 .sc-lenses { position: absolute; right: 0; bottom: 0; isolation: isolate; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 /* the clock's corner upside down: the same gilt curl ends the bar on the left */
 .sc-dock { position: relative; display: flex; align-items: center; gap: 4px; height: 56px; padding: 11px 6px 0 56px; }
@@ -626,7 +633,9 @@ button.sc-log:hover span { text-decoration: underline; text-underline-offset: 3p
 	/* no room beside an open command panel: the key becomes a second row of the bar */
 	.sc-hud:has(.sc-desk) .sc-dock:has(.sc-legend) { height: 110px; flex-wrap: wrap; align-content: flex-end; justify-content: flex-end; gap: 3px 4px; width: 306px; padding-bottom: 3px; }
 	.sc-hud:has(.sc-desk) .sc-legend { width: 100%; margin: 0; justify-content: end; }
-	.sc-hud:has(.sc-desk):has(.sc-legend) .sc-feed { bottom: 114px; }
+	.sc-hud:has(.sc-desk):has(.sc-legend) .sc-chart { bottom: 116px; }
+	.sc-hud:has(.sc-desk):has(.sc-legend) .sc-feed { bottom: 150px; }
+	.sc-hud:has(.sc-desk):has(.sc-legend):has(.sc-chart-map) .sc-feed { bottom: 330px; }
 }
 @container root (max-width: 1290px) {
 	.sc-hud[data-panel="ledger"] .sc-outliner { display: none; }
