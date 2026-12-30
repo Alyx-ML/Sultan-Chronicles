@@ -1349,6 +1349,7 @@ priv fn Game.paint_provinces(mut g: Game) {
 priv fn Game.chart_land(mut g: Game) needs { sultan.pen.Pen } {
     g.chart_stale = false
     let colors = [sultan.tints.on_paper(g.sim, g.map_mode, i.to_i64()) for i in 0..g.provinces.len()]
+    if g.overview.painted(colors) { return }
     g.overview.paint(g.built.band[0].cells(), sultan.band.WIDE, colors)
 }
 

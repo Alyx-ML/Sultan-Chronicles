@@ -9,7 +9,7 @@ const NAMES: [str; 4] = ["PineTree", "OakTree", "PalmTree", "Acacia"]
 const FAR: f64 = 1700.0
 
 /// All trees of one shape: far from the water or close to it, for the mirror image.
-struct Grove { close: sultan.throng.Throng, simple: sultan.throng.Throng, places: Vec<sultan.space.Mat>, middles: Vec<[f64; 3]> }
+struct Grove { close: sultan.throng.Throng, simple: sultan.throng.Throng, places: Vec<sultan.space.Mat>, middles: Vec<[f64; 3]>, near: Vec<bool> }
 
 pub struct Trees { groves: Vec<Grove>, seen_from: [f64; 3] }
 
@@ -91,7 +91,7 @@ pub fn Trees.new(mut l: sultan.layout.Layout, mut s: sultan.stage.Stage, kit: su
                 s.meshes[far].shaded = true
                 s.meshes[near].shade = shades[0]
                 s.meshes[far].shade = shades[1]
-                let grove = Grove { close: sultan.throng.Throng.of(mut s, near), simple: sultan.throng.Throng.of(mut s, far), places: [], middles: [] }
+                let grove = Grove { close: sultan.throng.Throng.of(mut s, near), simple: sultan.throng.Throng.of(mut s, far), places: [], middles: [], near: [] }
                 for i in 0..l.things.len() {
                     if l.things[i].shape != shapes[k] || sky.by_water(l.things[i].at[0], l.things[i].at[2]) != shore { continue }
                     l.things[i].mesh = near
@@ -114,11 +114,14 @@ pub fn Trees.update(mut t: Trees, mut s: sultan.stage.Stage) {
     if t.seen_from == eye { return }
     t.seen_from = eye
     for g in 0..t.groves.len() {
+        let near = [sultan.space.length(sultan.space.minus(eye, m)) < FAR for m in t.groves[g].middles]
+        if near == t.groves[g].near { continue }
+        t.groves[g].near = near.clone()
         t.groves[g].close.begin()
         t.groves[g].simple.begin()
         for i in 0..t.groves[g].places.len() {
             let world = t.groves[g].places[i]
-            if sultan.space.length(sultan.space.minus(eye, t.groves[g].middles[i])) < FAR { t.groves[g].close.place(world) } else { t.groves[g].simple.place(world) }
+            if near[i] { t.groves[g].close.place(world) } else { t.groves[g].simple.place(world) }
         }
         t.groves[g].close.end(mut s)
         t.groves[g].simple.end(mut s)

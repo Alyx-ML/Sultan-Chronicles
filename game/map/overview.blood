@@ -19,12 +19,13 @@ pub struct Overview {
 
 pub fn Overview.new() -> Overview { Overview { box: .None, image: 0, next: 0, key: "", spots: [], view: [] } }
 
-/// Draws the land anew if a province has another colour than before. `cells` says which province lies in every cell, in rows
+/// Whether the land already has these colours.
+pub fn Overview.painted(o: Overview, colors: Vec<str>) -> bool { o.key == std.text.join(colors, "") }
+
+/// Draws the land anew. `cells` says which province lies in every cell, in rows
 /// from the south-west corner, below 0 for none.
 pub fn Overview.paint(mut o: Overview, cells: Vec<i64>, wide: u64, colors: Vec<str>) needs { sultan.pen.Pen } {
-    let key = std.text.join(colors, "")
-    if key == o.key { return }
-    o.key = move key
+    o.key = std.text.join(colors, "")
     let high = cells.len() / wide
     // one path for each colour, made of the runs in every row, and one for the borders
     let known = Map.new<str, u64>()

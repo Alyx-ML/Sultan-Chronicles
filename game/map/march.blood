@@ -115,12 +115,16 @@ const TAIL: f64 = -58.0
 const NEAR: f64 = 1700.0
 const FAR: f64 = 2900.0
 const LONG_AGO: f32 = -1000000.0
+/// Hours until a print has melted, as in the shader, and a little more.
+const MELTED: f64 = 7.1
 
 pub struct Footprints {
     material: u64
     mesh: u64
     born: Vec<f32>
     next: u64
+    /// The hour of the last row, after which all have melted sooner or later.
+    latest: f64
     /// Where each army last left a row.
     last: Map<i64, [f64; 2]>
 }
@@ -173,7 +177,7 @@ pub fn Footprints.new(mut s: sultan.stage.Stage) -> Footprints needs { sultan.gl
     s.meshes[mesh].always = true
     s.meshes[mesh].alpha_index = 1009.0 // after the falling snow, which would wash them out, but under the night
     s.meshes[mesh].enabled = false
-    Footprints { material, mesh, born, next: 0, last: Map.new() }
+    Footprints { material, mesh, born, next: 0, latest: LONG_AGO.to_f64(), last: Map.new() }
 }
 
 priv fn Footprints.send(f: Footprints, s: sultan.stage.Stage) needs { sultan.gl.Gl } { sultan.gl.Gl.fill_floats(s.geometries[s.meshes[f.mesh].geometry].borns, 0, f.born, 1) }
@@ -216,8 +220,11 @@ pub fn Footprints.update(mut f: Footprints, mut s: sultan.stage.Stage, relief: s
             f.last.insert(post.id, last)
         }
     }
-    if fresh { f.send(s) }
-    s.meshes[f.mesh].enabled = strength > 0.0
+    if fresh {
+        f.latest = hours
+        f.send(s)
+    }
+    s.meshes[f.mesh].enabled = strength > 0.0 && hours - f.latest < MELTED
     s.materials[f.material].number("now", hours)
     s.materials[f.material].number("strength", strength)
 }
@@ -225,6 +232,7 @@ pub fn Footprints.update(mut f: Footprints, mut s: sultan.stage.Stage, relief: s
 /// Another game has begun.
 pub fn Footprints.clear(mut f: Footprints, s: sultan.stage.Stage) needs { sultan.gl.Gl } {
     f.last.clear()
+    f.latest = LONG_AGO.to_f64()
     for i in 0..f.born.len() { f.born[i] = LONG_AGO }
     f.send(s)
 }

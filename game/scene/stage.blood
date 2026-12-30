@@ -1311,16 +1311,32 @@ priv fn Stage.casts_into_view(s: Stage, mesh: u64) -> bool {
     std.f64.abs(p[1]) < half * 1.1 && std.f64.abs(p[0]) < half * 1.1 * sultan.number.max(1.0, aspect)
 }
 
-/// Whether the shadow of a crowd can fall into the slice of the view that this shadow map is for. Others always may.
-priv fn Stage.casts_into_slice(s: Stage, mesh: u64, c: u64) -> bool {
-    if s.meshes[mesh].crowd is .None { return true }
-    let b = s.bounds_of(mesh)
+/// Lower than any ground on which a shadow can be seen.
+const DEEPEST: f64 = -200.0
+
+/// Whether a shadow can fall into the slice of the view that this shadow map is for. `b` is where its thrower stands.
+priv fn Stage.casts_into_slice(s: Stage, mesh: u64, b: sultan.space.Bounds, c: u64) -> bool {
+    // the shaders of all have to be made
+    if s.rehearsal is .Some(_) { return true }
+    let from = if c == 0 { -sultan.number.INFINITY } else { s.shadows.ends[c - 1] - s.shadows.lengths[c - 1] * s.shadows.overlap }
+    if s.meshes[mesh].crowd is .None {
+        let way = sultan.space.unit(s.sun.direction)
+        if way[1] >= 0.0 { return true }
+        // everything between it and where the light through its top meets the deepest ground
+        let long = sultan.number.max(0.0, b.high[1] - DEEPEST) / -way[1]
+        // soft shadows ask for what stands this far beside the light
+        let wide = s.shadows.breadth * sultan.number.max(s.shadows.spans[0][0], s.shadows.spans[0][1]) * 1.1 + 50.0
+        let middle = s.eye.view.point(b.middle())[2]
+        let deep = wide
+        for k in 0..3u64 { deep += std.f64.abs(s.eye.view.at(k * 4 + 2)) * (b.high[k] - b.low[k]) / 2.0 }
+        let shift = s.eye.view.way(sultan.space.times(way, long))[2]
+        return middle + deep + sultan.number.max(0.0, shift) >= from && middle - deep + sultan.number.min(0.0, shift) <= s.shadows.ends[c]
+    }
     let middle = s.eye.view.point(b.middle())[2]
     let deep = 0.0
     for k in 0..3u64 { deep += std.f64.abs(s.eye.view.at(k * 4 + 2)) * (b.high[k] - b.low[k]) / 2.0 }
     deep += CROWD_SHADOW
     // neighbouring slices blend into each other
-    let from = if c == 0 { -sultan.number.INFINITY } else { s.shadows.ends[c - 1] - s.shadows.lengths[c - 1] * s.shadows.overlap }
     middle + deep >= from && middle - deep <= s.shadows.ends[c]
 }
 
@@ -1337,10 +1353,13 @@ pub fn Stage.cast(mut s: Stage) needs { sultan.gl.Gl } {
         for c in 0..CASCADES { s.shadows.targets.push(sultan.gl.Gl.target(s.shadows.depths, s.shadows.texture, c.to_i32(), 1, across, across)) }
     }
     let casters = sultan.space.no_bounds()
+    let list = Vec.new<(u64, sultan.space.Bounds)>()
     for i in 0..s.meshes.len() {
         if s.casts_into_view(i) {
             let b = s.bounds_of(i)
             if !b.empty() { casters.join(b) }
+            // what is blended casts none, but for the mountains, which only fade out at the foot
+            if !s.transparent(i) || s.materials[s.meshes[i].material].forces_depth { list.push((i, b)) }
         }
     }
     let views = s.shadows.fit(s.eye, s.sun.direction, casters)
@@ -1352,9 +1371,8 @@ pub fn Stage.cast(mut s: Stage) needs { sultan.gl.Gl } {
         let sight = views[c].sight().frustum()
         // what lies before the light still throws its shadow, the depth is clamped
         sight.planes[0] = [0.0, 0.0, 0.0, 1.0]
-        for i in 0..s.meshes.len() {
-            // what is blended casts none, but for the mountains, which only fade out at the foot
-            if s.casts_into_view(i) && s.casts_into_slice(i, c) && (!s.transparent(i) || s.materials[s.meshes[i].material].forces_depth) && s.shows(i, sight) { s.draw(i, .Shadow, views[c]) }
+        for (i, b) in list {
+            if s.casts_into_slice(i, b, c) && s.shows(i, sight) { s.draw(i, .Shadow, views[c]) }
         }
     }
 }

@@ -78,6 +78,11 @@ pub struct Labels {
     /// Pictures of drawings, each made once.
     drawn: Vec<Drawn>
     known: Map<str, u64>
+    /// The same pictures by what they show, as writing a drawing takes longer than drawing it: the standards and plates of the
+    /// armies, and the cities of the flat map.
+    standards: Vec<(sultan.heraldry.Arms, u32)>
+    plates: Vec<(str, bool, u32)>
+    dots: Vec<(str, f64, sultan.art.Badge, u32)>
     /// Height over the base line and of the whole line, for the two faces of a plain name, a city and a capital, and the figures.
     lines: [[f64; 2]; 4]
     fonts: bool
@@ -87,7 +92,7 @@ pub struct Labels {
     last: u64
 }
 
-pub fn Labels.new() -> Labels { Labels { labels: [], drawn: [], known: Map.new<str, u64>(), lines: [[0.0; 2]; 4], fonts: false, stands: [], last: 0 } }
+pub fn Labels.new() -> Labels { Labels { labels: [], drawn: [], known: Map.new<str, u64>(), standards: [], plates: [], dots: [], lines: [[0.0; 2]; 4], fonts: false, stands: [], last: 0 } }
 
 pub fn Labels.add(mut l: Labels, name: str, spot: [f64; 3], city: bool, capital: bool) {
     l.labels.push(Label {
@@ -122,6 +127,27 @@ priv fn Labels.picture(mut l: Labels, move drawing: str) -> u32 needs { sultan.p
     let image = sultan.pen.Pen.image(drawing)
     l.known.insert(drawing.clone(), l.drawn.len())
     l.drawn.push(Drawn { drawing: move drawing, image })
+    image
+}
+
+priv fn Labels.standard(mut l: Labels, arms: sultan.heraldry.Arms) -> u32 needs { sultan.pen.Pen } {
+    for s in l.standards { if s.0 == arms { return s.1 } }
+    let image = l.picture(sultan.art.pennant(.Some(arms.clone()), 25.0, COUNTER_H, true))
+    l.standards.push((arms.clone(), image))
+    image
+}
+
+priv fn Labels.plate(mut l: Labels, edge: str, selected: bool) -> u32 needs { sultan.pen.Pen } {
+    for p in l.plates { if p.1 == selected && (selected || p.0 == edge) { return p.2 } }
+    let image = l.picture(sultan.art.plate(if selected { "#ffd98a" } else { edge }, PLATE_W, 26.0, selected))
+    l.plates.push((edge.clone(), selected, image))
+    image
+}
+
+priv fn Labels.dot(mut l: Labels, d: Dot) -> u32 needs { sultan.pen.Pen } {
+    for o in l.dots { if o.1 == d.size && o.2 == d.badge && o.0 == d.color { return o.3 } }
+    let image = l.picture(sultan.art.dot(d.color, d.size, d.badge))
+    l.dots.push((d.color.clone(), d.size, d.badge, image))
     image
 }
 
@@ -286,7 +312,8 @@ pub fn Labels.draw(mut l: Labels, eye: sultan.stage.Eye, wide: f64, high: f64, d
                 let e = around(at[0], at[1] + COUNTER_DROP, COUNTER_W, COUNTER_H)
                 taken.push(e)
                 l.stands.push((c.army, e))
-                .Some([e.l, e.t, clearance(e, covers)])
+                // what is beside the page need not be drawn
+                if e.r < -8.0 || e.l > wide + 8.0 || e.b < -8.0 || e.t > high + 8.0 { .None } else { .Some([e.l, e.t, clearance(e, covers)]) }
             }
             .None => .None
         })
@@ -340,7 +367,7 @@ pub fn Labels.draw(mut l: Labels, eye: sultan.stage.Eye, wide: f64, high: f64, d
         for at in routes[i] { mark = stir(stir(mark, at[0]), at[1]) }
     }
     for x in overview.numbers() { mark = stir(mark, x) }
-    for d in marks.dots { mark = stir_picture(mark, l.picture(sultan.art.dot(d.color, d.size, d.badge))) }
+    for d in marks.dots { mark = stir_picture(mark, l.dot(d)) }
     if mark == l.last { return }
     l.last = mark
     sultan.pen.Pen.wipe(sheet)
@@ -365,7 +392,7 @@ pub fn Labels.draw(mut l: Labels, eye: sultan.stage.Eye, wide: f64, high: f64, d
     for i in 0..dots.len() {
         let .Some(at) = dots[i] else { continue }
         let size = marks.dots[i].size
-        let picture = l.picture(sultan.art.dot(marks.dots[i].color, size, marks.dots[i].badge))
+        let picture = l.dot(marks.dots[i])
         show(sheet, picture, at[0] - size / 2.0, at[1] - size / 2.0, size, size)
     }
     for i in 0..l.labels.len() { if l.labels[i].shown { l.letter(sheet, i) } }
@@ -404,8 +431,8 @@ priv fn Labels.mark(mut l: Labels, page: [f64; 3], counters: Vec<Counter>, stand
         for x in at { h = stir(h, x) }
         for x in [counters[i].strength, counters[i].morale, if counters[i].selected { 1.0 } else { 0.0 }] { h = stir(h, x) }
         h = std.hash.fnv1a_from(std.hash.fnv1a_from(h, counters[i].men), counters[i].edge)
-        let standard = l.picture(sultan.art.pennant(.Some(counters[i].arms.clone()), 25.0, COUNTER_H, true))
-        let plate = l.picture(sultan.art.plate(if counters[i].selected { "#ffd98a" } else { counters[i].edge }, PLATE_W, 26.0, counters[i].selected))
+        let standard = l.standard(counters[i].arms)
+        let plate = l.plate(counters[i].edge, counters[i].selected)
         h = stir_picture(stir_picture(h, standard), plate)
     }
     h
@@ -473,7 +500,7 @@ priv fn Labels.count(mut l: Labels, sheet: u32, c: Counter, at: [f64; 3]) needs 
     let y = row21[1]
     let alpha = row21[2]
     sultan.pen.Pen.alpha(sheet, alpha)
-    let plate = l.picture(sultan.art.plate(if c.selected { "#ffd98a" } else { c.edge }, PLATE_W, 26.0, c.selected))
+    let plate = l.plate(c.edge, c.selected)
     show(sheet, plate, x + COUNTER_W - PLATE_W, y + 9.0, PLATE_W, 26.0)
     sultan.pen.Pen.font(sheet, "600 14px ${sultan.pen.FIGURES}")
     let row22 = l.lines[3]
@@ -489,6 +516,6 @@ priv fn Labels.count(mut l: Labels, sheet: u32, c: Counter, at: [f64; 3]) needs 
         sultan.pen.Pen.fill(sheet, left, top, long_bar, 2.0, "#120708")
         sultan.pen.Pen.fill(sheet, left, top, long_bar * part, 2.0, (if i == 0 { "#d9c9a8" } else { "#86bf74" }))
     }
-    let standard = l.picture(sultan.art.pennant(.Some(c.arms.clone()), 25.0, COUNTER_H, true))
+    let standard = l.standard(c.arms)
     show(sheet, standard, x, y, 25.0, COUNTER_H)
 }
