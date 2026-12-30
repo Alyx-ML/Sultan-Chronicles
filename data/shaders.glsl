@@ -379,7 +379,7 @@ vec4 vLightWidth;vec4 vLightHeight;
 vec4 shadowsInfo;vec2 depthValues;} light0;
 #ifdef SHADOW0
 #ifdef SHADOWCSM0
-uniform mat4 lightMatrix0[SHADOWCSMNUM_CASCADES0];out vec4 vPositionFromLight0[SHADOWCSMNUM_CASCADES0];out float vDepthMetric0[SHADOWCSMNUM_CASCADES0];out vec4 vPositionFromCamera0;
+// where a point lies for the sun is found out for each pixel and only for the slice it is in, see default.frag
 #elif defined(SHADOWCUBE0)
 #else
 out vec4 vPositionFromLight0;out float vDepthMetric0;uniform mat4 lightMatrix0;
@@ -1011,13 +1011,6 @@ vFogDistance=(view*worldPos).xyz;
 
 #ifdef SHADOWS
 #if defined(SHADOWCSM0)
-vPositionFromCamera0=view*worldPos;for (int i=0; i<SHADOWCSMNUM_CASCADES0; i++) {vPositionFromLight0[i]=lightMatrix0[i]*worldPos;
-#ifdef USE_REVERSE_DEPTHBUFFER
-vDepthMetric0[i]=(-vPositionFromLight0[i].z+light0.depthValues.x)/light0.depthValues.y;
-#else
-vDepthMetric0[i]=(vPositionFromLight0[i].z+light0.depthValues.x)/light0.depthValues.y;
-#endif
-}
 #elif defined(SHADOW0) && !defined(SHADOWCUBE0)
 vPositionFromLight0=lightMatrix0*worldPos;
 #ifdef USE_REVERSE_DEPTHBUFFER
@@ -1462,7 +1455,7 @@ uniform sampler2D lightDataTexture0;uniform highp sampler2D tileMaskTexture0;
 #endif
 #ifdef SHADOW0
 #ifdef SHADOWCSM0
-uniform mat4 lightMatrix0[SHADOWCSMNUM_CASCADES0];uniform float viewFrustumZ0[SHADOWCSMNUM_CASCADES0];uniform float frustumLengths0[SHADOWCSMNUM_CASCADES0];uniform float cascadeBlendFactor0;in vec4 vPositionFromLight0[SHADOWCSMNUM_CASCADES0];in float vDepthMetric0[SHADOWCSMNUM_CASCADES0];in vec4 vPositionFromCamera0;
+uniform mat4 lightMatrix0[SHADOWCSMNUM_CASCADES0];uniform float viewFrustumZ0[SHADOWCSMNUM_CASCADES0];uniform float frustumLengths0[SHADOWCSMNUM_CASCADES0];uniform float cascadeBlendFactor0;
 #if defined(SHADOWPCSS0)
 uniform highp sampler2DArrayShadow shadowTexture0;uniform highp sampler2DArray depthTexture0;uniform vec2 lightSizeUVCorrection0[SHADOWCSMNUM_CASCADES0];uniform float depthCorrection0[SHADOWCSMNUM_CASCADES0];uniform float penumbraDarkness0;
 #elif defined(SHADOWPCF0)
@@ -3220,12 +3213,13 @@ info.diffuse*=computeProjectionTextureDiffuseLighting(projectionLightTexture0,te
 #endif
 #ifdef SHADOW0
 #ifdef SHADOWCSM0
+vec4 here0=vec4(vPositionW,1.);float ahead0=dot(vec4(view[0].z,view[1].z,view[2].z,view[3].z),here0);
 for (int i=0; i<SHADOWCSMNUM_CASCADES0; i++)
 {
 #ifdef SHADOWCSM_RIGHTHANDED0
-diff0=viewFrustumZ0[i]+vPositionFromCamera0.z;
+diff0=viewFrustumZ0[i]+ahead0;
 #else
-diff0=viewFrustumZ0[i]-vPositionFromCamera0.z;
+diff0=viewFrustumZ0[i]-ahead0;
 #endif
 if (diff0>=0.) {index0=i;break;}}
 #ifdef SHADOWCSMUSESHADOWMAXZ0
@@ -3237,49 +3231,50 @@ if (index0>=0 && any(notEqual(info.diffuse,vec3(0.))))
 #endif
 #endif
 {
+vec4 lit0=lightMatrix0[index0]*here0;float deep0=(lit0.z+light0.depthValues.x)/light0.depthValues.y;
 #if defined(SHADOWPCF0)
 #if defined(SHADOWLOWQUALITY0)
-shadow=computeShadowWithCSMPCF1(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,light0.shadowsInfo.x,light0.shadowsInfo.w);
+shadow=computeShadowWithCSMPCF1(float(index0),lit0,deep0,shadowTexture0,light0.shadowsInfo.x,light0.shadowsInfo.w);
 #elif defined(SHADOWMEDIUMQUALITY0)
-shadow=computeShadowWithCSMPCF3(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,SCMAP,light0.shadowsInfo.x,light0.shadowsInfo.w);
+shadow=computeShadowWithCSMPCF3(float(index0),lit0,deep0,shadowTexture0,SCMAP,light0.shadowsInfo.x,light0.shadowsInfo.w);
 #else
-shadow=computeShadowWithCSMPCF5(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,SCMAP,light0.shadowsInfo.x,light0.shadowsInfo.w);
+shadow=computeShadowWithCSMPCF5(float(index0),lit0,deep0,shadowTexture0,SCMAP,light0.shadowsInfo.x,light0.shadowsInfo.w);
 #endif
 #elif defined(SHADOWPCSS0)
 #if defined(SHADOWLOWQUALITY0)
-shadow=computeShadowWithCSMPCSS16(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],depthTexture0,shadowTexture0,light0.shadowsInfo.y,light0.shadowsInfo.z,light0.shadowsInfo.x,light0.shadowsInfo.w,lightSizeUVCorrection0[index0],depthCorrection0[index0],penumbraDarkness0);
+shadow=computeShadowWithCSMPCSS16(float(index0),lit0,deep0,depthTexture0,shadowTexture0,light0.shadowsInfo.y,light0.shadowsInfo.z,light0.shadowsInfo.x,light0.shadowsInfo.w,lightSizeUVCorrection0[index0],depthCorrection0[index0],penumbraDarkness0);
 #elif defined(SHADOWMEDIUMQUALITY0)
-shadow=computeShadowWithCSMPCSS32(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],depthTexture0,shadowTexture0,light0.shadowsInfo.y,light0.shadowsInfo.z,light0.shadowsInfo.x,light0.shadowsInfo.w,lightSizeUVCorrection0[index0],depthCorrection0[index0],penumbraDarkness0);
+shadow=computeShadowWithCSMPCSS32(float(index0),lit0,deep0,depthTexture0,shadowTexture0,light0.shadowsInfo.y,light0.shadowsInfo.z,light0.shadowsInfo.x,light0.shadowsInfo.w,lightSizeUVCorrection0[index0],depthCorrection0[index0],penumbraDarkness0);
 #else
-shadow=computeShadowWithCSMPCSS64(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],depthTexture0,shadowTexture0,light0.shadowsInfo.y,light0.shadowsInfo.z,light0.shadowsInfo.x,light0.shadowsInfo.w,lightSizeUVCorrection0[index0],depthCorrection0[index0],penumbraDarkness0);
+shadow=computeShadowWithCSMPCSS64(float(index0),lit0,deep0,depthTexture0,shadowTexture0,light0.shadowsInfo.y,light0.shadowsInfo.z,light0.shadowsInfo.x,light0.shadowsInfo.w,lightSizeUVCorrection0[index0],depthCorrection0[index0],penumbraDarkness0);
 #endif
 #else
-shadow=computeShadowCSM(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,light0.shadowsInfo.x,light0.shadowsInfo.w);
+shadow=computeShadowCSM(float(index0),lit0,deep0,shadowTexture0,light0.shadowsInfo.x,light0.shadowsInfo.w);
 #endif
 #ifdef SHADOWCSMDEBUG0
 shadowDebug0=vec3(shadow)*vCascadeColorsMultiplier0[index0];
 #endif
 #ifndef SHADOWCSMNOBLEND0
 float frustumLength=frustumLengths0[index0];float diffRatio=clamp(diff0/frustumLength,0.,1.)*cascadeBlendFactor0;if (index0<(SHADOWCSMNUM_CASCADES0-1) && diffRatio<1.)
-{index0+=1;float nextShadow=0.;
+{index0+=1;float nextShadow=0.;lit0=lightMatrix0[index0]*here0;deep0=(lit0.z+light0.depthValues.x)/light0.depthValues.y;
 #if defined(SHADOWPCF0)
 #if defined(SHADOWLOWQUALITY0)
-nextShadow=computeShadowWithCSMPCF1(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,light0.shadowsInfo.x,light0.shadowsInfo.w);
+nextShadow=computeShadowWithCSMPCF1(float(index0),lit0,deep0,shadowTexture0,light0.shadowsInfo.x,light0.shadowsInfo.w);
 #elif defined(SHADOWMEDIUMQUALITY0)
-nextShadow=computeShadowWithCSMPCF3(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,SCMAP,light0.shadowsInfo.x,light0.shadowsInfo.w);
+nextShadow=computeShadowWithCSMPCF3(float(index0),lit0,deep0,shadowTexture0,SCMAP,light0.shadowsInfo.x,light0.shadowsInfo.w);
 #else
-nextShadow=computeShadowWithCSMPCF5(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,SCMAP,light0.shadowsInfo.x,light0.shadowsInfo.w);
+nextShadow=computeShadowWithCSMPCF5(float(index0),lit0,deep0,shadowTexture0,SCMAP,light0.shadowsInfo.x,light0.shadowsInfo.w);
 #endif
 #elif defined(SHADOWPCSS0)
 #if defined(SHADOWLOWQUALITY0)
-nextShadow=computeShadowWithCSMPCSS16(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],depthTexture0,shadowTexture0,light0.shadowsInfo.y,light0.shadowsInfo.z,light0.shadowsInfo.x,light0.shadowsInfo.w,lightSizeUVCorrection0[index0],depthCorrection0[index0],penumbraDarkness0);
+nextShadow=computeShadowWithCSMPCSS16(float(index0),lit0,deep0,depthTexture0,shadowTexture0,light0.shadowsInfo.y,light0.shadowsInfo.z,light0.shadowsInfo.x,light0.shadowsInfo.w,lightSizeUVCorrection0[index0],depthCorrection0[index0],penumbraDarkness0);
 #elif defined(SHADOWMEDIUMQUALITY0)
-nextShadow=computeShadowWithCSMPCSS32(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],depthTexture0,shadowTexture0,light0.shadowsInfo.y,light0.shadowsInfo.z,light0.shadowsInfo.x,light0.shadowsInfo.w,lightSizeUVCorrection0[index0],depthCorrection0[index0],penumbraDarkness0);
+nextShadow=computeShadowWithCSMPCSS32(float(index0),lit0,deep0,depthTexture0,shadowTexture0,light0.shadowsInfo.y,light0.shadowsInfo.z,light0.shadowsInfo.x,light0.shadowsInfo.w,lightSizeUVCorrection0[index0],depthCorrection0[index0],penumbraDarkness0);
 #else
-nextShadow=computeShadowWithCSMPCSS64(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],depthTexture0,shadowTexture0,light0.shadowsInfo.y,light0.shadowsInfo.z,light0.shadowsInfo.x,light0.shadowsInfo.w,lightSizeUVCorrection0[index0],depthCorrection0[index0],penumbraDarkness0);
+nextShadow=computeShadowWithCSMPCSS64(float(index0),lit0,deep0,depthTexture0,shadowTexture0,light0.shadowsInfo.y,light0.shadowsInfo.z,light0.shadowsInfo.x,light0.shadowsInfo.w,lightSizeUVCorrection0[index0],depthCorrection0[index0],penumbraDarkness0);
 #endif
 #else
-nextShadow=computeShadowCSM(float(index0),vPositionFromLight0[index0],vDepthMetric0[index0],shadowTexture0,light0.shadowsInfo.x,light0.shadowsInfo.w);
+nextShadow=computeShadowCSM(float(index0),lit0,deep0,shadowTexture0,light0.shadowsInfo.x,light0.shadowsInfo.w);
 #endif
 shadow=mix(nextShadow,shadow,diffRatio);
 #ifdef SHADOWCSMDEBUG0
@@ -8106,6 +8101,7 @@ vec4 sgOver(vec4 low, vec4 high, float share) {
 }
 // the great landscapes, as in game/lands.blood: sands, dry grassland and moors, 0..1 each
 vec3 scLands(vec2 p) {
+	if (p.y > -1650.0 && p.y < 3030.0) return vec3(0.0); // none of them reaches so far
 	float south = smoothstep(0.0, 1.0, (-p.y - 2300.0 + 380.0 * sin(p.x / 900.0) + 260.0 * sin(p.x / 370.0 + p.y / 500.0)) / 1500.0);
 	float west = smoothstep(0.0, 1.0, (600.0 - p.x) / 900.0);
 	float north = smoothstep(0.0, 1.0, (p.y - 3700.0 + 420.0 * sin(p.x / 800.0) + 240.0 * sin(p.x / 310.0 - p.y / 420.0)) / 1500.0);
@@ -8150,7 +8146,7 @@ vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 	float lush = sgNoise(p / 210.0 + 61.0);
 	g.rgb *= mix(vec3(0.99, 1.01, 0.95), vec3(0.88, 1.03, 0.96), smoothstep(0.20, 0.80, lush));
 	// heather on the moors: brown most of the year, purple when summer ends
-	float heath = lands.z * smoothstep(0.42, 0.58, sgNoise(p / 260.0 + 17.0) * 0.6 + sgNoise(p / 83.0) * 0.4);
+	float heath = lands.z > 0.0 ? lands.z * smoothstep(0.42, 0.58, sgNoise(p / 260.0 + 17.0) * 0.6 + sgNoise(p / 83.0) * 0.4) : 0.0;
 	if (heath > 0.0) g.rgb = mix(g.rgb, dot(g.rgb, vec3(0.4, 0.5, 0.1)) * mix(vec3(1.30, 1.06, 0.84), vec3(1.46, 0.98, 1.24), max(season.y, season.z * 0.8)), heath * 0.72);
 	if (steppe > 0.01) {
 		vec4 dryGrass = sgTile(1.0, 130.0, p, dx, dy, wide, fine);
@@ -8516,6 +8512,7 @@ float scCloud(vec2 p) {
 }
 // the great landscapes, as in game/lands.blood: sands, dry grassland and moors, 0..1 each
 vec3 scLands(vec2 p) {
+	if (p.y > -1650.0 && p.y < 3030.0) return vec3(0.0); // none of them reaches so far
 	float south = smoothstep(0.0, 1.0, (-p.y - 2300.0 + 380.0 * sin(p.x / 900.0) + 260.0 * sin(p.x / 370.0 + p.y / 500.0)) / 1500.0);
 	float west = smoothstep(0.0, 1.0, (600.0 - p.x) / 900.0);
 	float north = smoothstep(0.0, 1.0, (p.y - 3700.0 + 420.0 * sin(p.x / 800.0) + 240.0 * sin(p.x / 310.0 - p.y / 420.0)) / 1500.0);
@@ -8550,7 +8547,7 @@ void main(void) {
 	// mostly thick sward, here and there tall grass gone to seed, thin wisps where it is dry
 	float seeds = step(0.90 - 0.10 * scSeason.y - 0.30 * lands.y, uv2.x) * (1.0 - corn);
 	float wisps = step(uv2.x, clamp(dry * 0.7 + lands.y * 0.25 + lands.x, 0.04, 1.0 - 0.45 * lands.y)) * (1.0 - corn);
-	float heath = lands.z * smoothstep(0.42, 0.58, scNoise(at / 260.0 + 17.0) * 0.6 + scNoise(at / 83.0) * 0.4);
+	float heath = lands.z > 0.0 ? lands.z * smoothstep(0.42, 0.58, scNoise(at / 260.0 + 17.0) * 0.6 + scNoise(at / 83.0) * 0.4) : 0.0;
 	float heather = step(uv2.x * 0.9 + 0.05, heath) * (1.0 - corn);
 	seeds *= 1.0 - heather;
 	wisps *= 1.0 - heather;
@@ -9484,6 +9481,7 @@ vec4 sgOver(vec4 low, vec4 high, float share) {
 }
 // the great landscapes, as in game/lands.blood: sands, dry grassland and moors, 0..1 each
 vec3 scLands(vec2 p) {
+	if (p.y > -1650.0 && p.y < 3030.0) return vec3(0.0); // none of them reaches so far
 	float south = smoothstep(0.0, 1.0, (-p.y - 2300.0 + 380.0 * sin(p.x / 900.0) + 260.0 * sin(p.x / 370.0 + p.y / 500.0)) / 1500.0);
 	float west = smoothstep(0.0, 1.0, (600.0 - p.x) / 900.0);
 	float north = smoothstep(0.0, 1.0, (p.y - 3700.0 + 420.0 * sin(p.x / 800.0) + 240.0 * sin(p.x / 310.0 - p.y / 420.0)) / 1500.0);
@@ -9528,7 +9526,7 @@ vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 	float lush = sgNoise(p / 210.0 + 61.0);
 	g.rgb *= mix(vec3(0.99, 1.01, 0.95), vec3(0.88, 1.03, 0.96), smoothstep(0.20, 0.80, lush));
 	// heather on the moors: brown most of the year, purple when summer ends
-	float heath = lands.z * smoothstep(0.42, 0.58, sgNoise(p / 260.0 + 17.0) * 0.6 + sgNoise(p / 83.0) * 0.4);
+	float heath = lands.z > 0.0 ? lands.z * smoothstep(0.42, 0.58, sgNoise(p / 260.0 + 17.0) * 0.6 + sgNoise(p / 83.0) * 0.4) : 0.0;
 	if (heath > 0.0) g.rgb = mix(g.rgb, dot(g.rgb, vec3(0.4, 0.5, 0.1)) * mix(vec3(1.30, 1.06, 0.84), vec3(1.46, 0.98, 1.24), max(season.y, season.z * 0.8)), heath * 0.72);
 	if (steppe > 0.01) {
 		vec4 dryGrass = sgTile(1.0, 130.0, p, dx, dy, wide, fine);
