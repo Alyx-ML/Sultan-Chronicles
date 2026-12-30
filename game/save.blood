@@ -6,42 +6,40 @@ priv fn at(id: i64) -> u64 { id.to_u64() }
 
 // ---------- writing ----------
 
-priv fn put_num(mut s: str, key: str, x: f64) {
-    s.push("\"$key\":")
-    s.push(sultan.number.plain(x))
-    s.push(",")
+priv fn put_num(mut s: std.bytes.Bytes, key: str, x: f64) {
+    s.push_str("\"$key\":")
+    s.push_str(sultan.number.plain(x))
+    s.push_str(",")
 }
 
-priv fn put_int(mut s: str, key: str, x: i64) {
-    s.push("\"$key\":")
+priv fn put_int(mut s: std.bytes.Bytes, key: str, x: i64) {
+    s.push_str("\"$key\":")
     s.push_i64(x)
-    s.push(",")
+    s.push_str(",")
 }
 
-priv fn put_text(mut s: str, key: str, x: str) {
-    s.push("\"$key\":")
-    s.push(std.json.encode<str>(x))
-    s.push(",")
+priv fn put_text(mut s: std.bytes.Bytes, key: str, x: str) {
+    s.push_str("\"$key\":")
+    s.push_str(std.json.encode<str>(x))
+    s.push_str(",")
 }
 
-priv fn put_bool(mut s: str, key: str, x: bool) { s.push(if x { "\"$key\":true," } else { "\"$key\":false," }) }
+priv fn put_bool(mut s: std.bytes.Bytes, key: str, x: bool) { s.push_str(if x { "\"$key\":true," } else { "\"$key\":false," }) }
 
-priv fn put_ids(mut s: str, key: str, ids: Vec<i64>) {
-    s.push("\"$key\":[")
+priv fn put_ids(mut s: std.bytes.Bytes, key: str, ids: Vec<i64>) {
+    s.push_str("\"$key\":[")
     for i in 0..ids.len() {
-        if i > 0 { s.push(",") }
+        if i > 0 { s.push_str(",") }
         s.push_i64(ids[i])
     }
-    s.push("],")
+    s.push_str("],")
 }
 
 /// Takes the comma behind the last thing away and closes what was open.
-priv fn close(mut s: str, end: str) {
-    if s.ends_with(",") {
-        let n = s.len() - 1
-        s = s[0..n].clone()
-    }
-    s.push(end)
+priv fn close(mut s: std.bytes.Bytes, end: str) {
+    let n = s.len()
+    if n > 0 && s.view_of()[n - 1] == ',' { s.truncate(n - 1) }
+    s.push_str(end)
 }
 
 priv fn pair_text(key: i64) -> str { "${sultan.sim.pair_low(key)}-${sultan.sim.pair_high(key)}" }
@@ -80,8 +78,8 @@ priv fn terms_name(t: sultan.sim.Terms) -> str {
     }
 }
 
-priv fn put_arms(mut s: str, a: sultan.heraldry.Arms) {
-    s.push("{")
+priv fn put_arms(mut s: std.bytes.Bytes, a: sultan.heraldry.Arms) {
+    s.push_str("{")
     put_int(mut s, "pattern", a.pattern.to_i64())
     put_int(mut s, "emblem", a.emblem.to_i64())
     put_text(mut s, "field", a.field)
@@ -90,26 +88,26 @@ priv fn put_arms(mut s: str, a: sultan.heraldry.Arms) {
     close(mut s, "}")
 }
 
-priv fn put_provinces(mut s: str, sim: sultan.sim.Sim) {
-    s.push("\"provinces\":[")
+priv fn put_provinces(mut s: std.bytes.Bytes, sim: sultan.sim.Sim) {
+    s.push_str("\"provinces\":[")
     for p in sim.provinces {
-        s.push("{")
+        s.push_str("{")
         put_int(mut s, "owner", p.owner)
         put_int(mut s, "controller", p.controller)
         put_int(mut s, "dev", p.dev)
         put_int(mut s, "forts", p.forts)
         if p.siege is .Some(siege) {
-            s.push("\"siege\":{")
+            s.push_str("\"siege\":{")
             put_int(mut s, "realm", siege.realm)
             put_num(mut s, "progress", siege.progress)
             put_num(mut s, "needed", siege.needed)
             close(mut s, "},")
         } else {
-            s.push("\"siege\":null,")
+            s.push_str("\"siege\":null,")
         }
-        s.push("\"queue\":[")
+        s.push_str("\"queue\":[")
         for q in p.queue {
-            s.push("{")
+            s.push_str("{")
             put_text(mut s, "kind", kind_name(q.kind))
             put_int(mut s, "realm", q.realm)
             put_int(mut s, "hours", q.hours)
@@ -121,18 +119,18 @@ priv fn put_provinces(mut s: str, sim: sultan.sim.Sim) {
     close(mut s, "],")
 }
 
-priv fn put_realms(mut s: str, sim: sultan.sim.Sim) {
-    s.push("\"realms\":[")
+priv fn put_realms(mut s: std.bytes.Bytes, sim: sultan.sim.Sim) {
+    s.push_str("\"realms\":[")
     for r in sim.realms {
-        s.push("{")
+        s.push_str("{")
         put_int(mut s, "id", r.id)
         put_text(mut s, "name", r.name)
         put_text(mut s, "land", r.land)
         if r.ruler is .Some(ruler) { put_text(mut s, "ruler", ruler) }
         if r.arms is .Some(arms) {
-            s.push("\"arms\":")
+            s.push_str("\"arms\":")
             put_arms(mut s, arms)
-            s.push(",")
+            s.push_str(",")
         }
         put_text(mut s, "color", r.color)
         put_int(mut s, "capital", r.capital)
@@ -142,7 +140,7 @@ priv fn put_realms(mut s: str, sim: sultan.sim.Sim) {
         put_bool(mut s, "alive", r.alive)
         put_num(mut s, "lastIncome", r.last_income)
         put_num(mut s, "lastManpower", r.last_manpower)
-        s.push("\"improveCooldown\":{")
+        s.push_str("\"improveCooldown\":{")
         for other in r.improve_cooldown.keys_view() {
             put_int(mut s, sultan.number.plain(other.to_f64()), r.improve_cooldown.get_cloned(other) ?? 0)
         }
@@ -153,10 +151,10 @@ priv fn put_realms(mut s: str, sim: sultan.sim.Sim) {
     close(mut s, "],")
 }
 
-priv fn put_armies(mut s: str, sim: sultan.sim.Sim) {
-    s.push("\"armies\":[")
+priv fn put_armies(mut s: std.bytes.Bytes, sim: sultan.sim.Sim) {
+    s.push_str("\"armies\":[")
     for a in sim.armies {
-        s.push("{")
+        s.push_str("{")
         put_int(mut s, "id", a.id)
         put_int(mut s, "realm", a.realm)
         put_int(mut s, "province", a.province)
@@ -168,7 +166,7 @@ priv fn put_armies(mut s: str, sim: sultan.sim.Sim) {
         put_num(mut s, "edgeHours", a.edge_hours)
         put_bool(mut s, "retreating", a.retreating)
         put_bool(mut s, "inBattle", a.in_battle)
-        if a.general is .Some(general) { put_text(mut s, "general", general) } else { s.push("\"general\":null,") }
+        if a.general is .Some(general) { put_text(mut s, "general", general) } else { s.push_str("\"general\":null,") }
         close(mut s, "},")
     }
     close(mut s, "],")
@@ -176,16 +174,17 @@ priv fn put_armies(mut s: str, sim: sultan.sim.Sim) {
 
 /// `saved_at` is the time of the clock in milliseconds; the newer of two saves is the one that counts.
 pub fn write(sim: sultan.sim.Sim, saved_at: f64) -> str {
-    let s = "{"
+    let s = std.bytes.Bytes.new()
+    s.push_str("{")
     put_int(mut s, "version", sultan.sim.SAVE_VERSION)
     put_int(mut s, "hour", sim.hour)
     put_int(mut s, "player", sim.player)
     put_provinces(mut s, sim)
     put_realms(mut s, sim)
     put_armies(mut s, sim)
-    s.push("\"wars\":[")
+    s.push_str("\"wars\":[")
     for w in sim.wars {
-        s.push("{")
+        s.push_str("{")
         put_int(mut s, "id", w.id)
         put_text(mut s, "name", w.name)
         put_ids(mut s, "attackers", w.attackers)
@@ -198,18 +197,18 @@ pub fn write(sim: sultan.sim.Sim, saved_at: f64) -> str {
         close(mut s, "},")
     }
     close(mut s, "],")
-    s.push("\"relations\":[")
-    for k in sim.relations.keys_view() { s.push("[\"${pair_text(k)}\",${sultan.number.plain(sim.relations.get_cloned(k) ?? 0.0)}],") }
+    s.push_str("\"relations\":[")
+    for k in sim.relations.keys_view() { s.push_str("[\"${pair_text(k)}\",${sultan.number.plain(sim.relations.get_cloned(k) ?? 0.0)}],") }
     close(mut s, "],")
-    s.push("\"pacts\":[")
-    for k in sim.pacts.keys_view() { s.push("[\"${pair_text(k)}\",\"${pact_name(sim.pacts.get_cloned(k) ?? .Trade)}\"],") }
+    s.push_str("\"pacts\":[")
+    for k in sim.pacts.keys_view() { s.push_str("[\"${pair_text(k)}\",\"${pact_name(sim.pacts.get_cloned(k) ?? .Trade)}\"],") }
     close(mut s, "],")
-    s.push("\"truces\":[")
-    for k in sim.truces.keys_view() { s.push("[\"${pair_text(k)}\",${sim.truces.get_cloned(k) ?? 0}],") }
+    s.push_str("\"truces\":[")
+    for k in sim.truces.keys_view() { s.push_str("[\"${pair_text(k)}\",${sim.truces.get_cloned(k) ?? 0}],") }
     close(mut s, "],")
-    s.push("\"log\":[")
+    s.push_str("\"log\":[")
     for l in sim.log {
-        s.push("{")
+        s.push_str("{")
         put_int(mut s, "day", l.day)
         put_text(mut s, "text", l.text)
         put_text(mut s, "tone", tone_name(l.tone))
@@ -217,9 +216,9 @@ pub fn write(sim: sultan.sim.Sim, saved_at: f64) -> str {
         close(mut s, "},")
     }
     close(mut s, "],")
-    s.push("\"offers\":[")
+    s.push_str("\"offers\":[")
     for o in sim.offers {
-        s.push("{")
+        s.push_str("{")
         put_int(mut s, "war", o.war)
         put_int(mut s, "from", o.from)
         put_int(mut s, "to", o.to)
@@ -234,7 +233,7 @@ pub fn write(sim: sultan.sim.Sim, saved_at: f64) -> str {
     put_int(mut s, "rng", sim.rng.to_i64())
     put_num(mut s, "savedAt", saved_at)
     close(mut s, "}")
-    s
+    std.text.from_utf8_lossy(s.view_of())
 }
 
 // ---------- reading ----------
@@ -492,14 +491,15 @@ priv fn read(text: str, world: sultan.world.World) -> Option<sultan.sim.Sim> fai
 
 /// Offered again for the next game.
 pub fn write_ruler(i: sultan.heraldry.Identity) -> str {
-    let s = "{"
+    let s = std.bytes.Bytes.new()
+    s.push_str("{")
     put_text(mut s, "ruler", i.ruler)
     put_text(mut s, "title", i.title)
     put_text(mut s, "land", i.land)
-    s.push("\"arms\":")
+    s.push_str("\"arms\":")
     put_arms(mut s, i.arms)
-    s.push("}")
-    s
+    s.push_str("}")
+    std.text.from_utf8_lossy(s.view_of())
 }
 
 pub fn read_ruler(text: str) -> Option<sultan.heraldry.Identity> {

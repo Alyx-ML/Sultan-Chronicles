@@ -1411,7 +1411,7 @@ priv fn grown(height: f64) -> f64 { sultan.number.clamp(height / 2600.0, 1.0, 4.
 priv fn Game.sync_armies(mut g: Game, dt: f64) needs { sultan.gl.Gl } {
     let n = 0u64
     while n < g.stands.len() {
-        if g.sim.army_at(g.stands[n].army) is .Some(_) {
+        if g.sim.army_near(g.stands[n].army, n) is .Some(_) {
             n += 1
             continue
         }
@@ -1452,7 +1452,7 @@ priv fn Game.sync_armies(mut g: Game, dt: f64) needs { sultan.gl.Gl } {
             if fighting { yaw = if slot % 2 == 1 { -std.f64.PI / 2.0 } else { std.f64.PI / 2.0 } }
         }
         let size = if afloat { sultan.number.max(1.3, scale) } else { scale }
-        let known = g.stands.find_index({ s => s.army == id })
+        let known: Option<u64> = if i < g.stands.len() && g.stands[i].army == id { .Some(i) } else { g.stands.find_index({ s => s.army == id }) }
         let v = match known {
             .Some(found) => {
                 if g.stands[found].marching != marching || g.stands[found].afloat != afloat {
@@ -1613,8 +1613,11 @@ priv fn Game.sync_labels(mut g: Game) needs { sultan.pen.Pen } {
             ranked.push((if chosen { 1000 } else if capital { 500 } else if city { 100 + dev } else { dev }, i))
         }
         ranked.sort_by({ a, b => b.0.cmp(a.0) })
+        let near = 0u64
         for s in g.stands {
-            let .Some(i) = g.sim.army_at(s.army) else { continue }
+            let found = g.sim.army_near(s.army, near)
+            near += 1
+            let .Some(i) = found else { continue }
             let a = g.sim.armies[i]
             let m = g.stage.meshes[s.mesh]
             counters.push(sultan.labels.Counter {
@@ -1646,8 +1649,11 @@ priv fn Game.marks(g: Game, move counters: Vec<sultan.labels.Counter>) -> sultan
         let badge: sultan.art.Badge = if capital { .Crown } else if g.sim.provinces[i].forts > 0 { .Tower } else { .None }
         out.dots.push(sultan.labels.Dot { spot: g.spots[i], color: "#fff6df", size: if capital { 21.0 } else if badge == .Tower { 9.0 } else { 8.0 }, badge })
     }
+    let near = 0u64
     for s in g.stands {
-        let .Some(i) = g.sim.army_at(s.army) else { continue }
+        let found = g.sim.army_near(s.army, near)
+        near += 1
+        let .Some(i) = found else { continue }
         let a = g.sim.armies[i]
         let own = a.realm == g.sim.player
         if a.path.len() == 0 || !(own || g.sim.hostile(g.sim.player, a.realm)) { continue }

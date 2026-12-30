@@ -105,10 +105,11 @@ priv fn hours_from(sim: sultan.sim.Sim, realm: i64, from: i64, open: [bool], det
         if u < 0 { break }
         done[at(u)] = true
         let extra = if detour.is_empty() { 0.0 } else { detour[at(u)] }
-        for v in sim.around(u) {
+        for w in sim.ways[at(u)] {
+            let v = w.to
             if done[at(v)] { continue }
             if !(if open.is_empty() { sim.can_enter(realm, v) } else { open[at(v)] }) { continue }
-            let h = least + sim.edge_hours(u, v) + extra
+            let h = least + w.hours + extra
             if h < out[at(v)] { out[at(v)] = h }
         }
     }
@@ -140,8 +141,8 @@ priv fn survey(sim: sultan.sim.Sim, realm: i64, enemies: Vec<i64>) -> Front {
     }
     for u in 0..n {
         if front.foe[u] == 0.0 { continue }
-        for v in sim.around(u.to_i64()) {
-            if sim.edge_hours(u.to_i64(), v) < SHORT_MARCH { front.near[at(v)] = sultan.number.max(front.near[at(v)], front.foe[u]) }
+        for w in sim.ways[u] {
+            if w.hours < SHORT_MARCH { front.near[at(w.to)] = sultan.number.max(front.near[at(w.to)], front.foe[u]) }
         }
     }
     front

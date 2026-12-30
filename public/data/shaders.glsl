@@ -2199,7 +2199,13 @@ vec3(-0.545396,0.538133,0.),
 vec3(-0.178564,-0.596057,0.)
 );
 #define inline
-float computeShadowWithCSMPCSS(float layer,vec4 vPositionFromLight,float depthMetric,highp sampler2DArray depthSampler,highp sampler2DArrayShadow shadowSampler,float shadowMapSizeInverse,float lightSizeUV,float darkness,float frustumEdgeFalloff,int searchTapCount,int pcfTapCount,vec3[64] poissonSamplers,vec2 lightSizeUVCorrection,float depthCorrection,float penumbraDarkness)
+// read where it stands: handed over as a parameter the whole table may be copied for every pixel
+#if defined(SHADOWLOWQUALITY0) || defined(SHADOWMEDIUMQUALITY0)
+#define SCTAPS PoissonSamplers32
+#else
+#define SCTAPS PoissonSamplers64
+#endif
+float computeShadowWithCSMPCSS(float layer,vec4 vPositionFromLight,float depthMetric,highp sampler2DArray depthSampler,highp sampler2DArrayShadow shadowSampler,float shadowMapSizeInverse,float lightSizeUV,float darkness,float frustumEdgeFalloff,int searchTapCount,int pcfTapCount,vec2 lightSizeUVCorrection,float depthCorrection,float penumbraDarkness)
 {vec3 clipSpace=vPositionFromLight.xyz/vPositionFromLight.w;vec3 uvDepth=vec3(0.5*clipSpace.xyz+vec3(0.5));
 #ifdef USE_REVERSE_DEPTHBUFFER
 uvDepth.z=clamp(ZINCLIP,SMALLEST_ABOVE_ZERO,1.);
@@ -2208,7 +2214,7 @@ uvDepth.z=clamp(ZINCLIP,0.,GREATEST_LESS_THAN_ONE);
 #endif
 vec4 uvDepthLayer=vec4(uvDepth.x,uvDepth.y,layer,uvDepth.z);float blockerDepth=0.0;float sumBlockerDepth=0.0;float numBlocker=0.0;for (int i=0; i<searchTapCount; i ++) {blockerDepth=texture(depthSampler,vec3(uvDepth.xy+(lightSizeUV*lightSizeUVCorrection*shadowMapSizeInverse*PoissonSamplers32[i].xy),layer)).r;if (blockerDepth<depthMetric) {sumBlockerDepth+=blockerDepth;numBlocker++;}}
 if (numBlocker<1.0) {return 1.0;} // nothing in the way of the sun: no edge to soften. The maps have a single size, so reading them in a branch is safe
-float avgBlockerDepth=sumBlockerDepth/numBlocker;float AAOffset=shadowMapSizeInverse*10.;float penumbraRatio=((depthMetric-avgBlockerDepth)*depthCorrection+AAOffset);vec4 filterRadius=vec4(penumbraRatio*lightSizeUV*lightSizeUVCorrection*shadowMapSizeInverse,0.,0.);float random=getRand(vPositionFromLight.xy);float rotationAngle=random*3.1415926;vec2 rotationVector=vec2(cos(rotationAngle),sin(rotationAngle));float shadow=0.;for (int i=0; i<pcfTapCount; i++) {vec4 offset=vec4(poissonSamplers[i],0.);offset=vec4(offset.x*rotationVector.x-offset.y*rotationVector.y,offset.y*rotationVector.x+offset.x*rotationVector.y,0.,0.);shadow+=texture(shadowSampler,uvDepthLayer+offset*filterRadius);}
+float avgBlockerDepth=sumBlockerDepth/numBlocker;float AAOffset=shadowMapSizeInverse*10.;float penumbraRatio=((depthMetric-avgBlockerDepth)*depthCorrection+AAOffset);vec4 filterRadius=vec4(penumbraRatio*lightSizeUV*lightSizeUVCorrection*shadowMapSizeInverse,0.,0.);float random=getRand(vPositionFromLight.xy);float rotationAngle=random*3.1415926;vec2 rotationVector=vec2(cos(rotationAngle),sin(rotationAngle));float shadow=0.;for (int i=0; i<pcfTapCount; i++) {vec4 offset=vec4(SCTAPS[i],0.);offset=vec4(offset.x*rotationVector.x-offset.y*rotationVector.y,offset.y*rotationVector.x+offset.x*rotationVector.y,0.,0.);shadow+=texture(shadowSampler,uvDepthLayer+offset*filterRadius);}
 shadow/=float(pcfTapCount);shadow=mix(shadow,1.,min((depthMetric-avgBlockerDepth)*depthCorrection*penumbraDarkness,1.));shadow=mix(darkness,1.,shadow);
 return computeFallOff(shadow,clipSpace.xy,frustumEdgeFalloff);}
 #define inline
@@ -2229,13 +2235,13 @@ float computeShadowWithPCSS64(vec4 vPositionFromLight,float depthMetric,sampler2
 {return computeShadowWithPCSS(vPositionFromLight,depthMetric,depthSampler,shadowSampler,shadowMapSizeInverse,lightSizeUV,darkness,frustumEdgeFalloff,32,64,PoissonSamplers64);}
 #define inline
 float computeShadowWithCSMPCSS16(float layer,vec4 vPositionFromLight,float depthMetric,highp sampler2DArray depthSampler,highp sampler2DArrayShadow shadowSampler,float shadowMapSizeInverse,float lightSizeUV,float darkness,float frustumEdgeFalloff,vec2 lightSizeUVCorrection,float depthCorrection,float penumbraDarkness)
-{return computeShadowWithCSMPCSS(layer,vPositionFromLight,depthMetric,depthSampler,shadowSampler,shadowMapSizeInverse,lightSizeUV,darkness,frustumEdgeFalloff,16,16,PoissonSamplers32,lightSizeUVCorrection,depthCorrection,penumbraDarkness);}
+{return computeShadowWithCSMPCSS(layer,vPositionFromLight,depthMetric,depthSampler,shadowSampler,shadowMapSizeInverse,lightSizeUV,darkness,frustumEdgeFalloff,16,16,lightSizeUVCorrection,depthCorrection,penumbraDarkness);}
 #define inline
 float computeShadowWithCSMPCSS32(float layer,vec4 vPositionFromLight,float depthMetric,highp sampler2DArray depthSampler,highp sampler2DArrayShadow shadowSampler,float shadowMapSizeInverse,float lightSizeUV,float darkness,float frustumEdgeFalloff,vec2 lightSizeUVCorrection,float depthCorrection,float penumbraDarkness)
-{return computeShadowWithCSMPCSS(layer,vPositionFromLight,depthMetric,depthSampler,shadowSampler,shadowMapSizeInverse,lightSizeUV,darkness,frustumEdgeFalloff,16,32,PoissonSamplers32,lightSizeUVCorrection,depthCorrection,penumbraDarkness);}
+{return computeShadowWithCSMPCSS(layer,vPositionFromLight,depthMetric,depthSampler,shadowSampler,shadowMapSizeInverse,lightSizeUV,darkness,frustumEdgeFalloff,16,32,lightSizeUVCorrection,depthCorrection,penumbraDarkness);}
 #define inline
 float computeShadowWithCSMPCSS64(float layer,vec4 vPositionFromLight,float depthMetric,highp sampler2DArray depthSampler,highp sampler2DArrayShadow shadowSampler,float shadowMapSizeInverse,float lightSizeUV,float darkness,float frustumEdgeFalloff,vec2 lightSizeUVCorrection,float depthCorrection,float penumbraDarkness)
-{return computeShadowWithCSMPCSS(layer,vPositionFromLight,depthMetric,depthSampler,shadowSampler,shadowMapSizeInverse,lightSizeUV,darkness,frustumEdgeFalloff,32,64,PoissonSamplers64,lightSizeUVCorrection,depthCorrection,penumbraDarkness);}
+{return computeShadowWithCSMPCSS(layer,vPositionFromLight,depthMetric,depthSampler,shadowSampler,shadowMapSizeInverse,lightSizeUV,darkness,frustumEdgeFalloff,32,64,lightSizeUVCorrection,depthCorrection,penumbraDarkness);}
 #endif
 #endif
 
@@ -7155,7 +7161,7 @@ void main(void) {
 
 	// mist lies on the ground and thins out upwards, so that crowns, roofs and peaks stand out of it.
 	// neither a valley nor a mountain foot: nothing for the mist to lie on
-	if (max(valley.r * 1.45, valley.b) > 0.02 && inside > 0.0) {
+	if (max(valley.r * 1.45, valley.b) > 0.02 && inside > 0.0 && max(misty * valley.r, valley.b) > 0.0) {
 		float drifting = scNoise(p.xz / 520.0 + scTime * vec2(-0.025, 0.012)) * 0.5 + scNoise(p.xz / 190.0 - scTime * vec2(0.03, 0.01)) * 0.32 + scNoise(p.xz / 74.0 + scTime * vec2(-0.04, 0.03)) * 0.18;
 		// it has no edge: the deeper the hollow the thicker it gets, and drifts tear it open
 		float hollow = misty * valley.r * smoothstep(-0.15, 1.15, valley.r * 0.5 + drifting * 0.9) * exp(-over / 26.0) * mix(0.62, 0.20, upHigh);
@@ -7874,7 +7880,9 @@ void main(void) {
 		// where the land meets the sea: sand as light as the bed of the shallows, or bare rock. A darker wet edge would run round every
 		// coast like a drawn line
 		float steepCoast = smoothstep(0.22, 0.5, ground.b);
-		float inland = -shore + (scNoise(p / 48.0) - 0.5) * 3.2 + (scNoise(p / 330.0) - 0.5) * 5.0;
+		// the noise moves it by 4.1 at most: from 9.3 inland on there is none
+		float inland = -shore;
+		if (inland < 9.5) inland += (scNoise(p / 48.0) - 0.5) * 3.2 + (scNoise(p / 330.0) - 0.5) * 5.0;
 		// always sand at the water's edge, or the grass below would show as a line along it
 		float edgeSand = smoothstep(-1.8, -0.6, shore);
 		float strand = max(1.0 - smoothstep(2.6, 5.2, inland), edgeSand);
@@ -7929,7 +7937,7 @@ void main(void) {
 	float column = scColumn(p.x);
 	int west = int(min(column, 7.0));
 	float misty = mix(haze[west], haze[west + 1], column - float(west));
-	if (misty > 0.0) {
+	if (misty > 0.0 && land > 0.0 && shore < 0.0) {
 		float hollow = texture(valleys, clamp(p / halfSize * 0.5 + 0.5, 0.0, 1.0)).r;
 		float drifting = scNoise(p / 520.0 + scTime * vec2(-0.025, 0.012)) * 0.6 + scNoise(p / 190.0 - scTime * vec2(0.03, 0.01)) * 0.4;
 		float fog = misty * land * hollow * smoothstep(-0.15, 1.15, hollow * 0.5 + drifting * 0.9) * smoothstep(0.0, 9.0, -shore) * 0.22; // the rest of it hangs in the air, see air.ts
@@ -8232,7 +8240,9 @@ void main(void) {
 	vec3 color;
 	float alpha;
 	// the bare land here, and the grain of its soil and grass around 1, read before any branch
-	vec3 land = scGround(vPlace, halfSize, season, fine).rgb * 1.23;
+	// rivers and roads show none of it; the kind is the same all over a triangle
+	vec3 land = vec3(0.0);
+	if (kind < 9.5) land = scGround(vPlace, halfSize, season, fine).rgb * 1.23;
 	vec3 soil = texture(scTiles, vec3(vPlace / 62.0, 5.0)).rgb;
 	vec3 blades = texture(scTiles, vec3(vPlace.yx / 58.0, 0.0)).rgb;
 	float clods = dot(soil, vec3(0.333)) / 0.376;
@@ -8678,7 +8688,7 @@ void main(void) {
 	ivec2 mid = ivec2(floor(at)), last = ivec2(sizes.xy) - 1;
 	float enlarged = sizes.z / sizes.x;
 	vec3 sum = vec3(0.0), mean = vec3(0.0), square = vec3(0.0), low = vec3(9.0), high = vec3(-9.0);
-	float total = 0.0, weights = 0.0, trust = 0.0, near = 1.0;
+	float total = 0.0, weights = 0.0, closest = 99.0, near = 1.0;
 	vec2 nearAt = vec2(mid) + 0.5;
 	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
 		ivec2 cell = clamp(mid + ivec2(x, y), ivec2(0), last);
@@ -8691,7 +8701,7 @@ void main(void) {
 		sum += c * w;
 		total += w;
 		// a sample close to the middle of the large pixel says more about it
-		trust = max(trust, exp(-1.6 * d * enlarged * enlarged));
+		closest = min(closest, d);
 		float g = exp(-0.7 * d);
 		mean += c * g;
 		square += c * c * g;
@@ -8704,7 +8714,7 @@ void main(void) {
 		}
 	}
 	vec3 now = clamp(sum / max(total, 0.001), low, high);
-	trust = max(trust, 0.04);
+	float trust = max(exp(-1.6 * closest * enlarged * enlarged), 0.04);
 	vec2 from = vUV;
 	if (state.x > 0.5) {
 		// the nearest thing around leads, or the edges of moving shapes would fray
@@ -9600,7 +9610,9 @@ vec3 scSnowfield(vec2 p, float fine, inout float snow) {
 		// terraced hillsides in the warm lands: walls of field stone, and strips of earth and green between them
 		vec3 slopes = texture(scRelief, clamp(p / scHalf * 0.5 + 0.5, 0.001, 0.999)).rgb;
 		float steepness = length((slopes.rg * 255.0 - 128.0) / 127.0 * 1.2);
-		float terraced = smoothstep(0.17, 0.26, steepness) * (1.0 - smoothstep(0.62, 0.85, steepness)) * smoothstep(0.52, 0.60, scNoise(p / 760.0 + 40.0)) * smoothstep(0.02, 0.2, texture(scClimate, clamp(p / scHalf * 0.5 + 0.5, 0.0, 1.0)).r) * (1.0 - smoothstep(0.5, 0.8, slopes.b));
+		float warmth = texture(scClimate, clamp(p / scHalf * 0.5 + 0.5, 0.0, 1.0)).r, terraced = 0.0;
+		// level, steep, cold and rocky land has none
+		if (steepness > 0.17 && steepness < 0.85 && warmth > 0.02 && slopes.b < 0.8) terraced = smoothstep(0.17, 0.26, steepness) * (1.0 - smoothstep(0.62, 0.85, steepness)) * smoothstep(0.52, 0.60, scNoise(p / 760.0 + 40.0)) * smoothstep(0.02, 0.2, warmth) * (1.0 - smoothstep(0.5, 0.8, slopes.b));
 		float riser = 0.0;
 		if (terraced > 0.0) {
 			float step_ = (vPositionW.y + (scNoise(p / 85.0) - 0.5) * 7.0) / 10.0, tall = fwidth(step_);
@@ -9622,7 +9634,7 @@ vec3 scSnowfield(vec2 p, float fine, inout float snow) {
 			snow *= 1.0 - 0.38 * smoothstep(0.25, 0.8, grown.r);
 			snowy = scSnowfield(p, scFine, snow);
 			// frozen marshes
-			snowy = mix(snowy, vec3(0.52, 0.64, 0.72), smoothstep(0.35, 0.75, grown.g) * smoothstep(0.45, 0.6, scNoise(p / 60.0)) * 0.75);
+			if (grown.g > 0.35) snowy = mix(snowy, vec3(0.52, 0.64, 0.72), smoothstep(0.35, 0.75, grown.g) * smoothstep(0.45, 0.6, scNoise(p / 60.0)) * 0.75);
 			// what looks out of the snow is dead and brown
 			ground.rgb = mix(ground.rgb, dot(ground.rgb, vec3(0.4, 0.5, 0.1)) * vec3(1.45, 1.27, 1.02), 0.7);
 		}
@@ -9797,9 +9809,12 @@ float scCloud(vec2 p) {
 	float lain = scSnow(vPositionW.xz), snow = 0.0;
 	if (lain > 0.0) {
 		vec3 lies = normalize(vNormalW);
-		float drift = scNoise(vPositionW.xz / 5.2 + vPositionW.y / 7.0) * 0.62 + scNoise(vPositionW.xz / 1.7 - vPositionW.y / 2.6) * 0.38;
-		snow = lain * smoothstep(0.30, 0.55, lies.y) * smoothstep(0.10, 0.27, drift + (lies.y - 0.70) * 0.7 + (lain - 0.9) * 0.5);
-		normalW = normalize(mix(normalW, lies + vec3(drift - 0.5, 0.0, 0.5 - drift) * 0.22, snow * 0.92));
+		// none stays on a wall
+		if (lies.y > 0.30) {
+			float drift = scNoise(vPositionW.xz / 5.2 + vPositionW.y / 7.0) * 0.62 + scNoise(vPositionW.xz / 1.7 - vPositionW.y / 2.6) * 0.38;
+			snow = lain * smoothstep(0.30, 0.55, lies.y) * smoothstep(0.10, 0.27, drift + (lies.y - 0.70) * 0.7 + (lain - 0.9) * 0.5);
+			normalW = normalize(mix(normalW, lies + vec3(drift - 0.5, 0.0, 0.5 - drift) * 0.22, snow * 0.92));
+		} else normalW = normalize(normalW);
 	}
 #endif
 #if defined(SCKEYED)

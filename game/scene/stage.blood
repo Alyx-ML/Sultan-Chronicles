@@ -75,13 +75,17 @@ pub struct Material {
     pub samplers: Vec<Sampler>
     priv block: u32
     priv dirty: bool
+    /// Its shader and defines as one number, whether they leave out pixels, and one more than how many defines that was made from.
+    priv words: u64
+    priv holes: bool
+    priv worded: u64
 }
 
 pub fn Material.standard(name: str) -> Material {
     Material {
         name: name.clone(), shader: "", diffuse: sultan.space.ONE, specular: sultan.space.ONE, emissive: sultan.space.ZERO, power: 64.0, alpha: 1.0
         unlit: false, culls: true, picture: 0, bump: 0, cut: -1.0, see_through: false, blended: false, blend: sultan.gl.BLEND_COMBINE
-        depth: sultan.gl.DEPTH_LEQUAL, writes_depth: true, forces_depth: false, z_offset: 0.0, turned: false, plugins: 0, defines: [], values: [], samplers: [], block: 0, dirty: true
+        depth: sultan.gl.DEPTH_LEQUAL, writes_depth: true, forces_depth: false, z_offset: 0.0, turned: false, plugins: 0, defines: [], values: [], samplers: [], block: 0, dirty: true, words: 0, holes: false, worded: 0
     }
 }
 
@@ -97,6 +101,7 @@ pub fn Material.like(m: Material, name: str) -> Material {
     made.name = name.clone()
     made.block = 0
     made.dirty = true
+    made.worded = 0
     made
 }
 
@@ -199,6 +204,24 @@ pub struct Mesh {
 @derive(Copy, Eq)
 enum Pass { Main, Mirror, Shadow, Depth, Overlay }
 
+/// The uniforms that nearly every mesh needs. Their slots are looked up by name only once.
+const QUICK: [str; 15] = ["world", "viewProjection", "view", "cameraPosition", "visibility", "biasAndScaleSM", "lightDataSM", "depthValuesSM", "scShed", "diffuseMatrix", "diffuseSampler", "bumpSampler", "ditheredFadeSettings", "shadowTexture0", "depthTexture0"]
+const WORLD: u64 = 0
+const VIEW_PROJECTION: u64 = 1
+const VIEW: u64 = 2
+const CAMERA: u64 = 3
+const VISIBILITY: u64 = 4
+const SHADOW_BIAS: u64 = 5
+const SHADOW_LIGHT: u64 = 6
+const SHADOW_DEPTHS: u64 = 7
+const SHED: u64 = 8
+const PICTURE_TURN: u64 = 9
+const PICTURE: u64 = 10
+const BUMP: u64 = 11
+const FADE: u64 = 12
+const SHADOW_MAP: u64 = 13
+const SHADOW_NUMBERS: u64 = 14
+
 /// A uniform, 0 if the shader does not read it, and what was last sent to it.
 struct Slot { id: u32, last: Vec<f32> }
 
@@ -214,6 +237,10 @@ struct Program {
     /// How many texture units its samplers took.
     units: u32
     block: u64
+    /// The places of QUICK in `slots`, or NONE.
+    quick: [u64; 15]
+    /// The pass in which it was last told where the camera and the light are, see Stage.pass.
+    told: u64
 }
 
 @derive(Copy)
@@ -276,6 +303,10 @@ pub struct Stage {
     /// While loading: whether to draw what can fade with or without the shader for that, so that both are made.
     pub rehearsal: Option<bool>
     priv programs: Vec<Program>
+    /// Counts the passes. The camera, the lights and the materials stay as they are within one.
+    priv pass: u64
+    /// The program and the material of the mesh drawn before, whose pictures are still in place, or NONE.
+    priv bound: (u64, u64)
     priv known: Map<str, u64>
     /// The same by what a mesh asks for, see Stage.mark.
     priv marked: Map<u64, u64>
@@ -302,7 +333,7 @@ pub fn Stage.new(move library: sultan.shaders.Library) -> Stage needs { sultan.g
             on: false, size: 2048, darkness: 0.38, bias: 0.003, normal_bias: 0.01, far: 300000.0, least: 0.0, most: 1.0, soft: false, breadth: 0.1, penumbra: 1.0, stale: true, lambda: 0.7, overlap: 0.1, steady: false, quality: 0, shed: 0.0
             texture: 0, depths: 0, targets: [], spans: [[1.0; 3]; 4], matrices: [same, same, same, same], ends: [0.0; 4], lengths: [0.0; 4]
         }
-        waiting: 0, only: [], rehearsal: .None, programs: [], known: Map.new<str, u64>(), marked: Map.new<u64, u64>(), held: [], by_numbers: Map.new<u64, u64>(), by_name: Map.new<u32, u64>(), scene_block: sultan.gl.Gl.buffer(), light_blocks: [sultan.gl.Gl.buffer(), sultan.gl.Gl.buffer()], scratch: []
+        waiting: 0, only: [], rehearsal: .None, programs: [], pass: 0, bound: (NONE, NONE), known: Map.new<str, u64>(), marked: Map.new<u64, u64>(), held: [], by_numbers: Map.new<u64, u64>(), by_name: Map.new<u32, u64>(), scene_block: sultan.gl.Gl.buffer(), light_blocks: [sultan.gl.Gl.buffer(), sultan.gl.Gl.buffer()], scratch: []
         look: Look { view: [0.0; 16], wide: 0.0, high: 0.0, light: sultan.space.ZERO, shade: false }, looks: 0, sight: same.frustum()
     }
 }
@@ -761,13 +792,26 @@ priv fn Stage.mark(s: Stage, mesh: u64, pass: Pass) -> u64 {
     ] { bits = bits * 2 + (if yes { 1 } else { 0 }) }
     let h = stir(stir(1, bits, FIRST), s.plugins_of(mesh).to_u64(), FIRST)
     if k.cut >= 0.0 { h = stir(h, k.cut.to_bits(), FIRST) }
-    h = stir(std.hash.fnv1a_from(h, k.shader), k.defines.len(), FIRST)
-    for d in k.defines { h = stir(std.hash.fnv1a_from(h, d), d.len(), FIRST) }
-    h
+    stir(h, k.words, FIRST)
+}
+
+/// Sums up the shader and the defines of a material, which are only ever added to.
+priv fn Material.read_words(mut m: Material) {
+    if m.worded == m.defines.len() + 1 { return }
+    m.worded = m.defines.len() + 1
+    m.holes = false
+    let h = stir(std.hash.fnv1a_from(SECOND, m.shader), m.defines.len(), FIRST)
+    for d in m.defines {
+        h = stir(std.hash.fnv1a_from(h, d), d.len(), FIRST)
+        if d == "SCKEYED" || (d.starts_with("SCWILD") && d != "SCWILD 0") { m.holes = true }
+    }
+    m.words = h
 }
 
 /// The program for a mesh, or none while it is being made.
 priv fn Stage.program(mut s: Stage, mesh: u64, pass: Pass) -> Option<u64> needs { sultan.gl.Gl } {
+    let material = s.meshes[mesh].material
+    s.materials[material].read_words()
     let mark = s.mark(mesh, pass)
     let at = match s.marked.get_cloned(mark) {
         .Some(found) => found
@@ -817,7 +861,7 @@ priv fn Stage.known_program(mut s: Stage, shader: str, defines: [str], plugins: 
             let vertex = s.library.vertex(shader, defines, plugins)
             let fragment = s.library.fragment(shader, defines, plugins)
             let id = sultan.gl.Gl.program(vertex, fragment, sultan.gl.ATTRIBUTES)
-            s.programs.push(Program { key: key.clone(), id, ready: false, failed: false, names: Map.new<str, u64>(), slots: [], members: Map.new<str, i32>(), units: 0, block: 0 })
+            s.programs.push(Program { key: key.clone(), id, ready: false, failed: false, names: Map.new<str, u64>(), slots: [], members: Map.new<str, i32>(), units: 0, block: 0, quick: [NONE; 15], told: 0 })
             s.known.insert(key, s.programs.len() - 1)
             s.programs.len() - 1
         }
@@ -856,9 +900,27 @@ priv fn Program.slot(mut p: Program, name: str) -> u64 needs { sultan.gl.Gl } {
     p.slots.len() - 1
 }
 
+/// The slot of one of QUICK.
+priv fn Program.quick_slot(mut p: Program, which: u64) -> u64 needs { sultan.gl.Gl } {
+    if p.quick[which] == NONE {
+        let found = p.slot(QUICK[which])
+        p.quick[which] = found
+    }
+    p.quick[which]
+}
+
 /// Sends a uniform its numbers, unless it has them already.
 priv fn Program.send(mut p: Program, name: str, numbers: [f32]) needs { sultan.gl.Gl } {
     let i = p.slot(name)
+    p.send_slot(i, numbers)
+}
+
+priv fn Program.send_quick(mut p: Program, which: u64, numbers: [f32]) needs { sultan.gl.Gl } {
+    let i = p.quick_slot(which)
+    p.send_slot(i, numbers)
+}
+
+priv fn Program.send_slot(mut p: Program, i: u64, numbers: [f32]) needs { sultan.gl.Gl } {
     if p.slots[i].id == 0 || same_numbers(p.slots[i].last, numbers) { return }
     p.slots[i].last.clear()
     for n in numbers { p.slots[i].last.push(n) }
@@ -868,6 +930,15 @@ priv fn Program.send(mut p: Program, name: str, numbers: [f32]) needs { sultan.g
 /// Ties a picture to a sampler. Every sampler of a program keeps a unit of its own.
 priv fn Program.show(mut p: Program, name: str, texture: u32) needs { sultan.gl.Gl } {
     let i = p.slot(name)
+    p.show_slot(i, texture)
+}
+
+priv fn Program.show_quick(mut p: Program, which: u64, texture: u32) needs { sultan.gl.Gl } {
+    let i = p.quick_slot(which)
+    p.show_slot(i, texture)
+}
+
+priv fn Program.show_slot(mut p: Program, i: u64, texture: u32) needs { sultan.gl.Gl } {
     if p.slots[i].id == 0 { return }
     // here `last` holds the unit
     if p.slots[i].last.len() == 0 {
@@ -1026,7 +1097,8 @@ priv fn Stage.prepare(mut s: Stage, mesh: u64, stand_in: bool) needs { sultan.gl
     sultan.gl.Gl.triangles_of(g.indices)
 }
 
-priv fn Stage.draw(mut s: Stage, mesh: u64, pass: Pass, eye: Eye) needs { sultan.gl.Gl } {
+/// `sight` is that of `eye`.
+priv fn Stage.draw(mut s: Stage, mesh: u64, pass: Pass, eye: Eye, sight: sultan.space.Mat) needs { sultan.gl.Gl } {
     let .Some(program) = s.program(mesh, pass) else { return }
     let copies: u32 = if s.meshes[mesh].crowd is .Some(_) { s.muster(mesh).to_u32() } else { 0 }
     if copies == 0 && s.meshes[mesh].crowd is .Some(_) { return }
@@ -1036,8 +1108,12 @@ priv fn Stage.draw(mut s: Stage, mesh: u64, pass: Pass, eye: Eye) needs { sultan
     s.prepare(mesh, stand_in)
     let geometry = if stand_in { s.meshes[mesh].shade } else { s.meshes[mesh].geometry }
     let world = s.meshes[mesh].world
-    s.send(program, "world", world.m)
-    let sight = eye.sight()
+    s.programs[program].send_quick(WORLD, world.m)
+    // what is the same for all meshes of a pass, and for all of a material that follow each other
+    let told = s.programs[program].told == s.pass
+    s.programs[program].told = s.pass
+    let same = s.bound == (program, material)
+    s.bound = (program, material)
     let blended = pass != .Shadow && pass != .Depth && s.transparent(mesh)
     // only soft shadows read the depths as numbers
     let color = pass != .Shadow || s.shadows.soft
@@ -1056,14 +1132,16 @@ priv fn Stage.draw(mut s: Stage, mesh: u64, pass: Pass, eye: Eye) needs { sultan
             s.send(program, "tint", [tint[0].to_f32(), tint[1].to_f32(), tint[2].to_f32(), tint[3].to_f32()])
         }
         .Shadow => {
-            let way = sultan.space.unit(s.sun.direction)
-            s.send(program, "biasAndScaleSM", [s.shadows.bias.to_f32(), s.shadows.normal_bias.to_f32(), 50.0f32])
-            s.send(program, "lightDataSM", [way[0].to_f32(), way[1].to_f32(), way[2].to_f32()])
-            s.send(program, "depthValuesSM", [1.0f32, 2.0f32])
-            s.send(program, "scShed", [s.shadows.shed.to_f32()])
-            if s.materials[material].cut >= 0.0 && s.materials[material].picture != 0 {
-                s.send(program, "diffuseMatrix", sultan.space.identity().m)
-                s.show(program, "diffuseSampler", s.materials[material].picture)
+            if !told {
+                let way = sultan.space.unit(s.sun.direction)
+                s.programs[program].send_quick(SHADOW_BIAS, [s.shadows.bias.to_f32(), s.shadows.normal_bias.to_f32(), 50.0f32])
+                s.programs[program].send_quick(SHADOW_LIGHT, [way[0].to_f32(), way[1].to_f32(), way[2].to_f32()])
+                s.programs[program].send_quick(SHADOW_DEPTHS, [1.0f32, 2.0f32])
+                s.programs[program].send_quick(SHED, [s.shadows.shed.to_f32()])
+            }
+            if !same && s.materials[material].cut >= 0.0 && s.materials[material].picture != 0 {
+                s.programs[program].send_quick(PICTURE_TURN, sultan.space.identity().m)
+                s.programs[program].show_quick(PICTURE, s.materials[material].picture)
             }
         }
         .Depth => {
@@ -1076,24 +1154,29 @@ priv fn Stage.draw(mut s: Stage, mesh: u64, pass: Pass, eye: Eye) needs { sultan
             }
         }
         .Main | .Mirror => {
-            s.send(program, "visibility", [s.meshes[mesh].visibility.to_f32()])
-            for i in 0..s.materials[material].samplers.len() { s.programs[program].show(s.materials[material].samplers[i].name, s.materials[material].samplers[i].texture) }
+            s.programs[program].send_quick(VISIBILITY, [s.meshes[mesh].visibility.to_f32()])
+            if !same { for i in 0..s.materials[material].samplers.len() { s.programs[program].show(s.materials[material].samplers[i].name, s.materials[material].samplers[i].texture) } }
             if s.materials[material].shader != "" {
-                s.send(program, "viewProjection", sight.m)
-                s.send(program, "view", eye.view.m)
-                s.send(program, "cameraPosition", [eye.place[0].to_f32(), eye.place[1].to_f32(), eye.place[2].to_f32()])
-                for i in 0..s.materials[material].values.len() { s.programs[program].send(s.materials[material].values[i].name, s.materials[material].values[i].numbers) }
+                if !told {
+                    s.programs[program].send_quick(VIEW_PROJECTION, sight.m)
+                    s.programs[program].send_quick(VIEW, eye.view.m)
+                    s.programs[program].send_quick(CAMERA, [eye.place[0].to_f32(), eye.place[1].to_f32(), eye.place[2].to_f32()])
+                }
+                if !same { for i in 0..s.materials[material].values.len() { s.programs[program].send(s.materials[material].values[i].name, s.materials[material].values[i].numbers) } }
             } else {
-                s.fill_material(program, material)
-                sultan.gl.Gl.bind_block(sultan.gl.MATERIAL_SLOT, s.materials[material].block)
-                if s.materials[material].picture != 0 { s.show(program, "diffuseSampler", s.materials[material].picture) }
-                if s.materials[material].bump != 0 { s.show(program, "bumpSampler", s.materials[material].bump) }
+                if !same {
+                    s.fill_material(program, material)
+                    sultan.gl.Gl.bind_block(sultan.gl.MATERIAL_SLOT, s.materials[material].block)
+                    if s.materials[material].picture != 0 { s.programs[program].show_quick(PICTURE, s.materials[material].picture) }
+                    if s.materials[material].bump != 0 { s.programs[program].show_quick(BUMP, s.materials[material].bump) }
+                }
                 if s.materials[material].plugins & sultan.shaders.Plugin.Fade.bit() != 0 {
                     let share = s.meshes[mesh].fade ?? [0.0, 1.0]
                     let on: f32 = if s.meshes[mesh].fade is .Some(_) { 1.0 } else { 0.0 }
-                    s.send(program, "ditheredFadeSettings", [share[0].to_f32(), share[1].to_f32(), on, 0.0f32])
+                    s.programs[program].send_quick(FADE, [share[0].to_f32(), share[1].to_f32(), on, 0.0f32])
                 }
-                if s.shadows.on && s.meshes[mesh].shaded && pass == .Main && !s.materials[material].unlit { s.bind_shadows(program) }
+                // whether it is shaded is part of the program
+                if !same && s.shadows.on && s.meshes[mesh].shaded && pass == .Main && !s.materials[material].unlit { s.bind_shadows(program, told) }
             }
         }
     }
@@ -1104,7 +1187,11 @@ priv fn Stage.draw(mut s: Stage, mesh: u64, pass: Pass, eye: Eye) needs { sultan
     sultan.gl.Gl.draw(from.to_u32(), count, copies, if s.geometries[geometry].narrow { 1 } else { 0 })
 }
 
-priv fn Stage.bind_shadows(mut s: Stage, program: u64) needs { sultan.gl.Gl } {
+/// `told` that it knows the numbers already, and only needs the pictures.
+priv fn Stage.bind_shadows(mut s: Stage, program: u64, told: bool) needs { sultan.gl.Gl } {
+    s.programs[program].show_quick(SHADOW_MAP, s.shadows.texture)
+    if s.shadows.soft { s.programs[program].show_quick(SHADOW_NUMBERS, s.shadows.depths) }
+    if told { return }
     let all: [f32; 64] = [0.0; 64]
     let ends: [f32; 4] = [0.0; 4]
     let lengths: [f32; 4] = [0.0; 4]
@@ -1117,9 +1204,7 @@ priv fn Stage.bind_shadows(mut s: Stage, program: u64) needs { sultan.gl.Gl } {
     s.send(program, "viewFrustumZ0", ends)
     s.send(program, "frustumLengths0", lengths)
     s.send(program, "cascadeBlendFactor0", [(if s.shadows.overlap == 0.0 { 10000.0 } else { 1.0 / s.shadows.overlap }).to_f32()])
-    s.show(program, "shadowTexture0", s.shadows.texture)
     if !s.shadows.soft { return }
-    s.show(program, "depthTexture0", s.shadows.depths)
     let sizes: [f32; 8] = [1.0; 8]
     let deeps: [f32; 4] = [1.0; 4]
     let first = s.shadows.spans[0]
@@ -1135,10 +1220,9 @@ priv fn Stage.bind_shadows(mut s: Stage, program: u64) needs { sultan.gl.Gl } {
 }
 
 /// Whether its shader leaves out pixels.
-priv fn Material.holed(m: Material) -> bool {
-    if m.cut >= 0.0 { return true }
-    for d in m.defines { if d == "SCKEYED" || (d.starts_with("SCWILD") && d != "SCWILD 0") { return true } }
-    false
+priv fn Material.holed(mut m: Material) -> bool {
+    m.read_words()
+    m.cut >= 0.0 || m.holes
 }
 
 /// Draws the map into the target in use: first what is solid, in the order it was added, then what one sees through,
@@ -1158,7 +1242,9 @@ pub fn Stage.paint_mirror(mut s: Stage, height: f64) needs { sultan.gl.Gl } {
 
 priv fn Stage.paint_from(mut s: Stage, eye: Eye, pass: Pass) needs { sultan.gl.Gl } {
     s.fill_scene(eye, pass == .Mirror)
-    let sight = eye.sight().frustum()
+    s.begin_pass()
+    let whole = eye.sight()
+    let sight = whole.frustum()
     let clear = Vec.new<(f64, f64, u64)>()
     let holed = Vec.new<(f64, u64)>()
     let ground = Vec.new<u64>()
@@ -1180,24 +1266,30 @@ priv fn Stage.paint_from(mut s: Stage, eye: Eye, pass: Pass) needs { sultan.gl.G
             ground.push(i)
             continue
         }
-        s.draw(i, pass, eye)
-        if s.meshes[i].overlay is .Some(_) { s.draw(i, .Overlay, eye) }
+        s.draw(i, pass, eye, whole)
+        if s.meshes[i].overlay is .Some(_) { s.draw(i, .Overlay, eye, whole) }
     }
     // leaves and the like after everything without holes, near ones first: what is hidden is then never coloured
     holed.sort_by({ a, b => order(a.0, b.0) })
     for (_, i) in holed {
-        s.draw(i, pass, eye)
-        if s.meshes[i].overlay is .Some(_) { s.draw(i, .Overlay, eye) }
+        s.draw(i, pass, eye, whole)
+        if s.meshes[i].overlay is .Some(_) { s.draw(i, .Overlay, eye, whole) }
     }
     for i in ground {
-        s.draw(i, pass, eye)
-        if s.meshes[i].overlay is .Some(_) { s.draw(i, .Overlay, eye) }
+        s.draw(i, pass, eye, whole)
+        if s.meshes[i].overlay is .Some(_) { s.draw(i, .Overlay, eye, whole) }
     }
     clear.sort_by({ a, b => if a.0 != b.0 { order(a.0, b.0) } else { order(b.1, a.1) } })
     for (_, _, i) in clear {
-        s.draw(i, pass, eye)
-        if s.meshes[i].overlay is .Some(_) { s.draw(i, .Overlay, eye) }
+        s.draw(i, pass, eye, whole)
+        if s.meshes[i].overlay is .Some(_) { s.draw(i, .Overlay, eye, whole) }
     }
+}
+
+/// Nothing is known yet of what the card was told.
+priv fn Stage.begin_pass(mut s: Stage) {
+    s.pass += 1
+    s.bound = (NONE, NONE)
 }
 
 priv fn order(a: f64, b: f64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
@@ -1368,11 +1460,13 @@ pub fn Stage.cast(mut s: Stage) needs { sultan.gl.Gl } {
         sultan.gl.Gl.state(sultan.gl.BLEND_NONE, sultan.gl.DEPTH_LEQUAL, 1, 1, 1)
         sultan.gl.Gl.clear(sultan.gl.COLOR_BIT | sultan.gl.DEPTH_BIT, 1.0, 1.0, 1.0, 1.0)
         s.fill_scene(views[c], false)
-        let sight = views[c].sight().frustum()
+        s.begin_pass()
+        let whole = views[c].sight()
+        let sight = whole.frustum()
         // what lies before the light still throws its shadow, the depth is clamped
         sight.planes[0] = [0.0, 0.0, 0.0, 1.0]
         for (i, b) in list {
-            if s.casts_into_slice(i, b, c) && s.shows(i, sight) { s.draw(i, .Shadow, views[c]) }
+            if s.casts_into_slice(i, b, c) && s.shows(i, sight) { s.draw(i, .Shadow, views[c], whole) }
         }
     }
 }

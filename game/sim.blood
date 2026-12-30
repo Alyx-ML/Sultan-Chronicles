@@ -131,6 +131,10 @@ pub struct Income {
     pub manpower: f64
 }
 
+/// A neighbour, and the hours of marching or sailing to it.
+@derive(Copy)
+pub struct Way { pub to: i64, pub hours: f64 }
+
 pub struct Sim {
     pub world: sultan.world.World
     /// Hours since the start of the first day. The game opens in the morning.
@@ -158,6 +162,8 @@ pub struct Sim {
     pub next_war: i64
     pub rng: u64
     pub road_links: Set<i64>
+    /// From every province to all around it, over land and then over sea. The land and its roads never change.
+    pub ways: Vec<Vec<Way>>
 }
 
 priv fn at(id: i64) -> u64 { id.to_u64() }
@@ -289,6 +295,11 @@ pub fn Sim.new(move world: sultan.world.World) -> Sim {
         next_war: 1,
         rng: 1622,
         road_links: roads,
+        ways: [],
+    }
+    for id in 0..s.provinces.len().to_i64() {
+        let ways: Vec<Way> = [Way { to: v, hours: s.edge_hours(id, v) } for v in s.around(id)]
+        s.ways.push(move ways)
     }
 
     // starting armies: a main host at the capital plus garrisons in strongholds
@@ -426,6 +437,8 @@ pub fn Sim.war_between(s: Sim, a: i64, b: i64) -> Option<u64> { s.wars.find_inde
 
 pub fn Sim.war_at(s: Sim, id: i64) -> Option<u64> { s.wars.find_index({ w => w.id == id }) }
 pub fn Sim.army_at(s: Sim, id: i64) -> Option<u64> { s.armies.find_index({ a => a.id == id }) }
+/// The same, looking at `guess` first: lists that follow the armies mostly have the same order.
+pub fn Sim.army_near(s: Sim, id: i64, guess: u64) -> Option<u64> { if guess < s.armies.len() && s.armies[guess].id == id { .Some(guess) } else { s.army_at(id) } }
 
 pub fn Sim.truce_until(s: Sim, a: i64, b: i64) -> i64 { s.truces.get_cloned(pair_key(a, b)) ?? -1 }
 
@@ -480,14 +493,15 @@ pub fn Sim.find_path(s: Sim, realm: i64, from: i64, to: i64, detour: [f64]) -> O
         if u < 0 { return .None }
         if u == to { break }
         done[at(u)] = true
-        for v in s.around(u) {
+        for w in s.ways[at(u)] {
+            let v = w.to
             if done[at(v)] { continue }
             if !s.can_enter(realm, v) {
                 if v == to { return .None }
                 continue
             }
             let extra = if v != to && !detour.is_empty() { detour[at(v)] } else { 0.0 }
-            let next = dist[at(u)] + s.edge_hours(u, v) + extra
+            let next = dist[at(u)] + w.hours + extra
             if next < dist[at(v)] {
                 dist[at(v)] = next
                 prev[at(v)] = u
@@ -582,8 +596,8 @@ pub fn Sim.order(mut s: Sim, army: i64, target: i64, detour: [f64]) -> bool {
 pub fn Sim.merge(mut s: Sim, into: i64) -> u64 {
     let merged: u64 = 0
     let i: u64 = 0
+    let .Some(k) = s.army_at(into) else { return merged }
     while i < s.armies.len() {
-        let .Some(k) = s.army_at(into) else { return merged }
         let joins = i != k && s.armies[i].realm == s.armies[k].realm && s.armies[i].province == s.armies[k].province
         if !joins || s.armies[i].in_battle || s.armies[i].retreating || !s.armies[i].path.is_empty() {
             i += 1
@@ -599,6 +613,8 @@ pub fn Sim.merge(mut s: Sim, into: i64) -> u64 {
         s.armies[k].max += max
         if s.armies[k].general is .None { s.armies[k].general = general }
         let _ = s.armies.try_remove(i)
+        // those behind it move up
+        if i < k { k -= 1 }
         merged += 1
     }
     merged
@@ -1141,8 +1157,20 @@ priv fn Sim.retreat(mut s: Sim, id: i64) {
     s.armies[i].in_battle = false
 }
 
+/// Whether an army that could besiege or defend it stands in each province.
+priv fn Sim.garrisoned(s: Sim) -> Vec<bool> {
+    let out = Vec.filled<bool>(s.provinces.len(), false)
+    for a in s.armies { if !a.retreating && !a.in_battle && a.path.is_empty() { out[at(a.province)] = true } }
+    out
+}
+
 priv fn Sim.sieges(mut s: Sim) {
+    let held = s.garrisoned()
     for k in 0..s.provinces.len() {
+        if !held[k] {
+            s.provinces[k].siege = .None
+            continue
+        }
         let pid = k.to_i64()
         let holder = s.provinces[k].controller
         let owner = s.provinces[k].owner
@@ -1193,6 +1221,8 @@ priv fn Sim.sieges(mut s: Sim) {
         let text = "${s.world.provinces[k].name} $how ${s.realms[at(lead)].name}."
         s.add_log(text, tone, pid)
         s.check_capitulation(holder)
+        // peace sends armies home
+        held = s.garrisoned()
     }
 }
 
