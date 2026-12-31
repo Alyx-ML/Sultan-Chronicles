@@ -238,6 +238,8 @@ pub fn Scenery.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sul
             }
             // the near and the far form of a tree are grown with the same dice
             let model = shaped(kit, kind.model, 4001 * (k / 2 + 1) + 977 * (shape + 1), shape)
+            // leaves are drawn in the order in which they grew, rocks need none
+            if kind.of == .Rock { model.shape.reorder() }
             geometries.push(s.shape(model.shape, false))
         }
         for b in 0..blocks.len() {

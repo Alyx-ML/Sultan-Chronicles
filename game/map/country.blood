@@ -62,12 +62,15 @@ pub fn Country.new(mut s: sultan.stage.Stage, kit: sultan.model.Kit, paints: sul
     let material = s.add_material(move m)
     let c = Country { lights: [], hearths: [], orchards: [], quarters: [], material, small: [], built: [], turning: [], low: false, span: 1.0, fades: sultan.fades.Fades.new() }
     // over the tints of the realms, under the borders; fields in squares, so that those off screen cost nothing
-    for part in lay_fields(relief, land) {
+    for part in move lay_fields(relief, land) {
+        part.weld()
         let laid = s.shape(part, false)
         let mesh = s.mesh("Fields", laid, material)
         s.meshes[mesh].alpha_index = 1.5
     }
-    let laid = s.shape(lay_ways(relief, land), false)
+    let ways = lay_ways(relief, land)
+    ways.weld()
+    let laid = s.shape(ways, false)
     let mesh = s.mesh("Countryside", laid, material)
     s.meshes[mesh].alpha_index = 1.55
     c.plant(mut s, kit, paints, relief, land)

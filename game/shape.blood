@@ -50,3 +50,139 @@ pub fn Shape.find_normals(mut s: Shape) {
         push3(mut s.normals, n[0], n[1], n[2])
     }
 }
+
+/// Makes one point of those that are the same in every number, down to the last bit: the graphics card then works it out once. The
+/// triangles stay as they are and in their order. Not for shapes whose points are numbered elsewhere too.
+@overflow(wrap)
+pub fn Shape.weld(mut s: Shape) {
+    let count = s.points()
+    if count == 0 { return }
+    let size: u64 = 16
+    while size < count * 2 { size = size * 2 }
+    // where a point is found again: its new number and one more, or 0
+    let table = Vec.filled(size, 0u32)
+    let renamed = Vec.with_capacity<u32>(count)
+    let kept: u64 = 0
+    let parts = [s.positions.len() / count, s.normals.len() / count, s.colors.len() / count, s.uvs.len() / count]
+    for i in 0..count {
+        let h: u64 = 0xCBF2_9CE4_8422_2325
+        for k in 0..parts[0] { h = mixed(h, s.positions[i * parts[0] + k]) }
+        for k in 0..parts[1] { h = mixed(h, s.normals[i * parts[1] + k]) }
+        for k in 0..parts[2] { h = mixed(h, s.colors[i * parts[2] + k]) }
+        for k in 0..parts[3] { h = mixed(h, s.uvs[i * parts[3] + k]) }
+        let at = h & (size - 1)
+        while table[at] != 0 {
+            let j = table[at].to_u64() - 1
+            if alike(s.positions, i, j, parts[0]) && alike(s.normals, i, j, parts[1]) && alike(s.colors, i, j, parts[2]) && alike(s.uvs, i, j, parts[3]) { break }
+            at = (at + 1) & (size - 1)
+        }
+        if table[at] == 0 {
+            // what is kept moves up; it never lands on a point that is still to come
+            carry(mut s.positions, i, kept, parts[0])
+            carry(mut s.normals, i, kept, parts[1])
+            carry(mut s.colors, i, kept, parts[2])
+            carry(mut s.uvs, i, kept, parts[3])
+            kept += 1
+            table[at] = kept.to_u32()
+        }
+        renamed.push(table[at] - 1)
+    }
+    s.positions.truncate(kept * parts[0])
+    s.normals.truncate(kept * parts[1])
+    s.colors.truncate(kept * parts[2])
+    s.uvs.truncate(kept * parts[3])
+    for i in 0..s.indices.len() { s.indices[i] = renamed[s.indices[i].to_u64()] }
+}
+
+@overflow(wrap)
+priv fn mixed(h: u64, x: f32) -> u64 {
+    let m = (h ^ x.to_bits().to_u64()) * 0x9E37_79B9_7F4A_7C15
+    m ^ (m >> 32)
+}
+
+priv fn alike(v: [f32], i: u64, j: u64, size: u64) -> bool {
+    for k in 0..size { if v[i * size + k].to_bits() != v[j * size + k].to_bits() { return false } }
+    true
+}
+
+priv fn carry(mut v: Vec<f32>, from: u64, to: u64, size: u64) {
+    if from == to { return }
+    for k in 0..size { v[to * size + k] = v[from * size + k] }
+}
+
+/// So many points a graphics card surely remembers.
+const REMEMBERED: u64 = 16
+
+/// Puts triangles that share points next to each other, so that the graphics card still remembers them (Sander, Nehab and
+/// Barczak, "Fast triangle reordering for vertex locality", 2007). Only for what is not blended: there the order shows.
+pub fn Shape.reorder(mut s: Shape) {
+    let count = s.points()
+    let faces = s.indices.len() / 3
+    // the triangles around each point, and how many of them are still to be drawn
+    let left = Vec.filled(count, 0u64)
+    for i in s.indices { left[i.to_u64()] += 1 }
+    let first = Vec.with_capacity<u64>(count + 1)
+    let sum: u64 = 0
+    for n in left {
+        first.push(sum)
+        sum += n
+    }
+    first.push(sum)
+    let next = first.clone()
+    let around = Vec.filled(s.indices.len(), 0u32)
+    for t in 0..faces { for k in 0..3u64 {
+        let p = s.indices[t * 3 + k].to_u64()
+        around[next[p]] = t.to_u32()
+        next[p] += 1
+    } }
+    let out = Vec.with_capacity<u32>(s.indices.len())
+    let done = Vec.filled(faces, false)
+    // when each point was last worked out
+    let since = Vec.filled(count, 0u64)
+    let time = REMEMBERED + 1
+    let recent = Vec.new<u32>()
+    let fresh: u64 = 0
+    let here: Option<u64> = if count > 0 { .Some(0) } else { .None }
+    while here is .Some(p) {
+        let from = out.len()
+        for e in first[p]..first[p + 1] {
+            let t = around[e].to_u64()
+            if done[t] { continue }
+            done[t] = true
+            for k in 0..3u64 {
+                let v = s.indices[t * 3 + k]
+                let q = v.to_u64()
+                out.push(v)
+                recent.push(v)
+                left[q] -= 1
+                if time - since[q] > REMEMBERED {
+                    since[q] = time
+                    time += 1
+                }
+            }
+        }
+        // on to the oldest neighbour that will still be remembered once all around it is drawn
+        here = .None
+        let best: u64 = 0
+        for i in from..out.len() {
+            let q = out[i].to_u64()
+            if left[q] == 0 { continue }
+            let age = time - since[q]
+            let worth = if age + 2 * left[q] <= REMEMBERED { age + 1 } else { 1 }
+            if worth > best {
+                best = worth
+                here = .Some(q)
+            }
+        }
+        while here is .None && recent.len() > 0 {
+            let v = recent[recent.len() - 1].to_u64()
+            recent.truncate(recent.len() - 1)
+            if left[v] > 0 { here = .Some(v) }
+        }
+        while here is .None && fresh < count {
+            if left[fresh] > 0 { here = .Some(fresh) }
+            fresh += 1
+        }
+    }
+    s.indices = move out
+}

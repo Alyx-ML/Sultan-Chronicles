@@ -222,6 +222,7 @@ priv fn Layout.send(mut l: Layout, mut s: sultan.stage.Stage, thing: u64) -> u64
 pub fn Layout.send_land(mut l: Layout, mut s: sultan.stage.Stage) needs { sultan.gl.Gl } {
     for i in 0..l.things.len() {
         if !l.things[i].visible || (l.things[i].name != "MapTerrain" && l.things[i].parent != "Provinces") || s.material_named(l.things[i].material) is .None { continue }
+        if l.things[i].name == "MapTerrain" { l.shapes[l.things[i].shape].reorder() }
         let _ = l.send(mut s, i)
         l.shapes[l.things[i].shape] = sultan.shape.Shape.new()
     }
