@@ -47,8 +47,8 @@ void main(void) {
 	ivec2 mid = ivec2(floor(at)), last = ivec2(sizes.xy) - 1;
 	float enlarged = sizes.z / sizes.x;
 	vec3 sum = vec3(0.0), mean = vec3(0.0), square = vec3(0.0), low = vec3(9.0), high = vec3(-9.0);
-	float total = 0.0, weights = 0.0, trust = 0.0, near = 1.0;
-	vec2 nearAt = vec2(mid) + 0.5;
+	float total = 0.0, weights = 0.0, trust = 0.0;
+	bool moving = state.x > 0.5;
 	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
 		ivec2 cell = clamp(mid + ivec2(x, y), ivec2(0), last);
 		vec3 c = toLight(texelFetch(textureSampler, cell, 0).rgb);
@@ -67,14 +67,19 @@ void main(void) {
 		weights += g;
 		low = min(low, c);
 		high = max(high, c);
-		float depth = texelFetch(depthSampler, cell, 0).r;
-		if (depth < near) { near = depth; nearAt = vec2(cell) + 0.5; }
 	}
 	vec3 now = clamp(sum / max(total, 0.001), low, high);
 	trust = max(trust, 0.04);
 	vec2 from = vUV;
-	if (state.x > 0.5) {
-		// the nearest thing around leads, or the edges of moving shapes would fray
+	if (moving) {
+		// the nearest thing around leads, or the edges of moving shapes would fray. The middle and the corners are enough to find it
+		float near = 1.0;
+		vec2 nearAt = vec2(mid) + 0.5;
+		for (int i = 0; i < 5; i++) {
+			ivec2 cell = clamp(mid + (i == 4 ? ivec2(0) : ivec2((i & 1) * 2 - 1, (i & 2) - 1)), ivec2(0), last);
+			float depth = texelFetch(depthSampler, cell, 0).r;
+			if (depth < near) { near = depth; nearAt = vec2(cell) + 0.5; }
+		}
 		vec2 here = nearAt / sizes.xy;
 		vec4 was = back * vec4(here * 2.0 - 1.0, near * 2.0 - 1.0, 1.0);
 		from += was.xy / was.w * 0.5 + 0.5 - (here - shake / sizes.xy);
@@ -83,11 +88,12 @@ void main(void) {
 		gl_FragColor = vec4(toColor(now), trust / MOST);
 		return;
 	}
-	vec4 old = past(from);
+	// while the camera rests every pixel finds its own past in place
+	vec4 old = moving ? past(from) : texture2D(historySampler, vUV);
 	float gathered = clamp(old.a, 0.0, 1.0) * MOST;
 	vec3 kept = toLight(old.rgb);
 	mean /= weights;
-	vec3 spread = sqrt(max(square / weights - mean * mean, 0.0)) * (state.x > 0.5 ? 1.1 : 1.3) + 0.004;
+	vec3 spread = sqrt(max(square / weights - mean * mean, 0.0)) * (moving ? 1.1 : 1.3) + 0.004;
 	// pulled towards the middle of what is there now, not cut off per channel, which would shift the hue
 	vec3 middle = clamp(mean, low, high), away = kept - middle;
 	vec3 beyond = abs(away) / spread;
@@ -96,7 +102,7 @@ void main(void) {
 		kept = middle + away / far;
 		gathered *= mix(1.0, 0.02, clamp((far - 1.0) * 0.5, 0.0, 1.0)); // snowflakes and birds: start again
 	}
-	gathered = min(gathered, state.x > 0.5 ? MOST * 0.6 : MOST);
+	gathered = min(gathered, moving ? MOST * 0.6 : MOST);
 	vec3 result = mix(kept, now, trust / (gathered + trust));
 	// fires and glints are brighter than white. The hair less keeps the sharpening from dividing by zero on plain white
 	gl_FragColor = vec4(clamp(toColor(result), 0.0, 8.0) * 0.9993, min(1.0, (gathered + trust) / MOST));
@@ -136,6 +142,14 @@ function invert(m: Numbers): number[] | null {
 	return rows.flatMap((row) => row.slice(4));
 }
 
+/**
+ * Changes how large an effect wants its picture. It then makes a new picture before the next frame and keeps its shader and
+ * its place in line; building it again would hold up the game. Babylon has no public way to do this.
+ */
+export function resizeEffect(effect: PostProcess, factor: number): void {
+	(effect as unknown as { _options: number })._options = 1 / factor;
+}
+
 export class TemporalUpscaler extends PostProcessRenderPipeline {
 	/** It needs the depth of the picture and a history finer than 8 bits, or faint traces would stay forever. */
 	public static IsSupported(engine: AbstractEngine): boolean {
@@ -164,7 +178,7 @@ export class TemporalUpscaler extends PostProcessRenderPipeline {
 		this._thinSharpen = new ThinFSR1SharpenPostProcess(`${name}Sharpen`, this.engine);
 		this._sharpen = new PostProcess(this._thinSharpen.name, ThinFSR1SharpenPostProcess.FragmentUrl, { uniforms: ThinFSR1SharpenPostProcess.Uniforms, engine: this.engine, effectWrapper: this._thinSharpen });
 		this._sharpen.autoClear = false;
-		this._sharpen.onApplyObservable.add((effect) => this._thinSharpen.updateConstants(effect, this._factor > 1 ? 0.35 : 0.9));
+		this._sharpen.onApplyObservable.add((effect) => this._thinSharpen.updateConstants(effect, 0.9 - 0.55 * Math.min(1, (this._factor - 1) / 0.3)));
 		// labels and picking must not feel the shaking
 		this._drawn = _scene.onAfterDrawPhaseObservable.add(() => _scene.updateTransformMatrix());
 		_scene.postProcessRenderPipelineManager.addPipeline(this);
@@ -178,7 +192,9 @@ export class TemporalUpscaler extends PostProcessRenderPipeline {
 	public set scaleFactor(factor: number) {
 		if (this._factor === factor) return;
 		this._factor = factor;
-		this._build();
+		// what was gathered so far is as large as the window and stays, so the change does not show
+		if (this._air) resizeEffect(this._air, factor);
+		if (this._gather) resizeEffect(this._gather, factor);
 	}
 
 	/** How strong the ambient occlusion is; 0 saves its work. */
@@ -199,13 +215,9 @@ export class TemporalUpscaler extends PostProcessRenderPipeline {
 		super.dispose();
 	}
 
-	/** The size of the first effect decides how large the map is drawn, and is fixed once it is made. */
+	/** The size of the first effect decides how large the map is drawn. */
 	private _build(): void {
 		const manager = this._scene.postProcessRenderPipelineManager;
-		manager.detachCamerasFromRenderPipeline(this._name, [this._camera]);
-		this._reset();
-		this._air?.dispose(this._camera);
-		this._gather?.dispose(this._camera);
 		const gather = new PostProcess(`${this._name}Gather`, "sultanTemporal", {
 			uniforms: ["back", "sizes", "shake", "state"],
 			samplers: ["depthSampler", "historySampler"],
@@ -234,7 +246,6 @@ export class TemporalUpscaler extends PostProcessRenderPipeline {
 		first.onSizeChangedObservable.add(() => {
 			const target = first.inputTexture;
 			if (!target._depthStencilTexture) target.createDepthStencilTexture(0, false, this.engine.isStencilEnable, 1, this.engine.isStencilEnable ? Constants.TEXTUREFORMAT_DEPTH24_STENCIL8 : Constants.TEXTUREFORMAT_DEPTH24);
-			this._fresh = true;
 		});
 		first.onActivateObservable.add(() => this._begin(first));
 		gather.onApplyObservable.add((effect) => {
@@ -284,11 +295,13 @@ export class TemporalUpscaler extends PostProcessRenderPipeline {
 			p[r * 4] += ((2 * this._shake.x) / gather.width) * p[r * 4 + 3];
 			p[r * 4 + 1] += ((2 * this._shake.y) / gather.height) * p[r * 4 + 3];
 		}
-		const out = invert(multiply(view.m, p));
 		const last = this._last;
 		this._moved = !last || plain.some((n, i) => n !== last[i]);
-		if (out && last) Matrix.FromArrayToRef(multiply(out, last), 0, this._back);
-		else this._fresh = true;
+		if (this._moved) {
+			const out = invert(multiply(view.m, p));
+			if (out && last) Matrix.FromArrayToRef(multiply(out, last), 0, this._back);
+			else this._fresh = true;
+		}
 		this._last = plain;
 		Matrix.FromArrayToRef(p, 0, this._shaken);
 		scene.setTransformMatrix(view, this._shaken);

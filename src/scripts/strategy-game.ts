@@ -263,8 +263,9 @@ export default class StrategyGame implements IScript {
 		yield 0.9;
 		this._meadow = new Meadow(this._scene, groundPictures(this._scene).cover);
 		yield;
-		this._graphics = new Graphics(this._scene, camera, (detail) => {
-			for (const part of [this._atmosphere, this._meadow, this._scenery, this._country, this._life, this._citizens, this._campaign]) part?.setDetail(detail);
+		this._graphics = new Graphics(this._scene, camera, (detail, built) => {
+			this._atmosphere?.setDetail(detail, built);
+			for (const part of [this._meadow, this._scenery, this._country, this._life, this._citizens, this._campaign]) part?.setDetail(detail);
 		});
 		yield;
 		this._labels = new MapLabels(this._scene);
@@ -304,7 +305,7 @@ export default class StrategyGame implements IScript {
 		}
 		const elapsed = this._scene.getEngine().getDeltaTime();
 		if (this._warmUp) this._height = this._targetHeight = this._warmUp.height;
-		else this._graphics?.update(elapsed);
+		else this._graphics?.update(elapsed, uiState.blocked);
 		const dt = Math.min(100, elapsed);
 
 		if (this._started && this._speed > 0 && !uiState.blocked) {

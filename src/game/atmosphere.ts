@@ -588,8 +588,8 @@ export class Atmosphere {
 		return (this._sun?.getShadowGenerator() as CascadedShadowGenerator | null) ?? null;
 	}
 
-	/** Simpler waves and shadow edges for slow computers. */
-	public setDetail(detail: Detail): void {
+	/** Simpler waves and shadow edges for slow computers. `built` is the detail of what is part of the shaders: changing it makes those of everything in the sun again. */
+	public setDetail(detail: Detail, built = detail): void {
 		this._material?.setFloat("fine", detail === "Low" ? 0 : 1);
 		this._rolling = detail !== "Low";
 		if (this._ground) this._ground.fine = detail === "Low" ? 0 : 1;
@@ -599,12 +599,12 @@ export class Atmosphere {
 		const shadows = this._shadows;
 		if (!shadows) return;
 		// sharp where something touches the ground and softer the further its shadow falls (PCSS)
-		if (detail === "Low") shadows.usePercentageCloserFiltering = true;
+		if (built === "Low") shadows.usePercentageCloserFiltering = true;
 		else shadows.useContactHardeningShadow = true;
 		shadows.contactHardeningLightSizeUVRatio = SOFTNESS;
 		shadows.penumbraDarkness = 0.3;
 		shadows.setDarkness(0.22);
-		shadows.filteringQuality = detail === "High" ? ShadowGenerator.QUALITY_MEDIUM : ShadowGenerator.QUALITY_LOW;
+		shadows.filteringQuality = built === "High" ? ShadowGenerator.QUALITY_MEDIUM : ShadowGenerator.QUALITY_LOW;
 	}
 
 	/** Something that casts a shadow moved: draw the shadows again soon. */

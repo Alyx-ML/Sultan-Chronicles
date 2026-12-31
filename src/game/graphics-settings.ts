@@ -73,12 +73,20 @@ export const nameOf = (state: GraphicsState): string => `${state.detail} ${state
  */
 const LADDER: GraphicsState[] = [
 	{ detail: "High", factor: 1 },
+	{ detail: "High", factor: 1.15 },
 	{ detail: "High", factor: 1.3 },
 	{ detail: "Medium", factor: 1.3 },
 	{ detail: "Medium", factor: 1.5 },
 	{ detail: "Medium", factor: 1.7 },
 	{ detail: "Medium", factor: 2 },
 ];
+
+/** The step that looks most like what is on screen, so that handing over to Automatic changes nothing at first. */
+export function nearestStep(steps: GraphicsState[], state: GraphicsState): number {
+	const details: Detail[] = ["Low", "Medium", "High"];
+	const apart = (s: GraphicsState) => Math.abs(details.indexOf(s.detail) - details.indexOf(state.detail)) * 10 + Math.abs(s.factor - state.factor);
+	return steps.reduce((best, s, i) => (apart(s) < apart(steps[best]) ? i : best), 0);
+}
 
 /** The steps the game may move along by itself: a single one when the player has decided everything. */
 export function ladderOf(choice: GraphicsChoice): GraphicsState[] {
