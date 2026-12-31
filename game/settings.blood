@@ -148,7 +148,7 @@ pub fn Graphics.name(g: Graphics) -> str { "${g.detail.label()} ${sultan.number.
 /// and a few slow moments would make them vanish and come back a minute later.
 priv fn ladder() -> Vec<Graphics> {
     [
-        Graphics { detail: .High, factor: 1.0 }, Graphics { detail: .High, factor: 1.3 }, Graphics { detail: .Medium, factor: 1.3 },
+        Graphics { detail: .High, factor: 1.0 }, Graphics { detail: .High, factor: 1.15 }, Graphics { detail: .High, factor: 1.3 }, Graphics { detail: .Medium, factor: 1.3 },
         Graphics { detail: .Medium, factor: 1.5 }, Graphics { detail: .Medium, factor: 1.7 }, Graphics { detail: .Medium, factor: 2.0 },
     ]
 }
@@ -168,6 +168,28 @@ pub fn ladder_of(choice: Choice) -> Vec<Graphics> {
         if !steps.contains(next) { steps.push(next) }
     }
     steps
+}
+
+priv fn rank(d: Detail) -> f64 {
+    match d {
+        .Low => 0.0
+        .Medium => 1.0
+        .High => 2.0
+    }
+}
+
+/// The step that looks most like what is on screen, so that handing over to Automatic changes nothing at first.
+pub fn nearest(steps: [Graphics], now: Graphics) -> u64 {
+    let best = 0u64
+    let least = 1000.0
+    for i in 0..steps.len() {
+        let apart = std.f64.abs(rank(steps[i].detail) - rank(now.detail)) * 10.0 + std.f64.abs(steps[i].factor - now.factor)
+        if apart < least {
+            least = apart
+            best = i
+        }
+    }
+    best
 }
 
 // ---------- the size of the interface ----------

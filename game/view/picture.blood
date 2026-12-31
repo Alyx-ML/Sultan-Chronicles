@@ -37,6 +37,8 @@ pub struct Picture {
     quad: u32
     corners: u32
     stale: bool
+    /// Only the size at which the map is drawn has changed.
+    resized: bool
     scene: Sheet
     /// After the air has been laid over it.
     aired: Sheet
@@ -78,7 +80,7 @@ pub fn Picture.new() -> Picture needs { sultan.gl.Gl } {
     sultan.gl.Gl.triangles_of(order)
     sultan.gl.Gl.use_layout(0)
     Picture {
-        wide: 0, high: 0, dense: 1.0, detail: .High, factor: 1.0, gather: false, samples: 1, quad, corners, stale: true
+        wide: 0, high: 0, dense: 1.0, detail: .High, factor: 1.0, gather: false, samples: 1, quad, corners, stale: true, resized: false
         scene: no_sheet(), aired: no_sheet(), past: [no_sheet(), no_sheet()], enlarged: no_sheet(), sharp: no_sheet(), bright: no_sheet(), across: no_sheet()
         down: no_sheet(), graded: no_sheet(), blur: "", writing: 0, fresh: true, frame: 0, shake: [0.0, 0.0], last: .None, moved: false
         back: [0.0; 16], curves: color_curves(), tones: .Gt7, kept: .None, kept_tones: .Gt7, table: 0
@@ -99,10 +101,14 @@ pub fn Picture.resize(mut p: Picture, wide: u64, high: u64, dense: f64) {
 
 pub fn Picture.choose(mut p: Picture, detail: sultan.settings.Detail, factor: f64, gather: bool) {
     if p.detail == detail && p.factor == factor && p.gather == gather && !p.stale { return }
+    let glowed = p.glows()
+    let gathered = p.gather
+    let changes = p.factor != factor || !gather
     p.detail = detail
     p.factor = factor
     p.gather = gather
-    p.stale = true
+    // everything else is as large as the screen and stays, above all what the frames have gathered: the change does not show
+    if gathered != gather || glowed != p.glows() { p.stale = true } else if changes { p.resized = true }
 }
 
 // ---- the sheets ----------------------------------------------------------------------------------------------------
@@ -143,19 +149,22 @@ priv fn Picture.glows(p: Picture) -> bool { p.detail != .Low }
 /// The blur of the temporal upscaler would undo what the frames gathered.
 priv fn Picture.smooths(p: Picture) -> bool { !p.gather }
 
-priv fn Picture.build(mut p: Picture, mut s: sultan.stage.Stage) needs { sultan.gl.Gl } {
-    p.stale = false
-    p.kept = .None
+/// Makes what is missing or no longer fits.
+priv fn Picture.prepare(mut p: Picture, mut s: sultan.stage.Stage) needs { sultan.gl.Gl } {
+    if p.stale { p.build(mut s) } else if p.resized {
+        p.size()
+        // with FSR 1 the steps depend on the size, too
+        if !p.gather { p.kept = .None }
+    }
+}
+
+/// The sheets that depend on how large the map is drawn.
+priv fn Picture.size(mut p: Picture) needs { sultan.gl.Gl } {
+    p.resized = false
+    p.sharp.drop()
     p.scene.drop()
     p.aired.drop()
-    for i in 0..2u64 { p.past[i].drop() }
     p.enlarged.drop()
-    p.sharp.drop()
-    p.bright.drop()
-    p.across.drop()
-    p.down.drop()
-    p.graded.drop()
-    p.fresh = true
     let w = p.wide
     let h = p.high
     let fine = sultan.gl.FORM_RGBA16F
@@ -173,7 +182,6 @@ priv fn Picture.build(mut p: Picture, mut s: sultan.stage.Stage) needs { sultan.
     if p.gather {
         p.scene = sheet(small_w, small_h, fine, sultan.gl.SHARP, sultan.gl.FORM_DEPTH, 1)
         p.aired = sheet(small_w, small_h, fine, sultan.gl.SHARP, 0, 1)
-        for i in 0..2u64 { p.past[i] = sheet(w, h, fine, sultan.gl.SMOOTH, 0, 1) }
         p.sharp = if small_w == w && small_h == h { over(p.scene) } else { sheet(w, h, fine, sultan.gl.SMOOTH, 0, 1) }
     } else if p.factor > 1.0 {
         p.scene = sheet(small_w, small_h, sultan.gl.FORM_RGBA8, sultan.gl.SHARP, sultan.gl.FORM_DEPTH_STENCIL, samples)
@@ -182,6 +190,22 @@ priv fn Picture.build(mut p: Picture, mut s: sultan.stage.Stage) needs { sultan.
     } else {
         p.scene = sheet(w, h, fine, sultan.gl.SMOOTH, sultan.gl.FORM_DEPTH_STENCIL, samples)
     }
+}
+
+priv fn Picture.build(mut p: Picture, mut s: sultan.stage.Stage) needs { sultan.gl.Gl } {
+    p.stale = false
+    p.kept = .None
+    for i in 0..2u64 { p.past[i].drop() }
+    p.bright.drop()
+    p.across.drop()
+    p.down.drop()
+    p.graded.drop()
+    p.fresh = true
+    let w = p.wide
+    let h = p.high
+    let fine = sultan.gl.FORM_RGBA16F
+    p.size()
+    if p.gather { for i in 0..2u64 { p.past[i] = sheet(w, h, fine, sultan.gl.SMOOTH, 0, 1) } }
     if p.glows() {
         let half_w = part(w, 0.5)
         let half_h = part(h, 0.5)
@@ -345,7 +369,7 @@ priv fn Picture.cover(p: Picture) needs { sultan.gl.Gl } {
 /// Whether everything is made that a frame needs.
 pub fn Picture.ready(mut p: Picture, mut s: sultan.stage.Stage) -> bool needs { sultan.gl.Gl } {
     if p.wide == 0 || p.high == 0 { return false }
-    if p.stale { p.build(mut s) }
+    p.prepare(mut s)
     p.steps(mut s) is .Some(_)
 }
 
@@ -353,7 +377,7 @@ pub fn Picture.ready(mut p: Picture, mut s: sultan.stage.Stage) -> bool needs { 
 /// Without `airy` neither weather nor hour lies over it.
 pub fn Picture.show(mut p: Picture, mut s: sultan.stage.Stage, air: sultan.air.Air, sky: [f64; 4], airy: bool) -> bool needs { sultan.gl.Gl } {
     if p.wide == 0 || p.high == 0 { return false }
-    if p.stale { p.build(mut s) }
+    p.prepare(mut s)
     let .Some(steps) = p.steps(mut s) else { return false }
 
     let plain = s.eye.projection
@@ -412,7 +436,7 @@ pub fn Picture.show(mut p: Picture, mut s: sultan.stage.Stage, air: sultan.air.A
         at = p.enlarged.color
     }
     if p.gather || p.factor > 1.0 {
-        let stops = if !p.gather { 0.2 } else if p.factor > 1.0 { 0.35 } else { 0.9 }
+        let stops = if !p.gather { 0.2 } else { 0.9 - 0.55 * sultan.number.min(1.0, (p.factor - 1.0) / 0.3) }
         p.begin(mut s, steps.sharpen, p.sharp.target, p.wide, p.high)
         s.show(steps.sharpen, "textureSampler", at)
         s.send(steps.sharpen, "con", four(std.f64.pow(2.0, -stops), 0.0, 0.0, 0.0))
@@ -550,7 +574,8 @@ priv fn Picture.shaken(mut p: Picture, eye: sultan.stage.Eye) -> sultan.space.Ma
     if p.last is .Some(last) {
         p.moved = false
         for i in 0..16u64 { if plain[i] != last[i] { p.moved = true } }
-        if invert(multiply(view, projection)) is .Some(out) {
+        // at rest every pixel finds its own past in place
+        if !p.moved { found = true } else if invert(multiply(view, projection)) is .Some(out) {
             let back = multiply(out, last)
             for i in 0..16u64 { p.back[i] = back[i].to_f32() }
             found = true

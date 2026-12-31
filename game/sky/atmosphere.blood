@@ -239,7 +239,8 @@ pub fn Atmosphere.mirror(a: Atmosphere, mut s: sultan.stage.Stage, mesh: u64) {
 pub fn Atmosphere.snow_at(a: Atmosphere, x: f64, z: f64) -> f64 { a.climate.snow_at(x, z) }
 
 /// Simpler waves and shadow edges for slow computers. `detail` is 0 for High, 1 for Medium and 2 for Low.
-pub fn Atmosphere.set_detail(mut a: Atmosphere, mut s: sultan.stage.Stage, detail: u64) {
+/// So is `built`, the detail of what is part of the shaders, see Tuner.
+pub fn Atmosphere.set_detail(mut a: Atmosphere, mut s: sultan.stage.Stage, detail: u64, built: u64) {
     let fine = if detail == 2 { 0.0 } else { 1.0 }
     s.materials[a.sea].number("fine", fine)
     s.materials[a.land].number("scFine", fine)
@@ -247,11 +248,11 @@ pub fn Atmosphere.set_detail(mut a: Atmosphere, mut s: sultan.stage.Stage, detai
     a.mirror.wanted = detail != 2
     a.weather.set_detail(mut s, detail)
     a.air.looks = if detail == 0 { 9.0 } else if detail == 1 { 6.0 } else { 0.0 }
-    s.shadows.soft = detail != 2
+    s.shadows.soft = built != 2
     s.shadows.breadth = SOFTNESS
     s.shadows.penumbra = 0.3
     s.shadows.darkness = 0.22
-    s.shadows.quality = if detail == 0 { 1 } else { 2 }
+    s.shadows.quality = if built == 0 { 1 } else { 2 }
     s.shadows.stale = true
 }
 

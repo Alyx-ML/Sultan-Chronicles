@@ -8,6 +8,8 @@ const NOT_SMOOTH: f64 = 55.0
 /// At or above this it may try for more. Screens that refresh 60 times a second never show much higher.
 const SMOOTH: f64 = 57.0
 const WINDOW: f64 = 1500.0
+/// Frames this many times longer than the others are hitches: a busy day in the game or a save, which no graphics setting would cure.
+const HITCH: f64 = 2.5
 /// When the graphics card is busy for less than this share of a frame, a slow game is not its fault.
 const IDLE: f64 = 0.55
 /// How long the card may take for a frame at 60 a second, with a little to spare.
@@ -23,8 +25,10 @@ pub struct Tuner {
     pub choice: sultan.settings.Choice
     steps: Vec<sultan.settings.Graphics>
     at: u64
-    frames: f64
+    times: Vec<f64>
     elapsed: f64
+    /// Windows in a row that were too slow.
+    slow: u64
     /// Time to let the picture settle before judging it: loading and changes cause slow frames of their own.
     settle: f64
     smooth_for: f64
@@ -38,6 +42,9 @@ pub struct Tuner {
     hardest: f64
     /// Set when the picture has to be made anew; whoever does so clears it.
     pub changed: bool
+    /// The detail that the shaders of the map are made for. Until new ones are there everything they draw is missing, so when the
+    /// game changes the detail by itself they wait until a menu is open or for the next visit.
+    pub built: sultan.settings.Detail
 }
 
 /// `settled` is where Automatic ended up last time.
@@ -45,7 +52,8 @@ pub fn Tuner.new(choice: sultan.settings.Choice, settled: str) -> Tuner {
     let steps = sultan.settings.ladder_of(choice)
     let at = 0u64
     for i in 0..steps.len() { if steps[i].name() == settled { at = i } }
-    Tuner { choice, steps, at, frames: 0.0, elapsed: 0.0, settle: 3000.0, smooth_for: 0.0, patience: 8000.0, climbed: false, worked: 0.0, timed: 0.0, hardest: 0.0, changed: true }
+    let built = steps[at].detail
+    Tuner { choice, steps, at, built, times: [], elapsed: 0.0, slow: 0, settle: 3000.0, smooth_for: 0.0, patience: 8000.0, climbed: false, worked: 0.0, timed: 0.0, hardest: 0.0, changed: true }
 }
 
 pub fn Tuner.state(t: Tuner) -> sultan.settings.Graphics { t.steps[t.at] }
@@ -54,9 +62,11 @@ pub fn Tuner.state(t: Tuner) -> sultan.settings.Graphics { t.steps[t.at] }
 pub fn Tuner.free(t: Tuner) -> bool { t.steps.len() > 1 }
 
 pub fn Tuner.choose(mut t: Tuner, choice: sultan.settings.Choice) {
+    let before = t.state()
     t.choice = choice
     t.steps = sultan.settings.ladder_of(choice)
-    t.at = 0 // a new choice starts with the best it allows
+    t.at = sultan.settings.nearest(t.steps, before)
+    t.built = t.state().detail
     t.patience = 8000.0
     t.climbed = false
     t.apply()
@@ -64,13 +74,28 @@ pub fn Tuner.choose(mut t: Tuner, choice: sultan.settings.Choice) {
 
 priv fn Tuner.apply(mut t: Tuner) {
     t.changed = true
-    t.restart(1500.0)
+    t.restart(1000.0)
+}
+
+/// Frames a second, without the hitches.
+priv fn pace(times: [f64]) -> f64 {
+    let sum = 0.0
+    for ms in times { sum += ms }
+    let most = sum / times.len().to_f64() * HITCH
+    let even = 0.0
+    let n: f64 = 0.0
+    for ms in times { if ms <= most {
+        even += ms
+        n += 1.0
+    } }
+    n * 1000.0 / even
 }
 
 priv fn Tuner.restart(mut t: Tuner, settle: f64) {
     t.settle = settle
-    t.frames = 0.0
+    t.times.clear()
     t.elapsed = 0.0
+    t.slow = 0
     t.smooth_for = 0.0
     t.worked = 0.0
     t.timed = 0.0
@@ -86,7 +111,13 @@ priv fn Tuner.above(t: Tuner, work: f64) -> f64 {
 }
 
 /// Called every frame with the time since the last one, not capped. `busy` is how long the card worked, 0 if unknown.
-pub fn Tuner.update(mut t: Tuner, ms: f64, hidden: bool, busy: f64) {
+/// `resting`: a menu covers the game.
+pub fn Tuner.update(mut t: Tuner, ms: f64, hidden: bool, resting: bool, busy: f64) {
+    if resting && t.built != t.state().detail {
+        t.built = t.state().detail
+        t.apply()
+        return
+    }
     if t.steps.len() < 2 { return }
     // a hidden tab or a hitch says nothing about the graphics
     if ms > 400.0 || hidden {
@@ -97,7 +128,7 @@ pub fn Tuner.update(mut t: Tuner, ms: f64, hidden: bool, busy: f64) {
         t.settle -= ms
         return
     }
-    t.frames += 1.0
+    t.times.push(ms)
     t.elapsed += ms
     if busy > 0.0 {
         t.worked += busy
@@ -108,16 +139,18 @@ pub fn Tuner.update(mut t: Tuner, ms: f64, hidden: bool, busy: f64) {
     t.worked = 0.0
     t.timed = 0.0
     t.hardest = sultan.number.max(work ?? 0.0, t.hardest * MEMORY)
-    let rate = t.frames * 1000.0 / t.elapsed
+    let rate = pace(t.times)
     t.smooth_for = if rate >= SMOOTH { t.smooth_for + t.elapsed } else { 0.0 }
-    t.frames = 0.0
+    t.times.clear()
     t.elapsed = 0.0
 
     let last = t.steps.len() - 1
     let held_up = if work is .Some(w) { w > 1000.0 / rate * 0.8 } else { false }
     let doubtful = if t.at > 0 { t.above(t.hardest) > ROOM } else { false }
     let hopeless = if t.at > 0 { t.above(t.hardest) > HOPELESS } else { false }
-    if (rate < TOO_SLOW || rate < NOT_SMOOTH && held_up) && t.at < last {
+    t.slow = if rate < TOO_SLOW || rate < NOT_SMOOTH && held_up { t.slow + 1 } else { 0 }
+    // a short dip passes by itself, only a real struggle is answered at once
+    if (t.slow > 1 || rate < TOO_SLOW * 0.6) && t.at < last {
         // the better step was too much: wait longer before the next try
         if t.climbed { t.patience = sultan.number.min(600000.0, t.patience * 4.0) }
         t.climbed = false

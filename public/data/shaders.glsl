@@ -8689,8 +8689,7 @@ void main(void) {
 	ivec2 mid = ivec2(floor(at)), last = ivec2(sizes.xy) - 1;
 	float enlarged = sizes.z / sizes.x;
 	vec3 sum = vec3(0.0), mean = vec3(0.0), square = vec3(0.0), low = vec3(9.0), high = vec3(-9.0);
-	float total = 0.0, weights = 0.0, closest = 99.0, near = 1.0;
-	vec2 nearAt = vec2(mid) + 0.5;
+	float total = 0.0, weights = 0.0, closest = 99.0;
 	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
 		ivec2 cell = clamp(mid + ivec2(x, y), ivec2(0), last);
 		vec3 c = toLight(texelFetch(textureSampler, cell, 0).rgb);
@@ -8709,16 +8708,19 @@ void main(void) {
 		weights += g;
 		low = min(low, c);
 		high = max(high, c);
-		if (state.x > 0.5) {
-			float depth = texelFetch(depthSampler, cell, 0).r;
-			if (depth < near) { near = depth; nearAt = vec2(cell) + 0.5; }
-		}
 	}
 	vec3 now = clamp(sum / max(total, 0.001), low, high);
 	float trust = max(exp(-1.6 * closest * enlarged * enlarged), 0.04);
 	vec2 from = vUV;
 	if (state.x > 0.5) {
-		// the nearest thing around leads, or the edges of moving shapes would fray
+		// the nearest thing around leads, or the edges of moving shapes would fray. The middle and the corners are enough to find it
+		float near = 1.0;
+		vec2 nearAt = vec2(mid) + 0.5;
+		for (int i = 0; i < 5; i++) {
+			ivec2 cell = clamp(mid + (i == 4 ? ivec2(0) : ivec2((i & 1) * 2 - 1, (i & 2) - 1)), ivec2(0), last);
+			float depth = texelFetch(depthSampler, cell, 0).r;
+			if (depth < near) { near = depth; nearAt = vec2(cell) + 0.5; }
+		}
 		vec2 here = nearAt / sizes.xy;
 		vec4 was = back * vec4(here * 2.0 - 1.0, near * 2.0 - 1.0, 1.0);
 		from += was.xy / was.w * 0.5 + 0.5 - (here - shake / sizes.xy);

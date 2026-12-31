@@ -456,7 +456,7 @@ pub fn Game.frame(mut g: Game, now: f64, hidden: bool) needs { sultan.gl.Gl, sul
     if warming {
         g.height = g.built.warm[0].height()
         g.target_height = g.height
-    } else { g.tuner.update(elapsed, hidden, sultan.gl.Gl.busy()) }
+    } else { g.tuner.update(elapsed, hidden, g.ui.blocked(), sultan.gl.Gl.busy()) }
     if g.tuner.changed { g.apply_graphics() }
     let dt = sultan.number.min(100.0, elapsed)
 
@@ -542,7 +542,12 @@ priv fn Game.apply_graphics(mut g: Game) needs { sultan.gl.Gl, sultan.page.Page 
         .Medium => 1
         .Low => 2
     }
-    g.built.air[0].set_detail(mut g.stage, level)
+    let built: u64 = match g.tuner.built {
+        .High => 0
+        .Medium => 1
+        .Low => 2
+    }
+    g.built.air[0].set_detail(mut g.stage, level, built)
     g.built.meadow[0].set_detail(low)
     g.built.scenery[0].set_detail(low)
     g.built.hamlets[0].set_detail(low)
