@@ -169,6 +169,18 @@ pub struct Crowd {
 @derive(Copy)
 struct Cell { from: u64, count: u64, bounds: sultan.space.Bounds }
 
+/// One small model many thousand times over, such as a tuft of grass, that its shader puts in place by itself.
+pub struct Strewn {
+    /// Five numbers for each copy: `world0` and `born` in the shader.
+    pub buffer: u32
+    /// Those that are drawn.
+    pub runs: Vec<Run>
+}
+
+/// Copies that follow each other.
+@derive(Copy, Eq, Show)
+pub struct Run { pub first: u64, pub count: u64 }
+
 /// What decides which part of the land can be seen, or can throw a shadow into it.
 @derive(Copy, Eq)
 struct Look { view: [f32; 16], wide: f32, high: f32, light: [f64; 3], shade: bool }
@@ -194,6 +206,7 @@ pub struct Mesh {
     /// Which share of the pixels shows it, see fades.blood; none until it first fades.
     pub fade: Option<[f64; 2]>
     pub crowd: Option<Crowd>
+    pub strewn: Option<Strewn>
     /// A simpler model that throws the shadow in its place, or NONE.
     pub shade: u64
     priv layout: u32
@@ -478,7 +491,7 @@ pub fn Stage.mesh_named(s: Stage, name: str) -> Option<u64> {
 pub fn Stage.mesh(mut s: Stage, name: str, geometry: u64, material: u64) -> u64 {
     s.meshes.push(Mesh {
         name: name.clone(), geometry, material, world: sultan.space.identity(), enabled: true, visible: true, visibility: 1.0, alpha_index: sultan.number.INFINITY
-        vertex_alpha: false, casts: false, mirrored: false, shaded: false, grounded: false, always: false, overlay: .None, fade: .None, crowd: .None, shade: NONE, layout: 0, shade_layout: 0
+        vertex_alpha: false, casts: false, mirrored: false, shaded: false, grounded: false, always: false, overlay: .None, fade: .None, crowd: .None, strewn: .None, shade: NONE, layout: 0, shade_layout: 0
     })
     s.meshes.len() - 1
 }
@@ -1184,7 +1197,18 @@ priv fn Stage.draw(mut s: Stage, mesh: u64, pass: Pass, eye: Eye, sight: sultan.
     let wood = s.geometries[geometry].wood
     let from = if s.shadows.shed <= 0.3 { wood } else { 0 }
     let count = (if wood > 0 && s.shadows.shed >= 1.0 { wood } else { s.geometries[geometry].count - from }).to_u32()
-    sultan.gl.Gl.draw(from.to_u32(), count, copies, if s.geometries[geometry].narrow { 1 } else { 0 })
+    let narrow: u32 = if s.geometries[geometry].narrow { 1 } else { 0 }
+    if s.meshes[mesh].strewn is .Some(t) {
+        // WebGL cannot begin with a later copy, but the numbers can be read from there on
+        for r in t.runs {
+            let at = r.first.to_u32() * 20
+            sultan.gl.Gl.attribute(sultan.gl.WORLD, t.buffer, 4, 20, at, 1)
+            sultan.gl.Gl.attribute(sultan.gl.BORN, t.buffer, 1, 20, at + 16, 1)
+            sultan.gl.Gl.draw(from.to_u32(), count, r.count.to_u32(), narrow)
+        }
+        return
+    }
+    sultan.gl.Gl.draw(from.to_u32(), count, copies, narrow)
 }
 
 /// `told` that it knows the numbers already, and only needs the pictures.

@@ -8463,9 +8463,9 @@ void main(void) {
 }
 //@ sultanMeadow.vert
 precision highp float;
-in vec3 position; // place of the tuft in the square (x, z), and which side of its picture this is
-in vec2 uv; // how far up the picture, and a number for the whole tuft
-in vec2 uv2; // two more numbers of its own
+in vec3 position; // which side of the picture this is, and how far up
+in vec4 world0; // of the whole tuft: its place in the square, and two numbers of its own
+in float born; // one more number of the tuft
 uniform mat4 viewProjection;
 uniform vec4 around; // middle of the square, its side, how tall everything stands
 uniform vec2 ahead; // the way the player looks
@@ -8530,8 +8530,9 @@ vec3 scLands(vec2 p) {
 }
 
 void main(void) {
+	vec2 uv = vec2(position.y, born), uv2 = world0.zw;
 	float side = around.z;
-	vec2 root = around.xy + mod(position.xz * side - around.xy + side * 0.5, side) - side * 0.5;
+	vec2 root = around.xy + mod(world0.xy * side - around.xy + side * 0.5, side) - side * 0.5;
 	vec2 at = root;
 	vec2 map = clamp(at / scHalf * 0.5 + 0.5, 0.001, 0.999);
 	vDead = vec2(0.0);
@@ -8589,14 +8590,14 @@ void main(void) {
 	vec3 p = vec3(at.x, 14.0 + textureLod(heights, map, 0.0).r, at.y);
 	float wide = size.x * (0.8 + 0.45 * uv2.y) * smoothstep(0.0, 0.3, stands) * mix(1.0, 0.80, dead);
 	float turned = (uv.y - 0.5) * 0.6;
-	p.xz += position.y * wide * (vec2(ahead.y, -ahead.x) * cos(turned) + ahead * sin(turned));
+	p.xz += position.x * wide * (vec2(ahead.y, -ahead.x) * cos(turned) + ahead * sin(turned));
 	p.x += up * tall * sway * 0.5;
 	// they lean away from the camera, which looks down on them, and so show their whole height
 	p.xz += ahead * up * tall * (0.6 + sway * 0.2);
 	p.y += up * tall;
 	vec4 cell = corn > 0.5 ? vec4(0.5, 0.0, 0.25, 0.20) : vec4(heather > 0.5 ? 0.75 : seeds > 0.5 ? 0.25 : wisps > 0.5 ? 0.5 : 0.0, 0.0, 0.25, 1.0);
 	cell = mix(cell, vec4(kind * 0.25, 0.0, 0.25, 0.5), dead);
-	float across = uv2.y < 0.5 ? position.y : -position.y;
+	float across = uv2.y < 0.5 ? position.x : -position.x;
 	vCell = cell.xy + vec2(0.003) + (cell.zw - 0.006) * vec2(across * 0.5 + 0.5, up);
 	gl_Position = viewProjection * vec4(p, 1.0);
 

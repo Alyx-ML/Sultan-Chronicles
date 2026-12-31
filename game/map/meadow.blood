@@ -1,14 +1,22 @@
-/// Standing grass and corn around the place the player looks at. The same few thousand tufts are laid out anew around the
-/// view in the vertex shader; public/map/meadow.webp says where they grow.
+/// Standing grass and corn around the place the player looks at. One tuft is drawn many thousand times over, and the vertex
+/// shader lays them out around the view; public/map/meadow.webp says where they grow.
 namespace sultan.meadow
 
 /// Side of the square a layer covers, between which heights of the camera it fades away, and the size of its tufts.
 const LAYERS: [[f64; 5]; 3] = [[3300.0, 1000.0, 1700.0, 8.4, 5.2], [1900.0, 650.0, 1050.0, 5.8, 4.3], [950.0, 340.0, 560.0, 3.6, 3.4]]
 const TUFTS: u64 = 270
+/// Tufts are drawn or left out by patches of this many each way, and how many patches there are each way.
+const PATCH: u64 = 18
+const PATCHES: u64 = 15
+const IN_PATCH: u64 = 324
+/// No tuft reaches further than this from its root, whatever the wind and the season: see `tall`, `wide` and `sway` in the shader.
+const REACH: f64 = 48.0
+/// So many numbers of the height map each way are summed up as one.
+const SQUARE: u64 = 8
 /// Width of one step of the height map, in units of the map.
 const STEP: f64 = 20.0
 
-pub struct Meadow { layers: [[u64; 2]; 3], low: bool }
+pub struct Meadow { layers: [[u64; 2]; 3], low: bool, tufts: u32, rough: Rough }
 
 /// To be made after the atmosphere, whose map of the climate it reads.
 pub fn Meadow.new(mut s: sultan.stage.Stage, paints: sultan.paints.Paints, relief: sultan.relief.Relief, cover: u32, climate: u32, trodden: u32) -> Meadow needs { sultan.gl.Gl } {
@@ -29,7 +37,10 @@ pub fn Meadow.new(mut s: sultan.stage.Stage, paints: sultan.paints.Paints, relie
     let plants = s.materials[paints.foliage].picture
     let stalks = s.materials[paints.bare].picture
     let blades = sultan.blades.paint()
-    let tufts = grow(mut s) // all layers are the same tufts
+    // all layers are the same tufts
+    let tufts = sultan.gl.Gl.buffer()
+    sultan.gl.Gl.fill_floats(tufts, 0, sown(), 0)
+    let model = s.shape(tuft(), false)
     let out: [[u64; 2]; 3] = [[0; 2]; 3]
     for i in 0..3u64 {
         let m = sultan.stage.Material.own("SultanMeadow$i", "sultanMeadow")
@@ -46,58 +57,118 @@ pub fn Meadow.new(mut s: sultan.stage.Stage, paints: sultan.paints.Paints, relie
         m.pair("scHalf", half_w, half_h)
         m.set("burnt", [0.0f32; 32])
         let material = s.add_material(move m)
-        let mesh = s.mesh("Meadow$i", tufts, material)
+        let mesh = s.mesh("Meadow$i", model, material)
         s.meshes[mesh].always = true
         s.meshes[mesh].enabled = false
+        s.meshes[mesh].strewn = .Some(sultan.stage.Strewn { buffer: tufts, runs: [sultan.stage.Run { first: 0, count: TUFTS * TUFTS }] })
         out[i] = [mesh, material]
     }
-    Meadow { layers: out, low: false }
+    Meadow { layers: out, low: false, tufts, rough: Rough.of(heights, columns, deep) }
 }
 
-priv fn grow(mut s: sultan.stage.Stage) -> u64 needs { sultan.gl.Gl } {
+/// The numbers of all tufts, patch by patch: place in the square, kind, height, and one more.
+priv fn sown() -> Vec<f32> {
     let dice = sultan.chance.Dice.new(733)
-    let all = TUFTS * TUFTS
-    // room for just as many as there will be: memory that was once taken stays with the page
-    let shape = sultan.shape.Shape { positions: Vec.with_capacity<f32>(all * 12), normals: [], colors: [], uvs: Vec.with_capacity<f32>(all * 8), indices: Vec.with_capacity<u32>(all * 6) }
-    let corners: [[f64; 2]; 4] = [[-1.0, 0.0], [1.0, 0.0], [1.0, 1.0], [-1.0, 1.0]]
+    let out = Vec.filled<f32>(TUFTS * TUFTS * 5, 0.0)
     for j in 0..TUFTS {
         for i in 0..TUFTS {
-            let x = (i.to_f64() + dice.roll()) / TUFTS.to_f64()
-            let z = (j.to_f64() + dice.roll()) / TUFTS.to_f64()
-            let number = dice.roll()
-            let _ = dice.roll()
-            let _ = dice.roll()
-            let base = shape.points()
-            for row31 in corners {
-                let side = row31[0]
-                let up = row31[1]
-                sultan.shape.push3(mut shape.positions, x, side, z)
-                sultan.shape.push2(mut shape.uvs, up, number)
-            }
-            shape.triangle(base, base + 1, base + 2)
-            shape.triangle(base, base + 2, base + 3)
+            let patch = j / PATCH * PATCHES + i / PATCH
+            let at = (patch * IN_PATCH + j % PATCH * PATCH + i % PATCH) * 5
+            out[at] = ((i.to_f64() + dice.roll()) / TUFTS.to_f64()).to_f32()
+            out[at + 1] = ((j.to_f64() + dice.roll()) / TUFTS.to_f64()).to_f32()
+            out[at + 4] = dice.roll().to_f32()
+            out[at + 2] = dice.roll().to_f32()
+            out[at + 3] = dice.roll().to_f32()
         }
     }
-    let geometry = s.shape(shape, false)
-    // the same throws once more, now for the kind and the height
-    let again = sultan.chance.Dice.new(733)
-    let own = move shape.uvs
-    own.clear()
-    for _ in 0..all {
-        for _ in 0..3u64 { let _ = again.roll() }
-        let kind = again.roll()
-        let tall = again.roll()
-        for _ in corners { sultan.shape.push2(mut own, kind, tall) }
+    out
+}
+
+/// The upright picture that every tuft is.
+priv fn tuft() -> sultan.shape.Shape {
+    let shape = sultan.shape.Shape { positions: [], normals: [], colors: [], uvs: [], indices: [] }
+    let corners: [[f64; 2]; 4] = [[-1.0, 0.0], [1.0, 0.0], [1.0, 1.0], [-1.0, 1.0]]
+    for c in corners { sultan.shape.push3(mut shape.positions, c[0], c[1], 0.0) }
+    shape.triangle(0, 1, 2)
+    shape.triangle(0, 2, 3)
+    shape
+}
+
+/// The lowest and the highest ground in squares of the height map.
+struct Rough { columns: u64, rows: u64, wide: u64, low: Vec<f32>, high: Vec<f32> }
+
+priv fn Rough.of(heights: [f32], columns: u64, rows: u64) -> Rough {
+    let wide = (columns + SQUARE - 1) / SQUARE
+    let many = wide * ((rows + SQUARE - 1) / SQUARE)
+    let low = Vec.filled<f32>(many, 100000.0)
+    let high = Vec.filled<f32>(many, -100000.0)
+    for j in 0..rows {
+        for i in 0..columns {
+            let h = heights[j * columns + i]
+            let at = j / SQUARE * wide + i / SQUARE
+            if h < low[at] { low[at] = h }
+            if h > high[at] { high[at] = h }
+        }
     }
-    let more = sultan.gl.Gl.buffer()
-    sultan.gl.Gl.fill_floats(more, 0, own, 0)
-    s.geometries[geometry].uv2s = more
-    geometry
+    Rough { columns, rows, wide, low, high }
+}
+
+/// The squares that a stretch of the map lies in, along one side. Between two numbers the map is read as a mixture of both.
+priv fn squares(from: f64, to: f64, half: f64, many: u64) -> (u64, u64) {
+    let first = std.f64.floor(sultan.number.clamp(from / half * 0.5 + 0.5, 0.001, 0.999) * many.to_f64() - 0.5)
+    let last = std.f64.floor(sultan.number.clamp(to / half * 0.5 + 0.5, 0.001, 0.999) * many.to_f64() - 0.5) + 1.0
+    (sultan.number.max(first, 0.0).to_u64() / SQUARE, sultan.number.min(last, many.to_f64() - 1.0).to_u64() / SQUARE)
+}
+
+/// Where a patch stands along one side: the square moves with the view and what leaves it on one side comes in on the
+/// other, so a patch may lie in two pieces. A piece that ends before it begins is none.
+priv fn pieces(patch: u64, middle: f64, side: f64) -> [[f64; 2]; 2] {
+    let wide = side / PATCHES.to_f64()
+    let from = patch.to_f64() * wide - middle + side * 0.5 - 1.0
+    from -= std.f64.floor(from / side) * side
+    let to = from + wide + 2.0
+    let base = middle - side * 0.5
+    [[base + from, base + sultan.number.min(to, side)], if to > side { [base, base + to - side] } else { [1.0, 0.0] }]
+}
+
+/// The tufts that may be on screen, when the middle of their square is here.
+priv fn Rough.seen(r: Rough, sight: sultan.space.Frustum, x: f64, z: f64, side: f64) -> Vec<sultan.stage.Run> {
+    let runs = Vec.new<sultan.stage.Run>()
+    for j in 0..PATCHES {
+        let deep = pieces(j, z, side)
+        for i in 0..PATCHES {
+            let seen = false
+            for across in pieces(i, x, side) {
+                for down in deep {
+                    if seen || across[1] < across[0] || down[1] < down[0] { continue }
+                    let (left, right) = squares(across[0], across[1], sultan.relief.HALF_W, r.columns)
+                    let (top, bottom) = squares(down[0], down[1], sultan.relief.HALF_H, r.rows)
+                    let low: f32 = 100000.0
+                    let high: f32 = -100000.0
+                    for v in top..=bottom {
+                        for u in left..=right {
+                            if r.low[v * r.wide + u] < low { low = r.low[v * r.wide + u] }
+                            if r.high[v * r.wide + u] > high { high = r.high[v * r.wide + u] }
+                        }
+                    }
+                    let b = sultan.space.Bounds { low: [across[0] - REACH, low.to_f64() + 14.0 - 4.0, down[0] - REACH], high: [across[1] + REACH, high.to_f64() + 14.0 + REACH, down[1] + REACH] }
+                    if sight.sees(b) { seen = true }
+                }
+            }
+            if !seen { continue }
+            let first = (j * PATCHES + i) * IN_PATCH
+            let n = runs.len()
+            if n > 0 && runs[n - 1].first + runs[n - 1].count == first { runs[n - 1].count += IN_PATCH } else { runs.push(sultan.stage.Run { first, count: IN_PATCH }) }
+        }
+    }
+    runs
 }
 
 pub fn Meadow.set_detail(mut m: Meadow, low: bool) { m.low = low }
 
+/// To be called once the camera stands where it will for this picture.
 pub fn Meadow.update(m: Meadow, mut s: sultan.stage.Stage, time: f64, view: sultan.heading.View, look: sultan.country.Look) {
+    let sight = s.eye.sight().frustum()
     for i in 0..3u64 {
         let row30 = m.layers[i]
         let mesh = row30[0]
@@ -107,7 +178,10 @@ pub fn Meadow.update(m: Meadow, mut s: sultan.stage.Stage, time: f64, view: sult
         s.meshes[mesh].enabled = stands > 0.0
         if stands == 0.0 { continue }
         // the view reaches further ahead than behind
-        s.materials[at].four("around", [view.focus[0] + view.ahead[0] * side * 0.14, view.focus[1] + view.ahead[1] * side * 0.14, side, stands])
+        let x = view.focus[0] + view.ahead[0] * side * 0.14
+        let z = view.focus[1] + view.ahead[1] * side * 0.14
+        s.meshes[mesh].strewn = .Some(sultan.stage.Strewn { buffer: m.tufts, runs: m.rough.seen(sight, x, z, side) })
+        s.materials[at].four("around", [x, z, side, stands])
         s.materials[at].pair("ahead", view.ahead[0], view.ahead[1])
         s.materials[at].four("scSeason", look.season)
         s.materials[at].four("scSun", look.sun)
