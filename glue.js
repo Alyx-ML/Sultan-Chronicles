@@ -138,6 +138,7 @@ const extension = (...names) => gl && names.map((name) => gl.getExtension(name))
 const parallel = extension("KHR_parallel_shader_compile");
 const slanted = extension("EXT_texture_filter_anisotropic");
 const halfFloats = extension("EXT_color_buffer_float", "EXT_color_buffer_half_float");
+const clamps = extension("EXT_depth_clamp");
 const timer = extension("EXT_disjoint_timer_query_webgl2");
 extension("OES_texture_float_linear");
 const finest = slanted ? gl.getParameter(slanted.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 1;
@@ -157,7 +158,7 @@ const FORMS = gl && [
 	[gl.RGBA32F, gl.RGBA, gl.FLOAT],
 	[gl.R32F, gl.RED, gl.FLOAT],
 	[gl.RG16F, gl.RG, gl.FLOAT],
-	[gl.DEPTH_COMPONENT32F, gl.DEPTH_COMPONENT, gl.FLOAT],
+	[gl.DEPTH_COMPONENT16, gl.DEPTH_COMPONENT, gl.UNSIGNED_SHORT],
 	[gl.DEPTH_COMPONENT32F, gl.DEPTH_COMPONENT, gl.FLOAT],
 	[gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL, gl.UNSIGNED_INT_24_8],
 	[gl.R8, gl.RED, gl.UNSIGNED_BYTE],
@@ -621,12 +622,14 @@ const graphics = {
 	sc_ability(which) {
 		if (which === 0) return halfFloats ? 1 : 0;
 		if (which === 1) return timer ? 1 : 0;
+		if (which === 4) return clamps ? 1 : 0;
 		if (which === 2) {
 			const fine = halfFloats ? gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) : null;
 			return Math.min(gl.getParameter(gl.MAX_SAMPLES), fine?.[0] ?? 1);
 		}
 		return finest;
 	},
+	sc_clamp(on) { if (on) gl.enable(clamps.DEPTH_CLAMP_EXT); else gl.disable(clamps.DEPTH_CLAMP_EXT); },
 	sc_busy: () => busy,
 };
 
