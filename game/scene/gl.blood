@@ -68,8 +68,11 @@ pub extern service Gl {
     /// `blend` is one of the BLEND_ numbers, `depth` one of the DEPTH_ numbers, `cull` 0 none, 1 the back, 2 the front.
     fn state(blend: u32, depth: u32, writes_depth: u32, writes_color: u32, cull: u32) = "sc_state"
     fn depth_offset(factor: f32, units: f32) = "sc_depth_offset"
-    /// What the card can do: 0 half floats to draw into, 1 the time it takes, 2 most samples, 3 finest slant.
+    /// What the card can do: 0 half floats to draw into, 1 the time it takes, 2 most samples, 3 finest slant,
+    /// 4 keep what lies before the near plane or behind the far one, see `clamp`.
     fn ability(which: u32) -> u32 = "sc_ability"
+    /// What lies before the near plane is drawn as if it lay on it. Only where the card is able to.
+    fn clamp(on: u32) = "sc_clamp"
     /// Milliseconds the card was busy with a recent frame; 0 if it does not tell.
     fn busy() -> f64 = "sc_busy"
 }

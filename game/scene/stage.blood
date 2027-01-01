@@ -67,6 +67,8 @@ pub struct Material {
     pub z_offset: f64
     /// Shows its picture upside down.
     pub turned: bool
+    /// May be turned at any time: one shader does for both ways then, and turning waits for nothing.
+    pub turns: bool
     /// See sultan.shaders.Plugin.
     pub plugins: u32
     /// Words to define besides those that follow from the rest.
@@ -85,7 +87,7 @@ pub fn Material.standard(name: str) -> Material {
     Material {
         name: name.clone(), shader: "", diffuse: sultan.space.ONE, specular: sultan.space.ONE, emissive: sultan.space.ZERO, power: 64.0, alpha: 1.0
         unlit: false, culls: true, picture: 0, bump: 0, cut: -1.0, see_through: false, blended: false, blend: sultan.gl.BLEND_COMBINE
-        depth: sultan.gl.DEPTH_LEQUAL, writes_depth: true, forces_depth: false, z_offset: 0.0, turned: false, plugins: 0, defines: [], values: [], samplers: [], block: 0, dirty: true, words: 0, holes: false, worded: 0
+        depth: sultan.gl.DEPTH_LEQUAL, writes_depth: true, forces_depth: false, z_offset: 0.0, turned: false, turns: false, plugins: 0, defines: [], values: [], samplers: [], block: 0, dirty: true, words: 0, holes: false, worded: 0
     }
 }
 
@@ -278,6 +280,8 @@ pub struct Shadows {
     pub most: f64
     /// Sharp where something touches the ground and softer the further its shadow falls (PCSS). Else all edges are alike.
     pub soft: bool
+    /// Whether the card clamps depths by itself. Else the shader does, and then none of its work can be spared.
+    clamps: bool
     /// Breadth of the sun as its shadows see it, as a share of the shadow map.
     pub breadth: f64
     pub penumbra: f64
@@ -343,7 +347,7 @@ pub fn Stage.new(move library: sultan.shaders.Library) -> Stage needs { sultan.g
         library: move library, geometries: [], materials: [], meshes: [], sun: dark, fill: dark
         eye: Eye { place: sultan.space.ZERO, view: same, projection: same, near: 20.0, far: 300000.0 }
         shadows: Shadows {
-            on: false, size: 2048, darkness: 0.38, bias: 0.003, normal_bias: 0.01, far: 300000.0, least: 0.0, most: 1.0, soft: false, breadth: 0.1, penumbra: 1.0, stale: true, lambda: 0.7, overlap: 0.1, steady: false, quality: 0, shed: 0.0
+            on: false, size: 2048, darkness: 0.38, bias: 0.003, normal_bias: 0.01, far: 300000.0, least: 0.0, most: 1.0, soft: false, clamps: sultan.gl.Gl.ability(4) != 0, breadth: 0.1, penumbra: 1.0, stale: true, lambda: 0.7, overlap: 0.1, steady: false, quality: 0, shed: 0.0
             texture: 0, depths: 0, targets: [], spans: [[1.0; 3]; 4], matrices: [same, same, same, same], ends: [0.0; 4], lengths: [0.0; 4]
         }
         waiting: 0, only: [], rehearsal: .None, programs: [], pass: 0, bound: (NONE, NONE), known: Map.new<str, u64>(), marked: Map.new<u64, u64>(), held: [], by_numbers: Map.new<u64, u64>(), by_name: Map.new<u32, u64>(), scene_block: sultan.gl.Gl.buffer(), light_blocks: [sultan.gl.Gl.buffer(), sultan.gl.Gl.buffer()], scratch: []
@@ -727,8 +731,9 @@ priv fn Stage.wants(s: Stage, mesh: u64, pass: Pass) -> (str, Vec<str>, u32) {
     if pass == .Shadow || pass == .Depth {
         let cut = k.cut >= 0.0 && k.picture != 0
         if pass == .Shadow {
-            for w in ["SM_LIGHTTYPE_DIRECTIONALLIGHT", "SM_FLOAT 1", "SM_ESM 0", "SM_DEPTHTEXTURE 1", "SM_DIRECTIONINLIGHTDATA 1", "SM_USEDISTANCE 0", "SM_SOFTTRANSPARENTSHADOW 0", "SCSHED"] { d.push(w.clone()) }
-            d.push(if s.shadows.soft { "SM_DEPTHCLAMP 0" } else { "SM_DEPTHCLAMP 1" })
+            for w in ["SM_LIGHTTYPE_DIRECTIONALLIGHT", "SM_ESM 0", "SM_DEPTHTEXTURE 1", "SM_DIRECTIONINLIGHTDATA 1", "SM_USEDISTANCE 0", "SM_SOFTTRANSPARENTSHADOW 0", "SCSHED"] { d.push(w.clone()) }
+            d.push(if s.shadows.soft { "SM_FLOAT 1" } else { "SM_FLOAT 2" })
+            d.push(if s.shadows.soft { "SM_DEPTHCLAMP 0" } else if s.shadows.clamps { "SM_DEPTHCLAMP 2" } else { "SM_DEPTHCLAMP 1" })
             d.push(if g.normals != 0 { "SM_NORMALBIAS 1" } else { "SM_NORMALBIAS 0" })
             if g.normals != 0 { d.push("NORMAL") }
         }
@@ -755,7 +760,7 @@ priv fn Stage.wants(s: Stage, mesh: u64, pass: Pass) -> (str, Vec<str>, u32) {
     for w in k.defines { d.push(w.clone()) }
     if k.picture != 0 && g.uvs != 0 {
         d.push("DIFFUSE")
-        d.push(if k.turned { "DIFFUSEDIRECTUV 0" } else { "DIFFUSEDIRECTUV 1" })
+        d.push(if k.turned || k.turns { "DIFFUSEDIRECTUV 0" } else { "DIFFUSEDIRECTUV 1" })
         d.push("MAINUV1")
         if k.cut >= 0.0 { d.push("ALPHATEST") }
         if k.see_through { d.push("ALPHAFROMDIFFUSE") }
@@ -800,7 +805,7 @@ priv fn Stage.mark(s: Stage, mesh: u64, pass: Pass) -> u64 {
     let dyed = false
     if m.crowd is .Some(c) { dyed = c.color_buffer != 0 }
     for yes in [
-        m.crowd is .Some(_), dyed, g.normals != 0, g.uvs != 0, g.uv2s != 0, g.colors != 0, m.vertex_alpha, k.cut >= 0.0, k.picture != 0, k.bump != 0, k.turned, k.see_through, k.unlit
+        m.crowd is .Some(_), dyed, g.normals != 0, g.uvs != 0, g.uv2s != 0, g.colors != 0, m.vertex_alpha, k.cut >= 0.0, k.picture != 0, k.bump != 0, k.turned || k.turns, k.see_through, k.unlit
         s.transparent(mesh), s.sun.on, s.fill.on, s.shadows.on && m.shaded, s.shadows.soft, s.shadows.overlap == 0.0, s.shadows.quality == 1, s.shadows.quality == 2,
     ] { bits = bits * 2 + (if yes { 1 } else { 0 }) }
     let h = stir(stir(1, bits, FIRST), s.plugins_of(mesh).to_u64(), FIRST)
@@ -1479,6 +1484,8 @@ pub fn Stage.cast(mut s: Stage) needs { sultan.gl.Gl } {
         }
     }
     let views = s.shadows.fit(s.eye, s.sun.direction, casters)
+    let clamped = s.shadows.clamps && !s.shadows.soft
+    if clamped { sultan.gl.Gl.clamp(1) }
     for c in 0..CASCADES {
         sultan.gl.Gl.use_target(s.shadows.targets[c], across, across)
         sultan.gl.Gl.state(sultan.gl.BLEND_NONE, sultan.gl.DEPTH_LEQUAL, 1, 1, 1)
@@ -1493,6 +1500,7 @@ pub fn Stage.cast(mut s: Stage) needs { sultan.gl.Gl } {
             if s.casts_into_slice(i, b, c) && s.shows(i, sight) { s.draw(i, .Shadow, views[c], whole) }
         }
     }
+    if clamped { sultan.gl.Gl.clamp(0) }
 }
 
 // ---- pointing ------------------------------------------------------------------------------------------------------

@@ -261,6 +261,7 @@ priv fn Names.letter(mut n: Names, mut s: sultan.stage.Stage, relief: sultan.rel
         m.writes_depth = false
         m.culls = false
         m.see_through = true
+        m.turns = true
         n.plates[r].material = s.add_material(move m)
         n.plates[r].mesh = s.mesh("RealmName_$r", geometry, n.plates[r].material)
         s.meshes[n.plates[r].mesh].alpha_index = 999.0

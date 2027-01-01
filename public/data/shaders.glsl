@@ -2236,9 +2236,10 @@ float computeShadowWithPCSS64(vec4 vPositionFromLight,float depthMetric,sampler2
 #define inline
 float computeShadowWithCSMPCSS16(float layer,vec4 vPositionFromLight,float depthMetric,highp sampler2DArray depthSampler,highp sampler2DArrayShadow shadowSampler,float shadowMapSizeInverse,float lightSizeUV,float darkness,float frustumEdgeFalloff,vec2 lightSizeUVCorrection,float depthCorrection,float penumbraDarkness)
 {return computeShadowWithCSMPCSS(layer,vPositionFromLight,depthMetric,depthSampler,shadowSampler,shadowMapSizeInverse,lightSizeUV,darkness,frustumEdgeFalloff,16,16,lightSizeUVCorrection,depthCorrection,penumbraDarkness);}
+// 16 looks, not 32: the steps between frames fill in the rest
 #define inline
 float computeShadowWithCSMPCSS32(float layer,vec4 vPositionFromLight,float depthMetric,highp sampler2DArray depthSampler,highp sampler2DArrayShadow shadowSampler,float shadowMapSizeInverse,float lightSizeUV,float darkness,float frustumEdgeFalloff,vec2 lightSizeUVCorrection,float depthCorrection,float penumbraDarkness)
-{return computeShadowWithCSMPCSS(layer,vPositionFromLight,depthMetric,depthSampler,shadowSampler,shadowMapSizeInverse,lightSizeUV,darkness,frustumEdgeFalloff,16,32,lightSizeUVCorrection,depthCorrection,penumbraDarkness);}
+{return computeShadowWithCSMPCSS(layer,vPositionFromLight,depthMetric,depthSampler,shadowSampler,shadowMapSizeInverse,lightSizeUV,darkness,frustumEdgeFalloff,16,16,lightSizeUVCorrection,depthCorrection,penumbraDarkness);}
 #define inline
 float computeShadowWithCSMPCSS64(float layer,vec4 vPositionFromLight,float depthMetric,highp sampler2DArray depthSampler,highp sampler2DArrayShadow shadowSampler,float shadowMapSizeInverse,float lightSizeUV,float darkness,float frustumEdgeFalloff,vec2 lightSizeUVCorrection,float depthCorrection,float penumbraDarkness)
 {return computeShadowWithCSMPCSS(layer,vPositionFromLight,depthMetric,depthSampler,shadowSampler,shadowMapSizeInverse,lightSizeUV,darkness,frustumEdgeFalloff,32,64,lightSizeUVCorrection,depthCorrection,penumbraDarkness);}
@@ -5208,6 +5209,8 @@ gl_Position.z+=biasAndScaleSM.x*gl_Position.w*BIASFACTOR;
 #endif
 #if defined(SM_DEPTHCLAMP) && SM_DEPTHCLAMP==1
 zSM=gl_Position.z;gl_Position.z=0.0;
+#elif SM_DEPTHCLAMP==2
+gl_Position.z+=2.0*biasAndScaleSM.x*gl_Position.w; // the card clamps what is left
 #elif SM_USEDISTANCE==0
 #ifdef USE_REVERSE_DEPTHBUFFER
 vDepthMetricSM=(-gl_Position.z+depthValuesSM.x)/depthValuesSM.y+biasAndScaleSM.x;
@@ -5379,7 +5382,9 @@ depthSM=(length(vPositionWSM-lightDataSM)+depthValuesSM.x)/depthValuesSM.y+biasA
 #if SM_ESM==1
 depthSM=clamp(exp(-min(87.,biasAndScaleSM.z*depthSM)),0.,1.);
 #endif
-#if SM_FLOAT==1
+#if SM_FLOAT==2
+// the depth the card keeps by itself is all that is needed
+#elif SM_FLOAT==1
 glFragColor=vec4(depthSM,1.0,1.0,1.0);
 #else
 glFragColor=pack(depthSM);
@@ -5838,9 +5843,31 @@ float rand=getRand(gl_FragCoord.xy*vInverseScreenSize);float dither=mix(-ditherI
 #define CUSTOM_IMAGEPROCESSINGFUNCTIONS_UPDATERESULT_ATEND
 return result;}
 #define CUSTOM_FRAGMENT_DEFINITIONS
+#ifdef SHARPENS
+float AMax3F1(float x,float y,float z) {return max(x,max(y,z));}
+vec3 AMax3F3(vec3 x,vec3 y,vec3 z) {return max(x,max(y,z));}
+float AMin3F1(float x,float y,float z) {return min(x,min(y,z));}
+vec3 AMin3F3(vec3 x,vec3 y,vec3 z) {return min(x,min(y,z));}
+float APrxLoRcpF1(float a) {return uintBitsToFloat(0x7ef07ebbu-floatBitsToUint(a));}
+float APrxMedRcpF1(float a) {float b=uintBitsToFloat(0x7ef19fffu-floatBitsToUint(a));return b*(-b*a+2.0);}
+float APrxLoRsqF1(float a) {return uintBitsToFloat(0x5f347d74u-(floatBitsToUint(a)>>1u));}
+
+#define FSR_RCAS_LIMIT (0.25-(1.0/16.0))
+uniform vec4 con;vec3 FsrRcasLoadF(ivec2 p) {return texelFetch(textureSampler,clamp(p,ivec2(0),textureSize(textureSampler,0)-ivec2(1)),0).rgb;}
+vec3 sharpened() {ivec2 sp=ivec2(gl_FragCoord.xy);vec3 b=FsrRcasLoadF(sp+ivec2( 0,-1));vec3 d=FsrRcasLoadF(sp+ivec2(-1, 0));vec3 e=FsrRcasLoadF(sp);vec3 f=FsrRcasLoadF(sp+ivec2( 1, 0));vec3 h=FsrRcasLoadF(sp+ivec2( 0, 1));float bR=b.r; float bG=b.g; float bB=b.b;float dR=d.r; float dG=d.g; float dB=d.b;float eR=e.r; float eG=e.g; float eB=e.b;float fR=f.r; float fG=f.g; float fB=f.b;float hR=h.r; float hG=h.g; float hB=h.b;float bL=bB*0.5+(bR*0.5+bG);float dL=dB*0.5+(dR*0.5+dG);float eL=eB*0.5+(eR*0.5+eG);float fL=fB*0.5+(fR*0.5+fG);float hL=hB*0.5+(hR*0.5+hG);float nz=0.25*bL+0.25*dL+0.25*fL+0.25*hL-eL;nz=clamp(abs(nz)*APrxMedRcpF1(AMax3F1(AMax3F1(bL,dL,eL),fL,hL)-AMin3F1(AMin3F1(bL,dL,eL),fL,hL)),0.0,1.0);nz=-0.5*nz+1.0;float mn4R=min(AMin3F1(bR,dR,fR),hR);float mn4G=min(AMin3F1(bG,dG,fG),hG);float mn4B=min(AMin3F1(bB,dB,fB),hB);float mx4R=max(AMax3F1(bR,dR,fR),hR);float mx4G=max(AMax3F1(bG,dG,fG),hG);float mx4B=max(AMax3F1(bB,dB,fB),hB);vec2 peakC=vec2(1.0,-1.0*4.0);float hitMinR=min(mn4R,eR)*(1.0/(4.0*mx4R));float hitMinG=min(mn4G,eG)*(1.0/(4.0*mx4G));float hitMinB=min(mn4B,eB)*(1.0/(4.0*mx4B));float hitMaxR=(peakC.x-max(mx4R,eR))*(1.0/(4.0*mn4R+peakC.y));float hitMaxG=(peakC.x-max(mx4G,eG))*(1.0/(4.0*mn4G+peakC.y));float hitMaxB=(peakC.x-max(mx4B,eB))*(1.0/(4.0*mn4B+peakC.y));float lobeR=max(-hitMinR,hitMaxR);float lobeG=max(-hitMinG,hitMaxG);float lobeB=max(-hitMinB,hitMaxB);float lobe=max(-FSR_RCAS_LIMIT,min(AMax3F1(lobeR,lobeG,lobeB),0.0))*con.x;
+#ifdef FSR_RCAS_DENOISE
+lobe*=nz;
+#endif
+float rcpL=APrxMedRcpF1(4.0*lobe+1.0);float pixR=(lobe*bR+lobe*dR+lobe*hR+lobe*fR+eR)*rcpL;float pixG=(lobe*bG+lobe*dG+lobe*hG+lobe*fG+eG)*rcpL;float pixB=(lobe*bB+lobe*dB+lobe*hB+lobe*fB+eB)*rcpL;return vec3(pixR,pixG,pixB);}
+#endif
 layout(location = 0) out vec4 glFragColor;
 void main(void)
-{vec4 result=texture(textureSampler,vUV);
+{
+#ifdef SHARPENS
+vec4 result=vec4(sharpened(),1.0);
+#else
+vec4 result=texture(textureSampler,vUV);
+#endif
 #ifdef GLOWS
 result.rgb+=texture(bloomBlur,vUV).rgb*bloomWeight;
 #endif
@@ -5987,23 +6014,6 @@ FsrEasuTapF(aC,aW,vec2( 0.0, 2.0)-pp,dir,len2,lob,clp,vec3(zzonR.w,zzonG.w,zzonB
 return min(max4,max(min4,aC*vec3(1.0/aW)));}
 layout(location = 0) out vec4 glFragColor;
 void main() {ivec2 ip=ivec2(gl_FragCoord.xy);vec3 pix=FsrEasuF(ip,con0,con1,con2,con3);glFragColor=vec4(pix,1.0);}
-//@ fsr1Sharpen.frag
-float AMax3F1(float x,float y,float z) {return max(x,max(y,z));}
-vec3 AMax3F3(vec3 x,vec3 y,vec3 z) {return max(x,max(y,z));}
-float AMin3F1(float x,float y,float z) {return min(x,min(y,z));}
-vec3 AMin3F3(vec3 x,vec3 y,vec3 z) {return min(x,min(y,z));}
-float APrxLoRcpF1(float a) {return uintBitsToFloat(0x7ef07ebbu-floatBitsToUint(a));}
-float APrxMedRcpF1(float a) {float b=uintBitsToFloat(0x7ef19fffu-floatBitsToUint(a));return b*(-b*a+2.0);}
-float APrxLoRsqF1(float a) {return uintBitsToFloat(0x5f347d74u-(floatBitsToUint(a)>>1u));}
-
-#define FSR_RCAS_LIMIT (0.25-(1.0/16.0))
-uniform sampler2D textureSampler;in vec2 vUV;uniform vec4 con;vec3 FsrRcasLoadF(ivec2 p) {return texelFetch(textureSampler,clamp(p,ivec2(0),textureSize(textureSampler,0)-ivec2(1)),0).rgb;}
-layout(location = 0) out vec4 glFragColor;
-void main() {ivec2 sp=ivec2(gl_FragCoord.xy);vec3 b=FsrRcasLoadF(sp+ivec2( 0,-1));vec3 d=FsrRcasLoadF(sp+ivec2(-1, 0));vec3 e=FsrRcasLoadF(sp);vec3 f=FsrRcasLoadF(sp+ivec2( 1, 0));vec3 h=FsrRcasLoadF(sp+ivec2( 0, 1));float bR=b.r; float bG=b.g; float bB=b.b;float dR=d.r; float dG=d.g; float dB=d.b;float eR=e.r; float eG=e.g; float eB=e.b;float fR=f.r; float fG=f.g; float fB=f.b;float hR=h.r; float hG=h.g; float hB=h.b;float bL=bB*0.5+(bR*0.5+bG);float dL=dB*0.5+(dR*0.5+dG);float eL=eB*0.5+(eR*0.5+eG);float fL=fB*0.5+(fR*0.5+fG);float hL=hB*0.5+(hR*0.5+hG);float nz=0.25*bL+0.25*dL+0.25*fL+0.25*hL-eL;nz=clamp(abs(nz)*APrxMedRcpF1(AMax3F1(AMax3F1(bL,dL,eL),fL,hL)-AMin3F1(AMin3F1(bL,dL,eL),fL,hL)),0.0,1.0);nz=-0.5*nz+1.0;float mn4R=min(AMin3F1(bR,dR,fR),hR);float mn4G=min(AMin3F1(bG,dG,fG),hG);float mn4B=min(AMin3F1(bB,dB,fB),hB);float mx4R=max(AMax3F1(bR,dR,fR),hR);float mx4G=max(AMax3F1(bG,dG,fG),hG);float mx4B=max(AMax3F1(bB,dB,fB),hB);vec2 peakC=vec2(1.0,-1.0*4.0);float hitMinR=min(mn4R,eR)*(1.0/(4.0*mx4R));float hitMinG=min(mn4G,eG)*(1.0/(4.0*mx4G));float hitMinB=min(mn4B,eB)*(1.0/(4.0*mx4B));float hitMaxR=(peakC.x-max(mx4R,eR))*(1.0/(4.0*mn4R+peakC.y));float hitMaxG=(peakC.x-max(mx4G,eG))*(1.0/(4.0*mn4G+peakC.y));float hitMaxB=(peakC.x-max(mx4B,eB))*(1.0/(4.0*mn4B+peakC.y));float lobeR=max(-hitMinR,hitMaxR);float lobeG=max(-hitMinG,hitMaxG);float lobeB=max(-hitMinB,hitMaxB);float lobe=max(-FSR_RCAS_LIMIT,min(AMax3F1(lobeR,lobeG,lobeB),0.0))*con.x;
-#ifdef FSR_RCAS_DENOISE
-lobe*=nz;
-#endif
-float rcpL=APrxMedRcpF1(4.0*lobe+1.0);float pixR=(lobe*bR+lobe*dR+lobe*hR+lobe*fR+eR)*rcpL;float pixG=(lobe*bG+lobe*dG+lobe*hG+lobe*fG+eG)*rcpL;float pixB=(lobe*bB+lobe*dB+lobe*hB+lobe*fB+eB)*rcpL;glFragColor=vec4(pixR,pixG,pixB,1.0);}
 //@ layer.vert
 in vec2 position;uniform vec2 scale;uniform vec2 offset;uniform mat4 textureMatrix;out vec2 vUV;const vec2 madd=vec2(0.5,0.5);
 #define CUSTOM_VERTEX_DEFINITIONS
@@ -9234,6 +9244,8 @@ gl_Position.z+=biasAndScaleSM.x*gl_Position.w*BIASFACTOR;
 #endif
 #if defined(SM_DEPTHCLAMP) && SM_DEPTHCLAMP==1
 zSM=gl_Position.z;gl_Position.z=0.0;
+#elif SM_DEPTHCLAMP==2
+gl_Position.z+=2.0*biasAndScaleSM.x*gl_Position.w; // the card clamps what is left
 #elif SM_USEDISTANCE==0
 #ifdef USE_REVERSE_DEPTHBUFFER
 vDepthMetricSM=(-gl_Position.z+depthValuesSM.x)/depthValuesSM.y+biasAndScaleSM.x;
@@ -9417,7 +9429,9 @@ depthSM=(length(vPositionWSM-lightDataSM)+depthValuesSM.x)/depthValuesSM.y+biasA
 #if SM_ESM==1
 depthSM=clamp(exp(-min(87.,biasAndScaleSM.z*depthSM)),0.,1.);
 #endif
-#if SM_FLOAT==1
+#if SM_FLOAT==2
+// the depth the card keeps by itself is all that is needed
+#elif SM_FLOAT==1
 glFragColor=vec4(depthSM,1.0,1.0,1.0);
 #else
 glFragColor=pack(depthSM);
