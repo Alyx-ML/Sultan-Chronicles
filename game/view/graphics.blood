@@ -25,6 +25,10 @@ pub struct Tuner {
     pub choice: sultan.settings.Choice
     steps: Vec<sultan.settings.Graphics>
     at: u64
+    /// See least_factor; 0 until the size of the window is known.
+    least: f64
+    /// Where Automatic ended up last time.
+    settled: str
     times: Vec<f64>
     elapsed: f64
     /// Windows in a row that were too slow.
@@ -47,16 +51,29 @@ pub struct Tuner {
     pub built: sultan.settings.Detail
 }
 
-/// `settled` is where Automatic ended up last time.
+/// `settled` is where Automatic ended up last time. To be followed by `fit`.
 pub fn Tuner.new(choice: sultan.settings.Choice, settled: str) -> Tuner {
-    let steps = sultan.settings.ladder_of(choice)
-    let at = 0u64
-    for i in 0..steps.len() { if steps[i].name() == settled { at = i } }
-    let built = steps[at].detail
-    Tuner { choice, steps, at, built, times: [], elapsed: 0.0, slow: 0, settle: 3000.0, smooth_for: 0.0, patience: 8000.0, climbed: false, worked: 0.0, timed: 0.0, hardest: 0.0, changed: true }
+    let steps = sultan.settings.ladder_of(choice, 1.0)
+    let built = steps[0].detail
+    Tuner { choice, steps, at: 0, least: 0.0, settled: settled.clone(), built, times: [], elapsed: 0.0, slow: 0, settle: 3000.0, smooth_for: 0.0, patience: 8000.0, climbed: false, worked: 0.0, timed: 0.0, hardest: 0.0, changed: true }
 }
 
 pub fn Tuner.state(t: Tuner) -> sultan.settings.Graphics { t.steps[t.at] }
+
+/// To be called whenever the size of the window changes, with its pixels on the screen.
+pub fn Tuner.fit(mut t: Tuner, pixels: f64) {
+    let least = sultan.settings.least_factor(pixels)
+    if least == t.least { return }
+    let first = t.least == 0.0
+    let before = t.state()
+    t.least = least
+    t.steps = sultan.settings.ladder_of(t.choice, least)
+    if first {
+        for i in 0..t.steps.len() { if t.steps[i].name() == t.settled { t.at = i } }
+        t.built = t.state().detail
+    } else if t.at > 0 { t.at = sultan.settings.nearest(t.steps, before) } // the best step stays the best one
+    if first || t.state() != before { t.apply() }
+}
 
 /// Whether the player has left anything to the game.
 pub fn Tuner.free(t: Tuner) -> bool { t.steps.len() > 1 }
@@ -64,7 +81,7 @@ pub fn Tuner.free(t: Tuner) -> bool { t.steps.len() > 1 }
 pub fn Tuner.choose(mut t: Tuner, choice: sultan.settings.Choice) {
     let before = t.state()
     t.choice = choice
-    t.steps = sultan.settings.ladder_of(choice)
+    t.steps = sultan.settings.ladder_of(choice, t.least)
     t.at = sultan.settings.nearest(t.steps, before)
     t.built = t.state().detail
     t.patience = 8000.0

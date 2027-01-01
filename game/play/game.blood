@@ -238,7 +238,10 @@ pub fn Game.resize(mut g: Game, wide: f64, high: f64, dense: f64) {
     g.wide = sultan.number.max(1.0, wide)
     g.high = sultan.number.max(1.0, high)
     g.dense = dense
-    g.picture.resize(std.f64.floor(g.wide * dense).to_u64(), std.f64.floor(g.high * dense).to_u64(), dense)
+    let across = std.f64.floor(g.wide * dense)
+    let down = std.f64.floor(g.high * dense)
+    g.picture.resize(across.to_u64(), down.to_u64(), dense)
+    g.tuner.fit(across * down)
 }
 
 /// Goes on with the building for as long as fits in a frame, so that the loading screen keeps moving.

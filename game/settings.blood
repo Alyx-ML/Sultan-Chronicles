@@ -153,8 +153,16 @@ priv fn ladder() -> Vec<Graphics> {
     ]
 }
 
+/// Full HD. On screens with more pixels than this the eye hardly tells a map that was drawn larger from one that was enlarged,
+/// but the graphics card has two or three times the work.
+const ENOUGH: f64 = 1920.0 * 1080.0
+
+/// How much smaller than a window of so many pixels Automatic draws the map at least. In even steps, so that dragging the edge
+/// of the window does not make the picture anew all the time.
+pub fn least_factor(pixels: f64) -> f64 { sultan.number.clamp(sultan.number.round(std.f64.sqrt(pixels / ENOUGH) * 20.0) / 20.0, 1.0, 2.0) }
+
 /// The steps the game may move along by itself: a single one when the player has decided everything.
-pub fn ladder_of(choice: Choice) -> Vec<Graphics> {
+pub fn ladder_of(choice: Choice, least: f64) -> Vec<Graphics> {
     let steps: Vec<Graphics> = []
     for step in ladder() {
         let detail: Detail = match choice.quality {
@@ -164,7 +172,7 @@ pub fn ladder_of(choice: Choice) -> Vec<Graphics> {
             .High => .High,
         }
         let fixed = choice.upscaling.factor()
-        let next = Graphics { detail, factor: if fixed > 0.0 { fixed } else { step.factor } }
+        let next = Graphics { detail, factor: if fixed > 0.0 { fixed } else { sultan.number.max(step.factor, least) } }
         if !steps.contains(next) { steps.push(next) }
     }
     steps
