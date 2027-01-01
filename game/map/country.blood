@@ -83,8 +83,11 @@ pub fn Country.set_detail(mut c: Country, mut s: sultan.stage.Stage, low: bool) 
     s.materials[c.material].number("fine", if low { 0.0 } else { 1.0 })
 }
 
-/// Where snow lies and what is wet, see climate.blood.
-pub fn Country.set_climate(c: Country, mut s: sultan.stage.Stage, texture: u32) { s.materials[c.material].sample("scClimate", texture) }
+/// Where snow lies and what is wet, see climate.blood, and the clouds, see air.blood.
+pub fn Country.set_climate(c: Country, mut s: sultan.stage.Stage, texture: u32, skies: u32) {
+    s.materials[c.material].sample("scClimate", texture)
+    s.materials[c.material].sample("skies", skies)
+}
 
 /// What the ground shows in this frame. `burnt` has place, reach and freshness of fields that a siege has laid waste.
 pub struct Look { pub season: [f64; 4], pub sun: [f64; 4], pub burnt: [f32; 32], pub ground_step: f64 }

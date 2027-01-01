@@ -48,9 +48,15 @@ pub struct Picture {
     sharp: Sheet
     bright: Sheet
     across: Sheet
+    /// The glow at every few places, see `every`.
+    sparse: Sheet
     down: Sheet
     graded: Sheet
     blur: str
+    /// Pixels from one place at which the glow is worked out to the next.
+    every: u64
+    /// For which time the clouds were drawn.
+    clouded: Option<f64>
     writing: u64
     fresh: bool
     frame: u64
@@ -82,7 +88,7 @@ pub fn Picture.new() -> Picture needs { sultan.gl.Gl } {
     Picture {
         wide: 0, high: 0, dense: 1.0, detail: .High, factor: 1.0, gather: false, samples: 1, quad, corners, stale: true, resized: false
         scene: no_sheet(), aired: no_sheet(), past: [no_sheet(), no_sheet()], enlarged: no_sheet(), sharp: no_sheet(), bright: no_sheet(), across: no_sheet()
-        down: no_sheet(), graded: no_sheet(), blur: "", writing: 0, fresh: true, frame: 0, shake: [0.0, 0.0], last: .None, moved: false
+        sparse: no_sheet(), down: no_sheet(), graded: no_sheet(), blur: "", every: 1, clouded: .None, writing: 0, fresh: true, frame: 0, shake: [0.0, 0.0], last: .None, moved: false
         back: [0.0; 16], curves: color_curves(), tones: .Gt7, kept: .None, kept_tones: .Gt7, table: 0
     }
 }
@@ -198,6 +204,7 @@ priv fn Picture.build(mut p: Picture, mut s: sultan.stage.Stage) needs { sultan.
     for i in 0..2u64 { p.past[i].drop() }
     p.bright.drop()
     p.across.drop()
+    p.sparse.drop()
     p.down.drop()
     p.graded.drop()
     p.fresh = true
@@ -210,13 +217,26 @@ priv fn Picture.build(mut p: Picture, mut s: sultan.stage.Stage) needs { sultan.
         let half_w = part(w, 0.5)
         let half_h = part(h, 0.5)
         p.bright = sheet(half_w, half_h, fine, sultan.gl.SMOOTH, 0, 1)
-        p.across = sheet(half_w, half_h, fine, sultan.gl.SMOOTH, 0, 1)
-        p.down = over(p.bright)
         let kernel = best_kernel(BLOOM_KERNEL * p.dense * 0.5)
+        // three places to the breadth of the bell curve say all there is to say about it
+        p.every = if kernel < 36 { 1 } else { kernel / 18 }
+        p.across = sheet(places(half_w, p.every), half_h, fine, sultan.gl.SMOOTH, 0, 1)
+        p.sparse = sheet(p.across.wide, places(half_h, p.every), fine, sultan.gl.SHARP, 0, 1)
+        p.down = over(p.bright)
         p.blur = "blur$kernel"
         s.library.add("${p.blur}.frag", blur_shader(kernel))
     }
     if p.smooths() { p.graded = sheet(w, h, fine, sultan.gl.SMOOTH, 0, 1) }
+}
+
+/// At how many places the glow is worked out along `long` pixels: every few, one before the first and two after the last.
+priv fn places(long: u64, every: u64) -> u64 { (long - 1) / every + 4 }
+
+/// What takes a pixel of that sheet to its place on the full one, both counted from 0 to 1: a factor and a shift.
+priv fn spread(long: u64, every: u64) -> (f64, f64) {
+    let n = long.to_f64()
+    let e = every.to_f64()
+    (places(long, every).to_f64() * e / n, (0.5 - 1.5 * e) / n)
 }
 
 // ---- the glow ------------------------------------------------------------------------------------------------------
@@ -261,11 +281,11 @@ priv fn blur_shader(kernel: u64) -> str {
         }
         i += 2
     }
-    let out = "in vec2 vUV;uniform sampler2D textureSampler;uniform vec2 delta;layout(location = 0) out vec4 glFragColor;\nvoid main(void) {\nvec4 blend = vec4(0.);\n"
+    let out = "in vec2 vUV;uniform sampler2D textureSampler;uniform vec2 delta;uniform vec4 place;layout(location = 0) out vec4 glFragColor;\nvoid main(void) {\nvec2 at = vUV * place.xy + place.zw;\nvec4 blend = vec4(0.);\n"
     for row63 in looks {
         let at = row63[0]
         let w = row63[1]
-        out.push("blend += texture(textureSampler, vUV + delta * (${sultan.number.fixed(at, 8)})) * ${sultan.number.fixed(w, 8)};\n") }
+        out.push("blend += texture(textureSampler, at + delta * (${sultan.number.fixed(at, 8)})) * ${sultan.number.fixed(w, 8)};\n") }
     out.push("glFragColor = blend;\n}\n")
     out
 }
@@ -321,12 +341,12 @@ const GRADING: [str; 8] = ["VIGNETTE", "VIGNETTEBLENDMODEMULTIPLY", "CONTRAST", 
 
 /// The programs of all steps that are on, or none while one of them is still being made.
 @derive(Copy)
-struct Steps { air: u64, gather: u64, enlarge: u64, sharpen: u64, bright: u64, blur: u64, grade: u64, smooth: u64 }
+struct Steps { air: u64, gather: u64, enlarge: u64, sharpen: u64, bright: u64, blur: u64, fill: u64, grade: u64, smooth: u64 }
 
 priv fn Picture.steps(mut p: Picture, mut s: sultan.stage.Stage) -> Option<Steps> needs { sultan.gl.Gl } {
     if p.kept is .Some(steps) && p.kept_tones == p.tones { return .Some(steps) }
     let missing = false
-    let out = Steps { air: 0, gather: 0, enlarge: 0, sharpen: 0, bright: 0, blur: 0, grade: 0, smooth: 0 }
+    let out = Steps { air: 0, gather: 0, enlarge: 0, sharpen: 0, bright: 0, blur: 0, fill: 0, grade: 0, smooth: 0 }
     if p.gather {
         match s.find_program("sultanAir", [], 0) { .Some(i) => { out.air = i }, .None => { missing = true } }
         match s.find_program("sultanTemporal", [], 0) { .Some(i) => { out.gather = i }, .None => { missing = true } }
@@ -336,6 +356,7 @@ priv fn Picture.steps(mut p: Picture, mut s: sultan.stage.Stage) -> Option<Steps
     if p.glows() {
         match s.find_program("extractHighlights", [], 0) { .Some(i) => { out.bright = i }, .None => { missing = true } }
         match s.find_program(p.blur, [], 0) { .Some(i) => { out.blur = i }, .None => { missing = true } }
+        match s.find_program("sultanBloom", [], 0) { .Some(i) => { out.fill = i }, .None => { missing = true } }
     }
     let grading = Vec.new<str>()
     for d in GRADING { grading.push(d.clone()) }
@@ -373,12 +394,23 @@ pub fn Picture.ready(mut p: Picture, mut s: sultan.stage.Stage) -> bool needs { 
     p.steps(mut s) is .Some(_)
 }
 
+/// Draws the clouds as they stand over the map now, for everything that lies in their shade.
+pub fn Picture.cloud(mut p: Picture, mut s: sultan.stage.Stage, air: sultan.air.Air) needs { sultan.gl.Gl } {
+    if p.clouded is .Some(time) && time == air.time { return }
+    let .Some(program) = s.find_program("sultanSkies", [], 0) else { return }
+    p.begin(mut s, program, air.skies_target, sultan.air.SKIES_WIDE, sultan.air.SKIES_HIGH)
+    s.send(program, "scTime", [air.time.to_f32()])
+    p.cover()
+    p.clouded = .Some(air.time)
+}
+
 /// Draws the map and brings it to the screen. False if it cannot yet, and the last picture stays.
 /// Without `airy` neither weather nor hour lies over it.
 pub fn Picture.show(mut p: Picture, mut s: sultan.stage.Stage, air: sultan.air.Air, sky: [f64; 4], airy: bool) -> bool needs { sultan.gl.Gl } {
     if p.wide == 0 || p.high == 0 { return false }
     p.prepare(mut s)
     let .Some(steps) = p.steps(mut s) else { return false }
+    if airy && p.clouded is .None { return false }
 
     let plain = s.eye.projection
     if p.gather { s.eye.projection = p.shaken(s.eye) }
@@ -453,13 +485,21 @@ pub fn Picture.show(mut p: Picture, mut s: sultan.stage.Stage, air: sultan.air.A
         s.send(steps.bright, "threshold", [std.f64.pow(BLOOM_THRESHOLD, TO_GAMMA).to_f32()])
         s.send(steps.bright, "exposure", [1.0f32])
         p.cover()
-        p.begin(mut s, steps.blur, p.across.target, w, h)
+        let (wider, left) = spread(w, p.every)
+        let (taller, low) = spread(h, p.every)
+        p.begin(mut s, steps.blur, p.across.target, p.across.wide, h)
         s.show(steps.blur, "textureSampler", p.bright.color)
         s.send(steps.blur, "delta", [(1.0 / w.to_f64()).to_f32(), 0.0f32])
+        s.send(steps.blur, "place", four(wider, 1.0, left, 0.0))
         p.cover()
-        p.begin(mut s, steps.blur, p.down.target, w, h)
+        p.begin(mut s, steps.blur, p.sparse.target, p.sparse.wide, p.sparse.high)
         s.show(steps.blur, "textureSampler", p.across.color)
         s.send(steps.blur, "delta", [0.0f32, (1.0 / h.to_f64()).to_f32()])
+        s.send(steps.blur, "place", four(1.0, taller, 0.0, low))
+        p.cover()
+        p.begin(mut s, steps.fill, p.down.target, w, h)
+        s.show(steps.fill, "textureSampler", p.sparse.color)
+        s.send(steps.fill, "every", [p.every.to_f64().to_f32()])
         p.cover()
     }
 

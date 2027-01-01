@@ -327,13 +327,13 @@ priv fn Game.lay_out(mut g: Game) -> f64 needs { sultan.gl.Gl, sultan.page.Page,
             g.gather_lights()
             let making = sultan.atmosphere.Making { coast: std.mem.take(mut g.scraps[1]), wide: COAST_WIDE, high: COAST_HIGH, peaks: std.mem.take(mut g.scraps[2]), still: g.still, seed: sultan.page.seed() }
             let air = sultan.atmosphere.Atmosphere.new(mut g.stage, mut g.layout, g.relief, move making, g.ground, g.lights)
-            g.built.country[0].set_climate(mut g.stage, air.climate.texture)
+            g.built.country[0].set_climate(mut g.stage, air.climate.texture, air.air.skies)
             g.built.air.push(move air)
             0.9
         }
         11 => {
             let climate = g.built.air[0].climate.texture
-            let meadow = sultan.meadow.Meadow.new(mut g.stage, g.paints, g.relief, g.ground.cover, climate, g.ground.trodden)
+            let meadow = sultan.meadow.Meadow.new(mut g.stage, g.paints, g.relief, g.ground.cover, climate, g.ground.trodden, g.built.air[0].air.skies)
             g.built.meadow.push(move meadow)
             0.0
         }
@@ -518,6 +518,7 @@ priv fn Game.draw(mut g: Game) needs { sultan.gl.Gl, sultan.pen.Pen } {
     g.stage.only = if paper { g.on_paper() } else { [] }
     if !paper {
         g.built.trees[0].update(mut g.stage)
+        g.picture.cloud(mut g.stage, g.built.air[0].air)
         g.stage.cast()
         let wide = std.f64.floor(g.wide * g.dense).to_u64()
         let high = std.f64.floor(g.high * g.dense).to_u64()

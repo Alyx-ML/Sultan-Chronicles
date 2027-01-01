@@ -137,6 +137,11 @@ pub fn Atmosphere.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, re
     let valleys = sultan.weather.valleys(relief, peaks, sultan.air.VALLEY_TOP)
     let climate = sultan.climate.Climate.new(relief, signs, half_w, half_h)
 
+    let wide = sultan.air.SKIES_WIDE.to_u32()
+    let high = sultan.air.SKIES_HIGH.to_u32()
+    let skies = sultan.gl.Gl.texture(wide, high, 0, sultan.gl.FORM_R16F)
+    sultan.gl.Gl.sampling(skies, sultan.gl.SMOOTH, 0, 1)
+
     let sea_material = sultan.stage.Material.own("SultanSea", "sultanSea")
     sea_material.blended = true
     sea_material.blend = sultan.gl.BLEND_PREMULTIPLIED
@@ -146,6 +151,7 @@ pub fn Atmosphere.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, re
     sea_material.sample("light", map_picture("/map/light.webp", 1))
     sea_material.sample("valleys", valleys)
     sea_material.sample("scClimate", climate.texture)
+    sea_material.sample("skies", skies)
     ground.bind(mut sea_material)
     sea_material.number("fine", 1.0)
     sea_material.number("lifted", 0.0)
@@ -180,13 +186,17 @@ pub fn Atmosphere.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, re
         if name != "SC_Props" && name != "SC_Kit" && name != "SC_Rock" { s.materials[i].defines.push("SCKEYED") }
         seasoned.push(i)
     }
-    for i in seasoned { s.materials[i].pair("scHalf", half_w, half_h) }
+    for i in seasoned {
+        s.materials[i].pair("scHalf", half_w, half_h)
+        s.materials[i].sample("skies", skies)
+    }
 
     let land = s.material_named("SC_MapTerrain") ?? 0
     s.materials[land].plugins = sultan.shaders.Plugin.Ground.bit()
     ground.bind(mut s.materials[land])
     s.materials[land].sample("scCoast", coast)
     s.materials[land].sample("scClimate", climate.texture)
+    s.materials[land].sample("skies", skies)
     s.materials[land].pair("scHalf", half_w, half_h)
     s.materials[land].number("scFine", 1.0)
     s.materials[land].number("scStep", 1.0)
@@ -206,6 +216,8 @@ pub fn Atmosphere.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, re
     let air = sultan.air.Air.new()
     air.valleys = valleys
     air.climate = climate.texture
+    air.skies = skies
+    air.skies_target = sultan.gl.Gl.target(skies, 0, -1, 1, wide, high)
     Atmosphere {
         season: [0.0; 4], air, swell, daylight, climate, weather, time: 0.0, ground, coast, mountains, aurora, caps, sea, seasoned, land
         low: [0.0, 0.0, 1.0, 1.0], moon: [0.0, 1.0, 0.0, 0.0], beam: 1.0, to_moon: 0.0, begun: false, rolling: true, still: from.still

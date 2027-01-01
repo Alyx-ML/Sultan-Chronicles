@@ -7017,6 +7017,27 @@ void main(void) {
 	float lit = 0.88 + 0.14 * vCorner.y;
 	glFragColor = vec4(mix(young.rgb, old, vLife.x) * lit, puff * young.a * smoothstep(0.0, 0.08, vLife.x) * (1.0 - vLife.x) * (1.0 - 0.4 * vLife.x));
 }
+//@ sultanSkies.frag
+// The clouds as scClouds has them before they get their edges, on a sheet that covers the map and what the slanting sun reaches.
+// They are soft, so few points of them say as much as working them out for every pixel, and at every step of a sunbeam.
+precision highp float;
+in vec2 vUV;
+uniform float scTime;
+float scHash(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+float scNoise(vec2 p) {
+	vec2 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+layout(location = 0) out vec4 glFragColor;
+void main(void) {
+	vec2 q = (vUV - 0.5) * vec2(28000.0, 24000.0) / 2300.0 + scTime * vec2(-0.026, -0.011);
+	glFragColor = vec4(scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15, 0.0, 0.0, 1.0);
+}
 //@ sultanAir.frag
 precision highp float;
 in vec2 vUV;
@@ -7040,6 +7061,7 @@ uniform vec4 cells[5];
 uniform vec4 flash; // lightning: place and brightness
 uniform vec4 dust; // a sandstorm: place, reach and strength
 uniform vec4 day[9];
+uniform highp sampler2D skies; // the clouds of this frame from above, see sultanSkies
 
 float scHash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -7053,8 +7075,13 @@ float scNoise(vec2 p) {
 }
 // the clouds drifting by, 0..1
 float scClouds(vec2 p, float soft) {
-	vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
-	float c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+	vec2 at = p / vec2(28000.0, 24000.0) + 0.5;
+	float c;
+	if (at.x > 0.001 && at.x < 0.999 && at.y > 0.001 && at.y < 0.999) c = textureLod(skies, at, 0.0).r;
+	else {
+		vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
+		c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+	}
 	return smoothstep(0.5 - soft, 0.72 + soft, c);
 }
 // how wet the rain or the thaw has left a place, 0..1
@@ -7234,6 +7261,25 @@ void main(void) {
 	float open_ = (1.0 - hour.a) * (0.35 + 0.65 * scSun.z) * (1.0 - 0.5 * upHigh);
 	color.rgb *= mix(vec3(1.0), mix(vec3(0.89, 0.965, 1.13), vec3(1.05, 1.0, 0.94), smoothstep(0.14, 0.72, bright)), open_ * (0.55 + 0.3 * state.y));
 	glFragColor = color;
+}
+//@ sultanBloom.frag
+// The glow is soft, so it is worked out at every few places only, one of them beyond each edge. Catmull-Rom fills in the rest.
+precision highp float;
+uniform highp sampler2D textureSampler;
+uniform float every; // pixels from one of these places to the next
+vec4 weigh(float f) { return vec4(f * (-0.5 + f * (1.0 - 0.5 * f)), 1.0 + f * f * (-2.5 + 1.5 * f), f * (0.5 + f * (2.0 - 1.5 * f)), f * f * (-0.5 + 0.5 * f)); }
+layout(location = 0) out vec4 glFragColor;
+void main(void) {
+	vec2 at = floor(gl_FragCoord.xy) / every + 1.0, first = floor(at);
+	vec4 across = weigh(at.x - first.x), down = weigh(at.y - first.y);
+	ivec2 from = ivec2(first) - 1;
+	vec3 sum = vec3(0.0);
+	for (int y = 0; y < 4; y++) {
+		vec3 row = vec3(0.0);
+		for (int x = 0; x < 4; x++) row += texelFetch(textureSampler, from + ivec2(x, y), 0).rgb * across[x];
+		sum += row * down[y];
+	}
+	glFragColor = vec4(max(sum, 0.0), 1.0);
 }
 //@ sultanAurora.vert
 precision highp float;
@@ -7593,9 +7639,15 @@ float scNoise(vec2 p) {
 	return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 // the clouds drifting by, 0..1
+uniform highp sampler2D skies; // the clouds of this frame from above, see sultanSkies
 float scClouds(vec2 p, float soft) {
-	vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
-	float c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+	vec2 at = p / vec2(28000.0, 24000.0) + 0.5;
+	float c;
+	if (at.x > 0.001 && at.x < 0.999 && at.y > 0.001 && at.y < 0.999) c = textureLod(skies, at, 0.0).r;
+	else {
+		vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
+		c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+	}
 	return smoothstep(0.5 - soft, 0.72 + soft, c);
 }
 // how wet the rain or the thaw has left a place, 0..1
@@ -8057,9 +8109,15 @@ float scNoise(vec2 p) {
 	return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 // the clouds drifting by, 0..1
+uniform highp sampler2D skies; // the clouds of this frame from above, see sultanSkies
 float scClouds(vec2 p, float soft) {
-	vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
-	float c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+	vec2 at = p / vec2(28000.0, 24000.0) + 0.5;
+	float c;
+	if (at.x > 0.001 && at.x < 0.999 && at.y > 0.001 && at.y < 0.999) c = textureLod(skies, at, 0.0).r;
+	else {
+		vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
+		c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+	}
 	return smoothstep(0.5 - soft, 0.72 + soft, c);
 }
 // how wet the rain or the thaw has left a place, 0..1
@@ -8496,9 +8554,15 @@ float scNoise(vec2 p) {
 	return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 // the clouds drifting by, 0..1
+uniform highp sampler2D skies; // the clouds of this frame from above, see sultanSkies
 float scClouds(vec2 p, float soft) {
-	vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
-	float c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+	vec2 at = p / vec2(28000.0, 24000.0) + 0.5;
+	float c;
+	if (at.x > 0.001 && at.x < 0.999 && at.y > 0.001 && at.y < 0.999) c = textureLod(skies, at, 0.0).r;
+	else {
+		vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
+		c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+	}
 	return smoothstep(0.5 - soft, 0.72 + soft, c);
 }
 // how wet the rain or the thaw has left a place, 0..1
@@ -9442,9 +9506,15 @@ float scNoise(vec2 p) {
 	return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 // the clouds drifting by, 0..1
+uniform highp sampler2D skies; // the clouds of this frame from above, see sultanSkies
 float scClouds(vec2 p, float soft) {
-	vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
-	float c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+	vec2 at = p / vec2(28000.0, 24000.0) + 0.5;
+	float c;
+	if (at.x > 0.001 && at.x < 0.999 && at.y > 0.001 && at.y < 0.999) c = textureLod(skies, at, 0.0).r;
+	else {
+		vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
+		c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+	}
 	return smoothstep(0.5 - soft, 0.72 + soft, c);
 }
 // how wet the rain or the thaw has left a place, 0..1
@@ -9702,9 +9772,15 @@ float scNoise(vec2 p) {
 	return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 // the clouds drifting by, 0..1
+uniform highp sampler2D skies; // the clouds of this frame from above, see sultanSkies
 float scClouds(vec2 p, float soft) {
-	vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
-	float c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+	vec2 at = p / vec2(28000.0, 24000.0) + 0.5;
+	float c;
+	if (at.x > 0.001 && at.x < 0.999 && at.y > 0.001 && at.y < 0.999) c = textureLod(skies, at, 0.0).r;
+	else {
+		vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
+		c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+	}
 	return smoothstep(0.5 - soft, 0.72 + soft, c);
 }
 // how wet the rain or the thaw has left a place, 0..1
@@ -9971,9 +10047,15 @@ float scNoise(vec2 p) {
 	return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 // the clouds drifting by, 0..1
+uniform highp sampler2D skies; // the clouds of this frame from above, see sultanSkies
 float scClouds(vec2 p, float soft) {
-	vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
-	float c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+	vec2 at = p / vec2(28000.0, 24000.0) + 0.5;
+	float c;
+	if (at.x > 0.001 && at.x < 0.999 && at.y > 0.001 && at.y < 0.999) c = textureLod(skies, at, 0.0).r;
+	else {
+		vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
+		c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+	}
 	return smoothstep(0.5 - soft, 0.72 + soft, c);
 }
 // how wet the rain or the thaw has left a place, 0..1

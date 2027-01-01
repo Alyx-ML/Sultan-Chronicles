@@ -4,12 +4,18 @@ namespace sultan.air
 
 /// Clouds hang this high, in units of the map.
 pub const CLOUDS: f64 = 620.0
+/// The sheet with the clouds of this frame, in points. It covers what the shader `sultanSkies` says: the map and some of the sea around it.
+pub const SKIES_WIDE: u64 = 1024
+pub const SKIES_HIGH: u64 = 878
 /// Highest land that the green channel of the valleys can hold.
 pub const VALLEY_TOP: f64 = 400.0
 
 pub struct Air {
     pub valleys: u32
     pub climate: u32
+    /// How thick the clouds are over every place. Drawn once for each frame, see Picture.cloud, and read wherever clouds throw a shadow.
+    pub skies: u32
+    pub skies_target: u32
     pub haze: [f32; 9]
     pub fog: [f32; 9]
     /// See lamplight.blood.
@@ -31,12 +37,13 @@ pub struct Air {
     pub looks: f64
 }
 
-pub fn Air.new() -> Air { Air { valleys: 0, climate: 0, haze: [0.0; 9], fog: [0.0; 9], lamps: 0, cells: [0.0; 20], flash: [0.0; 4], dust: [0.0; 4], day: [1.0; 36], light: sultan.space.ONE, cloud_sun: [0.0; 4], winter: 0.0, time: 0.0, reach: 3000.0, looks: 8.0 } }
+pub fn Air.new() -> Air { Air { valleys: 0, climate: 0, skies: 0, skies_target: 0, haze: [0.0; 9], fog: [0.0; 9], lamps: 0, cells: [0.0; 20], flash: [0.0; 4], dust: [0.0; 4], day: [1.0; 36], light: sultan.space.ONE, cloud_sun: [0.0; 4], winter: 0.0, time: 0.0, reach: 3000.0, looks: 8.0 } }
 
 pub fn Air.bind(a: Air, mut s: sultan.stage.Stage, program: u64) needs { sultan.gl.Gl } {
     s.send(program, "stand", s.eye.view.inverse().m)
     s.show(program, "valleys", a.valleys)
     s.show(program, "scClimate", a.climate)
+    s.show(program, "skies", a.skies)
     s.send(program, "scHalf", [sultan.relief.HALF_W.to_f32(), sultan.relief.HALF_H.to_f32()])
     s.send(program, "scSun", [a.cloud_sun[0].to_f32(), a.cloud_sun[1].to_f32(), a.cloud_sun[2].to_f32(), a.cloud_sun[3].to_f32()])
     s.send(program, "scTime", [a.time.to_f32()])
