@@ -60,7 +60,6 @@ pub struct Atmosphere {
     begun: bool
     rolling: bool
     still: bool
-    shadow_eye: [f64; 3]
     shadow_age: f64
     shadow_stale: bool
     mirror: Mirror
@@ -204,7 +203,7 @@ pub fn Atmosphere.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, re
     let sea = s.add_material(move sea_material)
     let sheet = s.shape(relief.surface(200000.0), false)
     let sheet_mesh = s.mesh("SeaSheet", sheet, sea)
-    s.meshes[sheet_mesh].world = sultan.space.moved(0.0, SHEET_Y, 0.0)
+    s.meshes[sheet_mesh].put(sultan.space.moved(0.0, SHEET_Y, 0.0))
     s.meshes[sheet_mesh].alpha_index = 1000.0 // after the tints, borders and roads
 
     let weather = sultan.weather.Weather.new(mut s, move palms, from.still, from.seed, valleys)
@@ -221,7 +220,7 @@ pub fn Atmosphere.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, re
     Atmosphere {
         season: [0.0; 4], air, swell, daylight, climate, weather, time: 0.0, ground, coast, mountains, aurora, caps, sea, seasoned, land
         low: [0.0, 0.0, 1.0, 1.0], moon: [0.0, 1.0, 0.0, 0.0], beam: 1.0, to_moon: 0.0, begun: false, rolling: true, still: from.still
-        shadow_eye: [sultan.number.INFINITY, 0.0, 0.0], shadow_age: 0.0, shadow_stale: false
+        shadow_age: 0.0, shadow_stale: false
         mirror: Mirror { wanted: true, texture: 0, depth: 0, target: 0, wide: 0, high: 0, shown: 0.0 }
     }
 }
@@ -363,16 +362,13 @@ pub fn Atmosphere.update(mut a: Atmosphere, mut s: sultan.stage.Stage, relief: s
     s.shadows.most = sultan.number.min(1.0, (s.shadows.far - s.eye.near) / range)
     s.shadows.shed = sultan.seasons.shed(a.season)
 
-    // a still view keeps its shadows; the slow beat picks up new markers and scenery. Armies march and the sun turns all the
-    // time, but too slowly for anyone to see twelve steps a second
+    // the stage draws shadows again when the view leaves them behind; the slow beat picks up new markers and scenery. Armies
+    // march and the sun turns all the time, but too slowly for anyone to see twelve steps a second
     a.shadow_age += now.dt
-    let moved = false
-    for k in 0..3u64 { if !(std.f64.abs(eye[k] - a.shadow_eye[k]) <= 0.01) { moved = true } }
-    if moved || a.shadow_age > (if a.shadow_stale { 80.0 } else { 500.0 }) {
-        a.shadow_eye = eye
+    if a.shadow_age > (if a.shadow_stale { 80.0 } else { 500.0 }) {
         a.shadow_age = 0.0
         a.shadow_stale = false
-        s.shadows.stale = true
+        s.shadows.aged = true
     }
 }
 

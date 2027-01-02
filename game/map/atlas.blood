@@ -70,7 +70,7 @@ pub fn Atlas.new(mut s: sultan.stage.Stage, provinces: Vec<u64>, borders: u64, b
         let world = s.meshes[p].world
         for layer in 1..3u64 {
             let mesh = s.mesh("AtlasProvince", geometry, if layer == 1 { land } else { blank })
-            s.meshes[mesh].world = world
+            s.meshes[mesh].put(world)
             s.meshes[mesh].alpha_index = LAYER + layer.to_f64()
             if layer == 1 { a.ground.push(mesh) } else { a.provinces.push(mesh) }
         }
@@ -81,7 +81,7 @@ pub fn Atlas.new(mut s: sultan.stage.Stage, provinces: Vec<u64>, borders: u64, b
         let ink = s.add_material(move lines)
         a.materials.push(ink)
         a.borders = s.mesh("AtlasBorders", s.meshes[borders].geometry, ink)
-        s.meshes[a.borders].world = s.meshes[borders].world
+        s.meshes[a.borders].put(s.meshes[borders].world)
         s.meshes[a.borders].vertex_alpha = s.meshes[borders].vertex_alpha
         s.meshes[a.borders].alpha_index = LAYER + 3.0
     }

@@ -162,10 +162,11 @@ pub fn Towns.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, paints:
 
 priv fn Towns.stand(t: Towns, mut s: sultan.stage.Stage, kind: u64, name: str, spot: Spot) -> u64 {
     let mesh = s.mesh(name, t.kinds[kind].geometry, t.material)
-    s.meshes[mesh].world = spot.world()
+    s.meshes[mesh].put(spot.world())
     s.meshes[mesh].shaded = true
     s.meshes[mesh].casts = true
     s.meshes[mesh].grounded = true
+    s.meshes[mesh].repeats = true
     mesh
 }
 
@@ -264,7 +265,7 @@ pub fn Towns.update(mut t: Towns, mut s: sultan.stage.Stage, relief: sultan.reli
         spot.size = t.towns[i].spot.size
         let mesh = t.towns[i].mesh
         s.swap_shape(mesh, t.kinds[level].geometry)
-        s.meshes[mesh].world = spot.world()
+        s.meshes[mesh].put(spot.world())
         t.towns[i].spot = spot
         t.towns[i].kind = level
         changed = true

@@ -218,7 +218,7 @@ pub fn Weather.update(mut w: Weather, mut s: sultan.stage.Stage, relief: sultan.
     s.meshes[w.rainbow].enabled = arch > 0.01
     // leans back to be seen from above
     let lean = 0.35 + 0.45 * sultan.number.min(1.0, height / 11000.0)
-    s.meshes[w.rainbow].world = sultan.space.compose([w.arch_size, w.arch_size, w.arch_size], sultan.space.turn_of(turn, lean, 0.0), w.arch_at)
+    s.meshes[w.rainbow].put(sultan.space.compose([w.arch_size, w.arch_size, w.arch_size], sultan.space.turn_of(turn, lean, 0.0), w.arch_at))
     s.materials[w.rainbow_material].number("strength", arch * 0.34)
 
     // two quick flickers, then an afterglow; never faster than the pause between strikes
@@ -270,7 +270,7 @@ priv fn Weather.strike(mut w: Weather, mut s: sultan.stage.Stage, relief: sultan
     w.bolt = w.dice.pick(w.bolts.len())
     let size = sultan.number.clamp(height / 3500.0, 0.6, 2.2)
     let side = if w.dice.roll() < 0.5 { -size } else { size }
-    s.meshes[w.bolts[w.bolt]].world = sultan.space.compose([side, size, size], sultan.space.turn_of(turn, 0.0, 0.0), [x, 18.0 + sultan.number.max(0.0, relief.height(x, z)), z])
+    s.meshes[w.bolts[w.bolt]].put(sultan.space.compose([side, size, size], sultan.space.turn_of(turn, 0.0, 0.0), [x, 18.0 + sultan.number.max(0.0, relief.height(x, z)), z]))
 }
 
 /// A new shower: one in five where the player is looking, the rest anywhere on the map.

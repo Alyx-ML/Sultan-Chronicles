@@ -393,6 +393,18 @@ priv fn Game.stand_up(mut g: Game) needs { sultan.gl.Gl } {
         let mesh = g.stage.mesh_named(name) ?? 0
         let m = g.stage.meshes[mesh]
         g.pools.push(Pool { geometry: m.geometry, material: m.material, name: name.clone(), alpha_index: m.alpha_index, vertex_alpha: m.vertex_alpha, meshes: [] })
+        // two of each, so that the loading screen also prepares what draws several at once
+        let last = g.pools.len() - 1
+        g.pool(last, [[0.0, 0.0, 1.0], [0.0, 0.0, 1.0]])
+        g.pool(last, [])
+    }
+    // never shown, and kept apart from the idle ones: the first armies would take those and dress them all to stand
+    for (marching, afloat) in [(false, false), (true, false), (false, true)] {
+        for _ in 0..2u64 {
+            let mesh = g.stage.mesh("ArmyUnit", g.uniforms[0].line, g.built.campaign[0].wear(false))
+            g.outfit(mesh, 0, marching, afloat)
+            g.stage.meshes[mesh].enabled = false
+        }
     }
     // the graphics card has its own copy of every model
     for i in 0..g.layout.shapes.len() { g.layout.shapes[i] = sultan.shape.Shape.new() }
@@ -1503,7 +1515,7 @@ priv fn Game.sync_armies(mut g: Game, dt: f64) needs { sultan.gl.Gl } {
         }
         let mesh = g.stands[v].mesh
         g.stage.meshes[mesh].enabled = g.started
-        g.stage.meshes[mesh].world = sultan.space.compose([size, size, size], sultan.space.turn_of(g.stands[v].yaw, 0.0, g.stands[v].roll), g.stands[v].at)
+        g.stage.meshes[mesh].put(sultan.space.compose([size, size, size], sultan.space.turn_of(g.stands[v].yaw, 0.0, g.stands[v].roll), g.stands[v].at))
         if afloat && g.started { fleets.push(sultan.traffic.Fleet { x, z, yaw: g.stands[v].yaw, size, escorts: std.f64.floor(g.sim.armies[i].men / 4000.0).to_u64() }) }
     }
     g.built.traffic[0].fleets = move fleets
@@ -1518,6 +1530,7 @@ priv fn Game.outfit(mut g: Game, mesh: u64, realm: i64, marching: bool, afloat: 
     g.stage.meshes[mesh].material = if afloat { g.built.traffic[0].material } else { g.built.campaign[0].wear(marching) }
     g.stage.meshes[mesh].casts = true
     g.stage.meshes[mesh].shaded = g.army_shaded
+    g.stage.meshes[mesh].repeats = true
     g.built.air[0].touch()
 }
 
@@ -1561,6 +1574,7 @@ priv fn Game.pool(mut g: Game, which: u64, points: Vec<[f64; 3]>) {
         let mesh = g.stage.mesh(g.pools[which].name, g.pools[which].geometry, g.pools[which].material)
         g.stage.meshes[mesh].alpha_index = g.pools[which].alpha_index
         g.stage.meshes[mesh].vertex_alpha = g.pools[which].vertex_alpha
+        g.stage.meshes[mesh].repeats = true
         g.pools[which].meshes.push(mesh)
     }
     for i in 0..g.pools[which].meshes.len() {

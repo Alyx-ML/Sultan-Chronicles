@@ -271,7 +271,7 @@ priv fn Names.letter(mut n: Names, mut s: sultan.stage.Stage, relief: sultan.rel
     s.materials[n.plates[r].material].turned = false
     s.materials[n.plates[r].material].touch()
     s.meshes[mesh].enabled = true
-    s.meshes[mesh].world = sultan.space.standing([x, NAME_Y, z], form.angle, 1.0)
+    s.meshes[mesh].put(sultan.space.standing([x, NAME_Y, z], form.angle, 1.0))
     n.plates[r].texture = texture
     n.plates[r].angle = form.angle
     n.plates[r].over = false

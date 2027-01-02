@@ -230,14 +230,17 @@ pub fn Layout.send_land(mut l: Layout, mut s: sultan.stage.Stage) needs { sultan
 
 /// Sets everything that can be seen on the stage. Shapes that nobody uses stay behind.
 pub fn Layout.raise(mut l: Layout, mut s: sultan.stage.Stage) needs { sultan.gl.Gl } {
+    let uses = Vec.filled(l.shapes.len(), 0u64)
+    for t in l.things { if t.visible && t.mesh == sultan.stage.NONE { uses[t.shape] += 1 } }
     for i in 0..l.things.len() {
         let t = l.things[i].clone()
         if !t.visible || t.mesh != sultan.stage.NONE { continue }
         let .Some(material) = s.material_named(t.material) else { continue }
         let mesh = s.mesh(t.name, l.send(mut s, i), material)
-        s.meshes[mesh].world = t.world()
+        s.meshes[mesh].put(t.world())
         s.meshes[mesh].enabled = t.enabled
         s.meshes[mesh].shaded = t.shaded
+        s.meshes[mesh].repeats = uses[t.shape] > 1
         s.meshes[mesh].visibility = t.visibility
         s.meshes[mesh].vertex_alpha = t.vertex_alpha
         if t.alpha_index is .Some(a) { s.meshes[mesh].alpha_index = a }

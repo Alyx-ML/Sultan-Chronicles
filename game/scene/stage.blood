@@ -211,8 +211,22 @@ pub struct Mesh {
     pub strewn: Option<Strewn>
     /// A simpler model that throws the shadow in its place, or NONE.
     pub shade: u64
+    /// Others like it may stand on the map: all that look alike are drawn at once.
+    pub repeats: bool
+    /// The box around it where it stands, as long as `settled`.
+    priv reach: sultan.space.Bounds
+    priv settled: bool
     priv layout: u32
     priv shade_layout: u32
+}
+
+/// Meshes that look alike, drawn with one call in one pass.
+struct Troop {
+    geometry: u64
+    layout: u32
+    buffer: u32
+    /// Where they stood when the graphics card was last told, sixteen numbers each.
+    places: Vec<f32>
 }
 
 /// What a program was made for.
@@ -268,6 +282,19 @@ pub fn Eye.sight(e: Eye) -> sultan.space.Mat { e.view.then(e.projection) }
 
 pub const CASCADES: u64 = 3
 
+/// How much further a shadow map reaches than the view on every side, as a share of its shorter side. Until the view has moved
+/// by that much it need not be drawn again. Its size makes up for it: no shadow is any coarser.
+const SPARE: f64 = 0.0625
+
+/// What one shadow map has to cover: a part of the view, and the box around it as the light sees it from its middle.
+@derive(Copy)
+struct Slice { corners: [[f64; 3]; 8], middle: [f64; 3], box: sultan.space.Bounds, spare: f64 }
+
+priv fn nowhere() -> Slice {
+    let far = sultan.number.INFINITY
+    Slice { corners: [[far; 3]; 8], middle: [0.0; 3], box: sultan.space.no_bounds(), spare: 0.0 }
+}
+
 pub struct Shadows {
     pub on: bool
     pub size: u64
@@ -285,8 +312,10 @@ pub struct Shadows {
     /// Breadth of the sun as its shadows see it, as a share of the shadow map.
     pub breadth: f64
     pub penumbra: f64
-    /// They are drawn again only when this is set.
+    /// All are drawn again at once.
     pub stale: bool
+    /// Something may have changed that they show: they are drawn again one by one.
+    pub aged: bool
     pub lambda: f64
     /// How much two neighbouring cascades overlap.
     pub overlap: f64
@@ -298,6 +327,19 @@ pub struct Shadows {
     pub texture: u32
     pub depths: u32
     pub targets: Vec<u32>
+    /// Those that have yet to be drawn again, and whose turn it is.
+    due: [bool; 4]
+    next: u64
+    /// See Stage.standing.
+    standing: u64
+    /// What each has to cover now, and what it had to when it was drawn.
+    now: [Slice; 4]
+    drawn: [Slice; 4]
+    /// The largest spare room among them.
+    widest: f64
+    /// How deep each would be without spare room, and which share that is for the one being drawn.
+    deep: [f64; 4]
+    ease: f64
     spans: [[f64; 3]; 4]
     matrices: [sultan.space.Mat; 4]
     ends: [f64; 4]
@@ -327,6 +369,13 @@ pub struct Stage {
     priv known: Map<str, u64>
     /// The same by what a mesh asks for, see Stage.mark.
     priv marked: Map<u64, u64>
+    priv troops: Vec<Troop>
+    priv troop_of: Map<u64, u64>
+    /// How many meshes the next call draws together, 0 for a single one, and the troop they form.
+    priv together: u32
+    priv troop: u64
+    /// Which picture is being drawn: the map, its mirror image or one of the shadow maps. Others are seen in each.
+    priv picture: u64
     priv held: Vec<Held>
     /// Where a buffer stands in `held`, by its numbers and by its name.
     priv by_numbers: Map<u64, u64>
@@ -347,10 +396,10 @@ pub fn Stage.new(move library: sultan.shaders.Library) -> Stage needs { sultan.g
         library: move library, geometries: [], materials: [], meshes: [], sun: dark, fill: dark
         eye: Eye { place: sultan.space.ZERO, view: same, projection: same, near: 20.0, far: 300000.0 }
         shadows: Shadows {
-            on: false, size: 2048, darkness: 0.38, bias: 0.003, normal_bias: 0.01, far: 300000.0, least: 0.0, most: 1.0, soft: false, clamps: sultan.gl.Gl.ability(4) != 0, breadth: 0.1, penumbra: 1.0, stale: true, lambda: 0.7, overlap: 0.1, steady: false, quality: 0, shed: 0.0
-            texture: 0, depths: 0, targets: [], spans: [[1.0; 3]; 4], matrices: [same, same, same, same], ends: [0.0; 4], lengths: [0.0; 4]
+            on: false, size: 2304, darkness: 0.38, bias: 0.003, normal_bias: 0.01, far: 300000.0, least: 0.0, most: 1.0, soft: false, clamps: sultan.gl.Gl.ability(4) != 0, breadth: 0.1, penumbra: 1.0, stale: true, aged: false, lambda: 0.7, overlap: 0.1, steady: false, quality: 0, shed: 0.0
+            texture: 0, depths: 0, targets: [], due: [true; 4], next: 0, standing: 0, now: [nowhere(), nowhere(), nowhere(), nowhere()], drawn: [nowhere(), nowhere(), nowhere(), nowhere()], widest: 0.0, deep: [1.0; 4], ease: 1.0, spans: [[1.0; 3]; 4], matrices: [same, same, same, same], ends: [0.0; 4], lengths: [0.0; 4]
         }
-        waiting: 0, only: [], rehearsal: .None, programs: [], pass: 0, bound: (NONE, NONE), known: Map.new<str, u64>(), marked: Map.new<u64, u64>(), held: [], by_numbers: Map.new<u64, u64>(), by_name: Map.new<u32, u64>(), scene_block: sultan.gl.Gl.buffer(), light_blocks: [sultan.gl.Gl.buffer(), sultan.gl.Gl.buffer()], scratch: []
+        waiting: 0, only: [], rehearsal: .None, programs: [], pass: 0, bound: (NONE, NONE), known: Map.new<str, u64>(), marked: Map.new<u64, u64>(), troops: [], troop_of: Map.new<u64, u64>(), together: 0, troop: 0, picture: 0, held: [], by_numbers: Map.new<u64, u64>(), by_name: Map.new<u32, u64>(), scene_block: sultan.gl.Gl.buffer(), light_blocks: [sultan.gl.Gl.buffer(), sultan.gl.Gl.buffer()], scratch: []
         look: Look { view: [0.0; 16], wide: 0.0, high: 0.0, light: sultan.space.ZERO, shade: false }, looks: 0, sight: same.frustum()
     }
 }
@@ -467,6 +516,11 @@ priv fn Stage.own(mut s: Stage, geometry: u64, buffer: u32) -> u32 needs { sulta
         sultan.gl.Gl.drop_layout(s.meshes[m].layout)
         s.meshes[m].layout = 0
     }
+    for t in 0..s.troops.len() {
+        if s.troops[t].geometry != geometry || s.troops[t].layout == 0 { continue }
+        sultan.gl.Gl.drop_layout(s.troops[t].layout)
+        s.troops[t].layout = 0
+    }
     sultan.gl.Gl.buffer()
 }
 
@@ -495,7 +549,7 @@ pub fn Stage.mesh_named(s: Stage, name: str) -> Option<u64> {
 pub fn Stage.mesh(mut s: Stage, name: str, geometry: u64, material: u64) -> u64 {
     s.meshes.push(Mesh {
         name: name.clone(), geometry, material, world: sultan.space.identity(), enabled: true, visible: true, visibility: 1.0, alpha_index: sultan.number.INFINITY
-        vertex_alpha: false, casts: false, mirrored: false, shaded: false, grounded: false, always: false, overlay: .None, fade: .None, crowd: .None, strewn: .None, shade: NONE, layout: 0, shade_layout: 0
+        vertex_alpha: false, casts: false, mirrored: false, shaded: false, grounded: false, always: false, overlay: .None, fade: .None, crowd: .None, strewn: .None, shade: NONE, repeats: false, reach: sultan.space.no_bounds(), settled: false, layout: 0, shade_layout: 0
     })
     s.meshes.len() - 1
 }
@@ -516,6 +570,7 @@ pub fn Stage.crowd(mut s: Stage, mesh: u64, move places: Vec<f32>, move colors: 
         s.meshes[mesh].layout = 0
     }
     s.meshes[mesh].crowd = .Some(Crowd { places: move places, colors: move colors, count, bounds, place_buffer, color_buffer, dirty: true, often, cells: [], held: [], shown: 0, look: 0 })
+    s.meshes[mesh].settled = false
 }
 
 /// Sorts a crowd that stays where it is into squares, so that only those on screen are drawn. Not for one with colours.
@@ -554,8 +609,14 @@ pub fn Stage.divide(mut s: Stage, mesh: u64, step: f64) {
     }
 }
 
-/// Takes note of where the camera looks and where the light comes from.
+/// Takes note of where the camera looks and where the light comes from, and of what has moved.
 priv fn Stage.look_out(mut s: Stage) {
+    for i in 0..s.meshes.len() {
+        if s.meshes[i].settled { continue }
+        let reach = s.bounds_of(i)
+        s.meshes[i].reach = reach
+        s.meshes[i].settled = true
+    }
     let now = Look { view: s.eye.view.m, wide: s.eye.projection.m[0], high: s.eye.projection.m[5], light: s.sun.direction, shade: s.shadows.on }
     if s.looks > 0 && now == s.look { return }
     s.look = now
@@ -589,6 +650,13 @@ priv fn Stage.muster(mut s: Stage, mesh: u64) -> u64 needs { sultan.gl.Gl } {
                             let long = sultan.number.min(CROWD_SHADOW, (b.high[1] - b.low[1]) * 1.5 / -way[1])
                             let (x, z) = (way[0] * long, way[2] * long)
                             b.join(sultan.space.Bounds { low: [b.low[0] + x, b.low[1], b.low[2] + z], high: [b.high[0] + x, b.high[1], b.high[2] + z] })
+                        }
+                        if shade {
+                            // the shadow maps reach a little further than the view
+                            for a in 0..3u64 {
+                                b.low[a] -= s.shadows.widest
+                                b.high[a] += s.shadows.widest
+                            }
                         }
                         if whole || s.sight.sees(b) {
                             bits |= 1u64 << k
@@ -639,6 +707,7 @@ pub fn Stage.measure_crowd(mut s: Stage, mesh: u64) {
         let bounds = sultan.space.no_bounds()
         for i in 0..c.count { bounds.join(own.through(taken(c.places, i * 16))) }
         c.bounds = bounds
+        s.meshes[mesh].settled = false
         s.meshes[mesh].crowd = .Some(move c)
     }
 }
@@ -656,6 +725,7 @@ pub fn Stage.swap_shape(mut s: Stage, mesh: u64, geometry: u64) needs { sultan.g
     if s.meshes[mesh].layout != 0 { sultan.gl.Gl.drop_layout(s.meshes[mesh].layout) }
     s.meshes[mesh].layout = 0
     s.meshes[mesh].geometry = geometry
+    s.meshes[mesh].settled = false
 }
 
 /// Draws the triangles of a model in another order.
@@ -696,7 +766,14 @@ pub fn Mesh.crowd_changed(mut m: Mesh, count: u64) {
     }
 }
 
-pub fn Mesh.stand(mut m: Mesh, place: [f64; 3], yaw: f64, size: f64) { m.world = sultan.space.standing(place, yaw, size) }
+pub fn Mesh.stand(mut m: Mesh, place: [f64; 3], yaw: f64, size: f64) { m.put(sultan.space.standing(place, yaw, size)) }
+
+/// Moves a mesh. `world` is never to be set any other way: what depends on it is only worked out again after this.
+pub fn Mesh.put(mut m: Mesh, world: sultan.space.Mat) {
+    if m.world.m == world.m { return }
+    m.world = world
+    m.settled = false
+}
 
 // ---- programs ------------------------------------------------------------------------------------------------------
 
@@ -721,8 +798,8 @@ priv fn Stage.wants(s: Stage, mesh: u64, pass: Pass) -> (str, Vec<str>, u32) {
     let g = s.geometries[m.geometry]
     let k = s.materials[m.material]
     let d = Vec.new<str>()
-    let copies = m.crowd is .Some(_)
-    if copies {
+    let crowd = m.crowd is .Some(_)
+    if crowd || s.together > 0 {
         d.push("INSTANCES")
         d.push("THIN_INSTANCES")
         if m.crowd is .Some(c) && c.color_buffer != 0 { d.push("INSTANCESCOLOR") }
@@ -777,7 +854,7 @@ priv fn Stage.wants(s: Stage, mesh: u64, pass: Pass) -> (str, Vec<str>, u32) {
             if s.shadows.on && m.shaded && pass == .Main {
                 for w in ["SHADOWS", "SHADOW0", "SHADOWCSM0", "SHADOWCSMNUM_CASCADES0 3", "SHADOWCSMUSESHADOWMAXZ0"] { d.push(w.clone()) }
                 // on trees, houses and walls nobody sees how soft a shadow is, and finding out costs more than all the rest
-                let quick = s.shadows.soft && copies
+                let quick = s.shadows.soft && crowd
                 if quick { d.push("SCQUICK") }
                 d.push(if s.shadows.soft && !quick { "SHADOWPCSS0" } else { "SHADOWPCF0" })
                 if s.shadows.overlap == 0.0 { d.push("SHADOWCSMNOBLEND0") }
@@ -805,7 +882,7 @@ priv fn Stage.mark(s: Stage, mesh: u64, pass: Pass) -> u64 {
     let dyed = false
     if m.crowd is .Some(c) { dyed = c.color_buffer != 0 }
     for yes in [
-        m.crowd is .Some(_), dyed, g.normals != 0, g.uvs != 0, g.uv2s != 0, g.colors != 0, m.vertex_alpha, k.cut >= 0.0, k.picture != 0, k.bump != 0, k.turned || k.turns, k.see_through, k.unlit
+        s.together > 0, m.crowd is .Some(_), dyed, g.normals != 0, g.uvs != 0, g.uv2s != 0, g.colors != 0, m.vertex_alpha, k.cut >= 0.0, k.picture != 0, k.bump != 0, k.turned || k.turns, k.see_through, k.unlit
         s.transparent(mesh), s.sun.on, s.fill.on, s.shadows.on && m.shaded, s.shadows.soft, s.shadows.overlap == 0.0, s.shadows.quality == 1, s.shadows.quality == 2,
     ] { bits = bits * 2 + (if yes { 1 } else { 0 }) }
     let h = stir(stir(1, bits, FIRST), s.plugins_of(mesh).to_u64(), FIRST)
@@ -854,6 +931,12 @@ pub fn Stage.ready(mut s: Stage, mesh: u64) -> bool needs { sultan.gl.Gl } {
         s.rehearsal = .None
     }
     if s.meshes[mesh].casts { let _ = s.program(mesh, .Shadow) }
+    if s.gathers(mesh) {
+        s.together = 2
+        let _ = s.program(mesh, .Main)
+        if s.meshes[mesh].casts { let _ = s.program(mesh, .Shadow) }
+        s.together = 0
+    }
     let missing = s.waiting != before
     let at = s.meshes[mesh].material
     if s.materials[at].picture != 0 && sultan.gl.Gl.picture_state(s.materials[at].picture) == 0 { missing = true }
@@ -1036,7 +1119,9 @@ priv fn Stage.fill_scene(mut s: Stage, eye: Eye, turned: bool) needs { sultan.gl
     // Babylon hands over the largest single-precision number as the reach of a light without one
     sultan.shape.push4(mut s.scratch, l.diffuse[0] * l.intensity, l.diffuse[1] * l.intensity, l.diffuse[2] * l.intensity, 3.4028234663852886e38)
     sultan.shape.push4(mut s.scratch, l.specular[0] * l.intensity, l.specular[1] * l.intensity, l.specular[2] * l.intensity, 0.00001)
-    if s.shadows.soft { sultan.shape.push4(mut s.scratch, s.shadows.darkness, 1.0 / across, s.shadows.breadth * across, 0.0) }
+    // soft ones count in pixels of a map without spare room
+    let plain = across / (1.0 + 2.0 * SPARE)
+    if s.shadows.soft { sultan.shape.push4(mut s.scratch, s.shadows.darkness, 1.0 / plain, s.shadows.breadth * plain, 0.0) }
     else { sultan.shape.push4(mut s.scratch, s.shadows.darkness, across, 1.0 / across, 0.0) }
     sultan.shape.push4(mut s.scratch, 1.0, 2.0, 0.0, 0.0)
     sultan.gl.Gl.fill_floats(s.light_blocks[0], 2, s.scratch, 1)
@@ -1065,6 +1150,7 @@ pub fn Stage.transparent(s: Stage, mesh: u64) -> bool {
 
 pub fn Stage.bounds_of(s: Stage, mesh: u64) -> sultan.space.Bounds {
     let m = s.meshes[mesh]
+    if m.settled { return m.reach }
     let own = match m.crowd {
         .Some(c) => c.bounds
         .None => s.geometries[m.geometry].bounds
@@ -1100,7 +1186,15 @@ priv fn Stage.prepare(mut s: Stage, mesh: u64, stand_in: bool) needs { sultan.gl
     let layout = sultan.gl.Gl.layout()
     if stand_in { s.meshes[mesh].shade_layout = layout } else { s.meshes[mesh].layout = layout }
     sultan.gl.Gl.use_layout(layout)
-    let g = s.geometries[if stand_in { s.meshes[mesh].shade } else { s.meshes[mesh].geometry }]
+    s.geometries[if stand_in { s.meshes[mesh].shade } else { s.meshes[mesh].geometry }].tie()
+    if s.meshes[mesh].crowd is .Some(c) {
+        for i in 0..4u32 { sultan.gl.Gl.attribute(sultan.gl.WORLD + i, c.place_buffer, 4, 64, i * 16, 1) }
+        if c.color_buffer != 0 { sultan.gl.Gl.attribute(sultan.gl.COPY_COLOR, c.color_buffer, 4, 16, 0, 1) }
+    }
+}
+
+/// Tells the layout in use where the points of a model are.
+priv fn Geometry.tie(g: Geometry) needs { sultan.gl.Gl } {
     sultan.gl.Gl.attribute(sultan.gl.POSITION, g.positions, 3, 12, 0, 0)
     if g.normals != 0 { sultan.gl.Gl.attribute(sultan.gl.NORMAL, g.normals, 3, 12, 0, 0) }
     if g.colors != 0 { sultan.gl.Gl.attribute(sultan.gl.COLOR, g.colors, 4, 16, 0, 0) }
@@ -1108,24 +1202,86 @@ priv fn Stage.prepare(mut s: Stage, mesh: u64, stand_in: bool) needs { sultan.gl
     if g.uv2s != 0 { sultan.gl.Gl.attribute(sultan.gl.UV2, g.uv2s, 2, 8, 0, 0) }
     if g.turns != 0 { sultan.gl.Gl.attribute(sultan.gl.TURN, g.turns, 4, 16, 0, 0) }
     if g.borns != 0 { sultan.gl.Gl.attribute(sultan.gl.BORN, g.borns, 1, 4, 0, 1) }
-    if s.meshes[mesh].crowd is .Some(c) {
-        for i in 0..4u32 { sultan.gl.Gl.attribute(sultan.gl.WORLD + i, c.place_buffer, 4, 64, i * 16, 1) }
-        if c.color_buffer != 0 { sultan.gl.Gl.attribute(sultan.gl.COPY_COLOR, c.color_buffer, 4, 16, 0, 1) }
-    }
     sultan.gl.Gl.triangles_of(g.indices)
+}
+
+/// Whether it can be drawn together with others like it. What only some pixels show, or has a tint or a shader of its own, cannot.
+priv fn Stage.gathers(s: Stage, mesh: u64) -> bool {
+    let m = s.meshes[mesh]
+    m.repeats && m.crowd is .None && m.strewn is .None && m.overlay is .None && m.fade is .None && m.shade == NONE && s.materials[m.material].shader == ""
+}
+
+/// The same number for all that differ in nothing but their place.
+priv fn Stage.looks_like(s: Stage, mesh: u64) -> u64 {
+    let m = s.meshes[mesh]
+    let h = stir(stir(stir(1, m.geometry, FIRST), m.material, FIRST), m.visibility.to_bits(), FIRST)
+    stir(stir(h, m.alpha_index.to_bits(), FIRST), (if m.shaded { 1u64 } else { 0u64 }) + (if m.vertex_alpha { 2u64 } else { 0u64 }), FIRST)
+}
+
+/// Draws meshes that look alike with a single call, in this order. While the shader for that is being made, one by one.
+priv fn Stage.draw_alike(mut s: Stage, list: Vec<u64>, pass: Pass, eye: Eye, sight: sultan.space.Mat) needs { sultan.gl.Gl } {
+    if list.len() > 1 {
+        s.together = list.len().to_u32()
+        if s.program(list[0], pass) is .Some(_) {
+            s.form(list)
+            s.draw(list[0], pass, eye, sight)
+            s.together = 0
+            return
+        }
+        s.together = 0
+    }
+    for i in list { s.draw(i, pass, eye, sight) }
+}
+
+/// Hands the places of meshes that look alike to the graphics card, unless it has them from the last frame.
+priv fn Stage.form(mut s: Stage, list: Vec<u64>) needs { sultan.gl.Gl } {
+    let geometry = s.meshes[list[0]].geometry
+    let key = stir(s.looks_like(list[0]), s.picture, SECOND)
+    let at = match s.troop_of.get_cloned(key) {
+        .Some(found) => found
+        .None => {
+            s.troops.push(Troop { geometry, layout: 0, buffer: sultan.gl.Gl.buffer(), places: [] })
+            let _ = s.troop_of.insert(key, s.troops.len() - 1)
+            s.troops.len() - 1
+        }
+    }
+    s.troop = at
+    s.scratch.clear()
+    for i in list {
+        let world = s.meshes[i].world
+        for n in world.m { s.scratch.push(n) }
+    }
+    if same_numbers(s.troops[at].places, s.scratch) { return }
+    sultan.gl.Gl.fill_floats(s.troops[at].buffer, 0, s.scratch, 1)
+    s.troops[at].places.clear()
+    for n in s.scratch { s.troops[at].places.push(n) }
+}
+
+/// The layout of the troop that is drawn next.
+priv fn Stage.line_up(mut s: Stage) needs { sultan.gl.Gl } {
+    let at = s.troop
+    if s.troops[at].layout != 0 {
+        sultan.gl.Gl.use_layout(s.troops[at].layout)
+        return
+    }
+    let layout = sultan.gl.Gl.layout()
+    s.troops[at].layout = layout
+    sultan.gl.Gl.use_layout(layout)
+    s.geometries[s.troops[at].geometry].tie()
+    for i in 0..4u32 { sultan.gl.Gl.attribute(sultan.gl.WORLD + i, s.troops[at].buffer, 4, 64, i * 16, 1) }
 }
 
 /// `sight` is that of `eye`.
 priv fn Stage.draw(mut s: Stage, mesh: u64, pass: Pass, eye: Eye, sight: sultan.space.Mat) needs { sultan.gl.Gl } {
     let .Some(program) = s.program(mesh, pass) else { return }
-    let copies: u32 = if s.meshes[mesh].crowd is .Some(_) { s.muster(mesh).to_u32() } else { 0 }
+    let copies: u32 = if s.meshes[mesh].crowd is .Some(_) { s.muster(mesh).to_u32() } else { s.together }
     if copies == 0 && s.meshes[mesh].crowd is .Some(_) { return }
     let material = s.meshes[mesh].material
     s.enter(program)
     let stand_in = pass == .Shadow && s.meshes[mesh].shade != NONE
-    s.prepare(mesh, stand_in)
+    if s.together > 0 { s.line_up() } else { s.prepare(mesh, stand_in) }
     let geometry = if stand_in { s.meshes[mesh].shade } else { s.meshes[mesh].geometry }
-    let world = s.meshes[mesh].world
+    let world = if s.together > 0 { sultan.space.identity() } else { s.meshes[mesh].world }
     s.programs[program].send_quick(WORLD, world.m)
     // what is the same for all meshes of a pass, and for all of a material that follow each other
     let told = s.programs[program].told == s.pass
@@ -1152,7 +1308,7 @@ priv fn Stage.draw(mut s: Stage, mesh: u64, pass: Pass, eye: Eye, sight: sultan.
         .Shadow => {
             if !told {
                 let way = sultan.space.unit(s.sun.direction)
-                s.programs[program].send_quick(SHADOW_BIAS, [s.shadows.bias.to_f32(), s.shadows.normal_bias.to_f32(), 50.0f32])
+                s.programs[program].send_quick(SHADOW_BIAS, [(s.shadows.bias * s.shadows.ease).to_f32(), s.shadows.normal_bias.to_f32(), 50.0f32])
                 s.programs[program].send_quick(SHADOW_LIGHT, [way[0].to_f32(), way[1].to_f32(), way[2].to_f32()])
                 s.programs[program].send_quick(SHADOW_DEPTHS, [1.0f32, 2.0f32])
                 s.programs[program].send_quick(SHED, [s.shadows.shed.to_f32()])
@@ -1236,12 +1392,13 @@ priv fn Stage.bind_shadows(mut s: Stage, program: u64, told: bool) needs { sulta
     if !s.shadows.soft { return }
     let sizes: [f32; 8] = [1.0; 8]
     let deeps: [f32; 4] = [1.0; 4]
-    let first = s.shadows.spans[0]
-    for c in 1..CASCADES {
+    // the sun is as broad as the first part of the view has it now, however long ago a map was drawn
+    let first = s.shadows.now[0].box
+    for c in 0..CASCADES {
         let own = s.shadows.spans[c]
-        sizes[c * 2] = (first[0] / own[0]).to_f32()
-        sizes[c * 2 + 1] = (first[1] / own[1]).to_f32()
-        deeps[c] = (own[2] / first[2]).to_f32()
+        sizes[c * 2] = ((first.high[0] - first.low[0]) / own[0]).to_f32()
+        sizes[c * 2 + 1] = ((first.high[1] - first.low[1]) / own[1]).to_f32()
+        deeps[c] = (own[2] / s.shadows.deep[0]).to_f32()
     }
     s.send(program, "lightSizeUVCorrection0", sizes)
     s.send(program, "depthCorrection0", deeps)
@@ -1277,6 +1434,9 @@ priv fn Stage.paint_from(mut s: Stage, eye: Eye, pass: Pass) needs { sultan.gl.G
     let clear = Vec.new<(f64, f64, u64)>()
     let holed = Vec.new<(f64, u64)>()
     let ground = Vec.new<u64>()
+    let looks = Vec.new<u64>()
+    let alike = Vec.new<Vec<u64>>()
+    s.picture = if pass == .Mirror { 1 } else { 0 }
     let some = s.only.len()
     for k in 0..(if some > 0 { some } else { s.meshes.len() }) {
         let i = if some > 0 { s.only[k] } else { k }
@@ -1295,9 +1455,21 @@ priv fn Stage.paint_from(mut s: Stage, eye: Eye, pass: Pass) needs { sultan.gl.G
             ground.push(i)
             continue
         }
+        if s.gathers(i) {
+            let look = s.looks_like(i)
+            match looks.find_index({ x => x == look }) {
+                .Some(k) => alike[k].push(i)
+                .None => {
+                    looks.push(look)
+                    alike.push([i])
+                }
+            }
+            continue
+        }
         s.draw(i, pass, eye, whole)
         if s.meshes[i].overlay is .Some(_) { s.draw(i, .Overlay, eye, whole) }
     }
+    for list in alike { s.draw_alike(list, pass, eye, whole) }
     // leaves and the like after everything without holes, near ones first: what is hidden is then never coloured
     holed.sort_by({ a, b => order(a.0, b.0) })
     for (_, i) in holed {
@@ -1309,10 +1481,25 @@ priv fn Stage.paint_from(mut s: Stage, eye: Eye, pass: Pass) needs { sultan.gl.G
         if s.meshes[i].overlay is .Some(_) { s.draw(i, .Overlay, eye, whole) }
     }
     clear.sort_by({ a, b => if a.0 != b.0 { order(a.0, b.0) } else { order(b.1, a.1) } })
+    // those that look alike and follow each other still go one behind the other when drawn together
+    let row = Vec.new<u64>()
+    let row_look = 0u64
     for (_, _, i) in clear {
+        let gathers = s.gathers(i)
+        let look = if gathers { s.looks_like(i) } else { 0 }
+        if row.len() > 0 && (!gathers || look != row_look) {
+            s.draw_alike(row, pass, eye, whole)
+            row.clear()
+        }
+        if gathers {
+            row_look = look
+            row.push(i)
+            continue
+        }
         s.draw(i, pass, eye, whole)
         if s.meshes[i].overlay is .Some(_) { s.draw(i, .Overlay, eye, whole) }
     }
+    if row.len() > 0 { s.draw_alike(row, pass, eye, whole) }
 }
 
 /// Nothing is known yet of what the card was told.
@@ -1344,13 +1531,12 @@ priv fn Shadows.split(mut h: Shadows, eye: Eye) -> [f64; 5] {
     out
 }
 
-/// Fits each cascade around its slice of the view, like Babylon's CascadedShadowGenerator.
-priv fn Shadows.fit(mut h: Shadows, eye: Eye, light: [f64; 3], casters: sultan.space.Bounds) -> [Eye; 4] {
+/// Finds out which part of the view each shadow map has to cover now.
+priv fn Shadows.measure(mut h: Shadows, eye: Eye, light: [f64; 3]) {
     let breaks = h.split(eye)
     let way = sultan.space.unit(light)
-    let up: [f64; 3] = [0.0, 1.0, 0.0]
     let back = eye.sight().inverse()
-    let out: [Eye; 4] = [eye, eye, eye, eye]
+    h.widest = 0.0
     for c in 0..CASCADES {
         let corners: [[f64; 3]; 8] = [[0.0; 3]; 8]
         for i in 0..4u64 {
@@ -1372,37 +1558,70 @@ priv fn Shadows.fit(mut h: Shadows, eye: Eye, light: [f64; 3], casters: sultan.s
             box.add([-radius, -radius, -radius])
             box.add([radius, radius, radius])
         } else {
-            let flat = sultan.space.look_at(middle, sultan.space.plus(middle, way), up)
+            let flat = sultan.space.look_at(middle, sultan.space.plus(middle, way), [0.0, 1.0, 0.0])
             for p in corners { box.add(flat.point(p)) }
         }
-        let from = sultan.space.plus(middle, sultan.space.times(way, box.low[2]))
-        let view = sultan.space.look_at(from, middle, up)
-        let near = 0.0
-        let far = box.high[2] - box.low[2]
-        if !casters.empty() {
-            // the corners of the box count, as if they were points
-            let seen = casters.through(view)
-            if seen.low[2] <= far && h.soft {
-                // the distance to what blocks the light matters, so all of it has to fit in
-                near = sultan.number.min(near, seen.low[2])
-            } else if seen.low[2] <= far {
-                far = sultan.number.min(far, seen.high[2])
-                near = sultan.number.max(near, seen.low[2])
-                far = sultan.number.max(near + 1.0, far)
-            }
-        }
-        let lens = sultan.space.orthographic(box.low[0], box.high[0], box.low[1], box.high[1], near, far)
-        // whole pixels only, or the edges would crawl while the camera moves
-        let half = h.size.to_f64() / 2.0
-        let origin = view.then(lens).point(sultan.space.ZERO)
-        let dx = (sultan.number.round(origin[0] * half) - origin[0] * half) / half
-        let dy = (sultan.number.round(origin[1] * half) - origin[1] * half) / half
-        lens = lens.then(sultan.space.moved(dx, dy, 0.0))
-        h.matrices[c] = view.then(lens)
-        h.spans[c] = [box.high[0] - box.low[0], box.high[1] - box.low[1], far - near]
-        out[c] = Eye { place: from, view, projection: lens, near, far }
+        let spare = SPARE * sultan.number.min(box.high[0] - box.low[0], box.high[1] - box.low[1])
+        h.now[c] = Slice { corners, middle, box, spare }
+        h.widest = sultan.number.max(h.widest, spare)
     }
-    out
+}
+
+/// Whether a shadow map still covers its part of the view. If no corner has gone further than there was to spare, no point
+/// between them has either.
+priv fn Shadows.holds(h: Shadows, c: u64) -> bool {
+    for i in 0..8u64 {
+        if !(sultan.space.length(sultan.space.minus(h.now[c].corners[i], h.drawn[c].corners[i])) <= h.drawn[c].spare * 0.95) { return false }
+    }
+    true
+}
+
+/// Places the light's camera for one shadow map, with something to spare on every side.
+priv fn Shadows.fit(mut h: Shadows, c: u64, eye: Eye, light: [f64; 3], casters: sultan.space.Bounds) -> Eye {
+    let way = sultan.space.unit(light)
+    let up: [f64; 3] = [0.0, 1.0, 0.0]
+    let part = h.now[c]
+    let spare = part.spare
+    let box = part.box
+    for k in 0..3u64 {
+        box.low[k] -= spare
+        box.high[k] += spare
+    }
+    let from = sultan.space.plus(part.middle, sultan.space.times(way, box.low[2]))
+    let view = sultan.space.look_at(from, part.middle, up)
+    let near = 0.0
+    let far = box.high[2] - box.low[2]
+    // the same without the spare room: how soft a shadow is and how far it keeps from what throws it are shares of this
+    let plain_near = spare
+    let plain_far = far - spare
+    if !casters.empty() {
+        // the corners of the box count, as if they were points
+        let seen = casters.through(view)
+        if seen.low[2] <= far && h.soft {
+            // the distance to what blocks the light matters, so all of it has to fit in
+            near = sultan.number.min(near, seen.low[2])
+            plain_near = sultan.number.min(plain_near, seen.low[2])
+        } else if seen.low[2] <= far {
+            far = sultan.number.min(far, seen.high[2])
+            near = sultan.number.max(near, seen.low[2])
+            far = sultan.number.max(near + 1.0, far)
+            plain_far = sultan.number.min(plain_far, seen.high[2])
+            plain_near = sultan.number.max(plain_near, seen.low[2])
+            plain_far = sultan.number.max(plain_near + 1.0, plain_far)
+        }
+    }
+    let lens = sultan.space.orthographic(box.low[0], box.high[0], box.low[1], box.high[1], near, far)
+    // whole pixels only, or the edges would crawl while the camera moves
+    let half = h.size.to_f64() / 2.0
+    let origin = view.then(lens).point(sultan.space.ZERO)
+    let dx = (sultan.number.round(origin[0] * half) - origin[0] * half) / half
+    let dy = (sultan.number.round(origin[1] * half) - origin[1] * half) / half
+    lens = lens.then(sultan.space.moved(dx, dy, 0.0))
+    h.matrices[c] = view.then(lens)
+    h.spans[c] = [box.high[0] - box.low[0], box.high[1] - box.low[1], far - near]
+    h.deep[c] = plain_far - plain_near
+    h.drawn[c] = part
+    Eye { place: from, view, projection: lens, near, far }
 }
 
 /// How far a shadow reaches from what throws it.
@@ -1421,9 +1640,9 @@ priv fn Stage.casts_into_view(s: Stage, mesh: u64) -> bool {
     if own.empty() { return false }
     let stretch = m.world.way([1.0, 1.0, 1.0])
     let radius = own.radius() * sultan.number.max(std.f64.abs(stretch[0]), sultan.number.max(std.f64.abs(stretch[1]), std.f64.abs(stretch[2])))
-    let p = s.eye.view.point(m.world.point(own.middle()))
+    let p = s.eye.view.point(s.bounds_of(mesh).middle())
     // a crowd is broad but low: its shadows end soon after its last tree
-    let spare = if m.crowd is .Some(_) { radius * 1.6 + CROWD_SHADOW } else { radius * 4.0 + SHADOW_LENGTH }
+    let spare = if m.crowd is .Some(_) { radius * 1.6 + CROWD_SHADOW + s.shadows.widest } else { radius * 4.0 + SHADOW_LENGTH + s.shadows.widest }
     let far = if s.shadows.far < s.eye.far && s.shadows.far >= s.eye.near { s.shadows.far } else { s.eye.far }
     if p[2] < -spare || p[2] > far + spare { return false }
     // the lens tells how wide the camera looks
@@ -1448,7 +1667,7 @@ priv fn Stage.casts_into_slice(s: Stage, mesh: u64, b: sultan.space.Bounds, c: u
         // soft shadows ask for what stands this far beside the light
         let wide = s.shadows.breadth * sultan.number.max(s.shadows.spans[0][0], s.shadows.spans[0][1]) * 1.1 + 50.0
         let middle = s.eye.view.point(b.middle())[2]
-        let deep = wide
+        let deep = wide + s.shadows.now[c].spare
         for k in 0..3u64 { deep += std.f64.abs(s.eye.view.at(k * 4 + 2)) * (b.high[k] - b.low[k]) / 2.0 }
         let shift = s.eye.view.way(sultan.space.times(way, long))[2]
         return middle + deep + sultan.number.max(0.0, shift) >= from && middle - deep + sultan.number.min(0.0, shift) <= s.shadows.ends[c]
@@ -1456,16 +1675,55 @@ priv fn Stage.casts_into_slice(s: Stage, mesh: u64, b: sultan.space.Bounds, c: u
     let middle = s.eye.view.point(b.middle())[2]
     let deep = 0.0
     for k in 0..3u64 { deep += std.f64.abs(s.eye.view.at(k * 4 + 2)) * (b.high[k] - b.low[k]) / 2.0 }
-    deep += CROWD_SHADOW
+    deep += CROWD_SHADOW + s.shadows.now[c].spare
     // neighbouring slices blend into each other
     middle + deep >= from && middle - deep <= s.shadows.ends[c]
 }
 
-/// Draws the shadow maps, if they are stale. Does nothing while shadows are off.
+/// A number that changes when something begins or ceases to throw a shadow, or takes another form.
+priv fn Stage.standing(s: Stage) -> u64 {
+    let h = 1u64
+    for i in 0..s.meshes.len() {
+        let m = s.meshes[i]
+        if m.casts && m.enabled && m.visible { h = stir(h, i * 65536 + m.geometry, FIRST) }
+    }
+    h
+}
+
+/// Draws those shadow maps again that no longer cover their part of the view or have grown old, and keeps the others. Does
+/// nothing while shadows are off.
 pub fn Stage.cast(mut s: Stage) needs { sultan.gl.Gl } {
+    let on = s.shadows.on && s.sun.on
+    if on { s.shadows.measure(s.eye, s.sun.direction) } else { s.shadows.stale = true }
     s.look_out()
-    if !s.shadows.on || !s.sun.on || !s.shadows.stale { return }
+    if !on { return }
+    let standing = s.standing()
+    if standing != s.shadows.standing {
+        s.shadows.standing = standing
+        s.shadows.aged = true
+    }
+    if s.shadows.aged { s.shadows.due = [true; 4] }
+    s.shadows.aged = false
+    // while loading, the shaders of all have to be made
+    let all = s.shadows.stale || s.rehearsal is .Some(_)
     s.shadows.stale = false
+    let wanted: [bool; 4] = [false; 4]
+    let some = false
+    for c in 0..CASCADES {
+        if !all && s.shadows.holds(c) { continue }
+        wanted[c] = true
+        some = true
+    }
+    // of those that are only old, one at a time
+    for k in 0..CASCADES {
+        let c = (s.shadows.next + k) % CASCADES
+        if !s.shadows.due[c] || wanted[c] { continue }
+        wanted[c] = true
+        some = true
+        s.shadows.next = (c + 1) % CASCADES
+        break
+    }
+    if !some { return }
     let across = s.shadows.size.to_u32()
     if s.shadows.texture == 0 {
         s.shadows.texture = sultan.gl.Gl.texture(across, across, CASCADES.to_u32(), sultan.gl.FORM_SHADOW)
@@ -1483,22 +1741,43 @@ pub fn Stage.cast(mut s: Stage) needs { sultan.gl.Gl } {
             if !s.transparent(i) || s.materials[s.meshes[i].material].forces_depth { list.push((i, b)) }
         }
     }
-    let views = s.shadows.fit(s.eye, s.sun.direction, casters)
     let clamped = s.shadows.clamps && !s.shadows.soft
     if clamped { sultan.gl.Gl.clamp(1) }
     for c in 0..CASCADES {
+        if !wanted[c] { continue }
+        let view = s.shadows.fit(c, s.eye, s.sun.direction, casters)
+        s.shadows.ease = s.shadows.deep[c] / s.shadows.spans[c][2]
+        let before = s.waiting
         sultan.gl.Gl.use_target(s.shadows.targets[c], across, across)
         sultan.gl.Gl.state(sultan.gl.BLEND_NONE, sultan.gl.DEPTH_LEQUAL, 1, 1, 1)
         sultan.gl.Gl.clear(sultan.gl.COLOR_BIT | sultan.gl.DEPTH_BIT, 1.0, 1.0, 1.0, 1.0)
-        s.fill_scene(views[c], false)
+        s.fill_scene(view, false)
         s.begin_pass()
-        let whole = views[c].sight()
+        s.picture = 2 + c
+        let whole = view.sight()
         let sight = whole.frustum()
         // what lies before the light still throws its shadow, the depth is clamped
         sight.planes[0] = [0.0, 0.0, 0.0, 1.0]
+        let looks = Vec.new<u64>()
+        let alike = Vec.new<Vec<u64>>()
         for (i, b) in list {
-            if s.casts_into_slice(i, b, c) && s.shows(i, sight) { s.draw(i, .Shadow, views[c], whole) }
+            if !s.casts_into_slice(i, b, c) || !s.shows(i, sight) { continue }
+            if !s.gathers(i) {
+                s.draw(i, .Shadow, view, whole)
+                continue
+            }
+            let look = s.looks_like(i)
+            match looks.find_index({ x => x == look }) {
+                .Some(k) => alike[k].push(i)
+                .None => {
+                    looks.push(look)
+                    alike.push([i])
+                }
+            }
         }
+        for same in alike { s.draw_alike(same, .Shadow, view, whole) }
+        // what lacked its shader is missing in the map: it is not to stay like that
+        s.shadows.due[c] = s.waiting != before
     }
     if clamped { sultan.gl.Gl.clamp(0) }
 }

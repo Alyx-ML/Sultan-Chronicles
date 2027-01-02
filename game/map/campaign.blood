@@ -454,7 +454,7 @@ priv fn Campaign.scorch(mut c: Campaign, mut s: sultan.stage.Stage, relief: sult
         .None => s.mesh("Scorched", geometry, c.scorched)
     }
     s.meshes[mesh].enabled = true
-    s.meshes[mesh].world = sultan.space.moved(x, 0.0, z)
+    s.meshes[mesh].put(sultan.space.moved(x, 0.0, z))
     s.meshes[mesh].vertex_alpha = true
     s.meshes[mesh].alpha_index = 1001.0 // on the ground, over the sheet
     c.scars.push(Scar { mesh, x, z, fields, since: c.hour })
