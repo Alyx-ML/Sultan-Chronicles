@@ -1104,9 +1104,9 @@ vFragmentDepth=1.0+gl_Position.w;gl_Position.z=log2(max(0.000001,vFragmentDepth)
 #define CUSTOM_VERTEX_MAIN_END
 }
 //@ default.frag
-// the light tells soft shadows only how large a pixel of their map is
+// the light tells soft shadows how large a pixel would be without the spare room of the maps, not how many there are
 #ifdef SCQUICK
-#define SCMAP vec2(1.0 / light0.shadowsInfo.y, light0.shadowsInfo.y)
+#define SCMAP vec2(float(textureSize(shadowTexture0, 0).x), 1.0 / float(textureSize(shadowTexture0, 0).x))
 #else
 #define SCMAP light0.shadowsInfo.yz
 #endif
