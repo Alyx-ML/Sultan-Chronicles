@@ -7027,6 +7027,22 @@ void main(void) {
 	float lit = 0.88 + 0.14 * vCorner.y;
 	glFragColor = vec4(mix(young.rgb, old, vLife.x) * lit, puff * young.a * smoothstep(0.0, 0.08, vLife.x) * (1.0 - vLife.x) * (1.0 - 0.4 * vLife.x));
 }
+//@ sultanDice.frag
+// Random numbers for the corners of 512 x 512 squares around the middle of the map, as scHash has them: of a square's own corner, the
+// ones to the east and north of it, and the one across. Drawn once; scNoise reads here what it would work out for every pixel again.
+precision highp float;
+float scHash(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+float corner(ivec2 c) { return scHash(vec2(((c + 256) & 511) - 256)); }
+layout(location = 0) out vec4 glFragColor;
+void main(void) {
+	ivec2 c = ivec2(gl_FragCoord.xy);
+	glFragColor = vec4(corner(c), corner(c + ivec2(1, 0)), corner(c + ivec2(0, 1)), corner(c + ivec2(1, 1)));
+}
+
 //@ sultanSkies.frag
 // The clouds as scClouds has them before they get their edges, on a sheet that covers the map and what the slanting sun reaches.
 // They are soft, so few points of them say as much as working them out for every pixel, and at every step of a sunbeam.
@@ -7078,10 +7094,19 @@ float scHash(vec2 p) {
 	q += dot(q, q.yzx + 33.33);
 	return fract((q.x + q.y) * q.z);
 }
-float scNoise(vec2 p) {
+float scGrit(vec2 p) {
 	vec2 i = floor(p), f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// the same for coarse patterns, read from a table. That repeats after 512 squares, so the map has to fit into them
+uniform highp sampler2D scDice; // see sultanDice
+float scNoise(vec2 p) {
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	vec4 h = texelFetch(scDice, ivec2(floor(p)) & 511, 0);
+	vec2 k = mix(h.xz, h.yw, f.x);
+	return mix(k.x, k.y, f.y);
 }
 // the clouds drifting by, 0..1
 float scClouds(vec2 p, float soft) {
@@ -7090,7 +7115,7 @@ float scClouds(vec2 p, float soft) {
 	if (at.x > 0.001 && at.x < 0.999 && at.y > 0.001 && at.y < 0.999) c = textureLod(skies, at, 0.0).r;
 	else {
 		vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
-		c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+		c = scGrit(q) * 0.55 + scGrit(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scGrit(q * 4.7 + 3.1) * 0.15;
 	}
 	return smoothstep(0.5 - soft, 0.72 + soft, c);
 }
@@ -7118,13 +7143,16 @@ float scColumn(float x) {
 	return clamp(x / 17900.0 + 0.5, 0.0, 1.0) * 8.0;
 }
 #define LOOKS 12
+vec2 grid, corner; // from a pixel to its place at a depth of 1
 vec3 placeAt(ivec2 cell) {
 	cell = clamp(cell, ivec2(0), ivec2(size) - 1);
 	float z = lens.w / (texelFetch(depthSampler, cell, 0).r * 2.0 - 1.0 - lens.z);
-	return vec3(((vec2(cell) + 0.5) / size * 2.0 - 1.0) * z / lens.xy, z);
+	return vec3((vec2(cell) * grid + corner) * z, z);
 }
 layout(location = 0) out vec4 glFragColor;
 void main(void) {
+	grid = 2.0 / (size * lens.xy);
+	corner = (1.0 / size - 1.0) / lens.xy;
 	ivec2 cell = ivec2(gl_FragCoord.xy);
 	vec4 color = texelFetch(textureSampler, cell, 0);
 	bool empty = texelFetch(depthSampler, cell, 0).r > 0.99999;
@@ -7138,14 +7166,14 @@ void main(void) {
 		if (dot(normal, here) > 0.0) normal = -normal;
 		float reach = clamp(here.z * 0.022, 7.0, 60.0);
 		float wide = reach / here.z * lens.y * 0.5 * size.y;
-		float hidden = 0.0;
+		float hidden = 0.0, within = 1.0 / (reach * reach);
 		vec2 way = vec2(cos(grain * 6.2832), sin(grain * 6.2832));
 		for (int i = 0; i < LOOKS; i++) {
 			float t = (float(i) + grain) / float(LOOKS);
 			vec3 to = placeAt(cell + ivec2(round(way * max(1.5, wide * t)))) - here;
 			way = vec2(way.x * -0.73739372 - way.y * 0.67546318, way.x * 0.67546318 + way.y * -0.73739372); // on by 2.4
 			float far = dot(to, to);
-			hidden += max(0.0, dot(to, normal) / sqrt(far + 0.0001) - 0.12) * max(0.0, 1.0 - far / (reach * reach));
+			hidden += max(0.0, dot(to, normal) * inversesqrt(far + 0.0001) - 0.12) * max(0.0, 1.0 - far * within);
 		}
 		color.rgb *= max(0.0, 1.0 - hidden * turn.y / float(LOOKS));
 	}
@@ -7245,7 +7273,7 @@ void main(void) {
 		float far = length(q - dust.xy) / dust.z;
 		if (far < 1.35) {
 			vec2 gale = scTime * vec2(-150.0, -34.0);
-			float billow = scNoise((q + gale) / vec2(300.0, 150.0)) * 0.55 + scNoise((q + gale * 1.6) / vec2(120.0, 42.0)) * 0.30 + scNoise((q + gale * 2.3) / vec2(60.0, 13.0)) * 0.15;
+			float billow = scGrit((q + gale) / vec2(300.0, 150.0)) * 0.55 + scGrit((q + gale * 1.6) / vec2(120.0, 42.0)) * 0.30 + scGrit((q + gale * 2.3) / vec2(60.0, 13.0)) * 0.15;
 			float thick = (1.0 - smoothstep(0.35, 1.0, far + (billow - 0.5) * 0.7)) * dust.w * exp(-over / 170.0);
 			color.rgb = mix(color.rgb, mix(vec3(0.60, 0.43, 0.26), vec3(0.86, 0.69, 0.46), billow) * hour.rgb, thick * mix(0.80, 0.45, upHigh) * (0.55 + 0.6 * billow));
 		}
@@ -7643,10 +7671,19 @@ float scHash(vec2 p) {
 	q += dot(q, q.yzx + 33.33);
 	return fract((q.x + q.y) * q.z);
 }
-float scNoise(vec2 p) {
+float scGrit(vec2 p) {
 	vec2 i = floor(p), f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// the same for coarse patterns, read from a table. That repeats after 512 squares, so the map has to fit into them
+uniform highp sampler2D scDice; // see sultanDice
+float scNoise(vec2 p) {
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	vec4 h = texelFetch(scDice, ivec2(floor(p)) & 511, 0);
+	vec2 k = mix(h.xz, h.yw, f.x);
+	return mix(k.x, k.y, f.y);
 }
 // the clouds drifting by, 0..1
 uniform highp sampler2D skies; // the clouds of this frame from above, see sultanSkies
@@ -7656,7 +7693,7 @@ float scClouds(vec2 p, float soft) {
 	if (at.x > 0.001 && at.x < 0.999 && at.y > 0.001 && at.y < 0.999) c = textureLod(skies, at, 0.0).r;
 	else {
 		vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
-		c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+		c = scGrit(q) * 0.55 + scGrit(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scGrit(q * 4.7 + 3.1) * 0.15;
 	}
 	return smoothstep(0.5 - soft, 0.72 + soft, c);
 }
@@ -7708,16 +7745,17 @@ float hash(vec2 p) {
 	q += dot(q, q.yzx + 33.33);
 	return fract((q.x + q.y) * q.z);
 }
-// value noise with its slope: x = value, yz = gradient
+// value noise with its slope, from the table, see scNoise: x = value, yz = gradient
 vec3 noise(vec2 p) {
 	vec2 i = floor(p), f = fract(p);
 	vec2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
-	float a = hash(i), b = hash(i + vec2(1.0, 0.0)), c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));
+	vec4 h = texelFetch(scDice, ivec2(i) & 511, 0);
+	float a = h.x, b = h.y, c = h.z, d = h.w;
 	float k = a - b - c + d;
 	return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * vec2(b - a + k * u.y, c - a + k * u.x));
 }
 float cloud(vec2 p) {
-	return noise(p).x * 0.55 + noise(p * 2.1 + 7.3).x * 0.3 + noise(p * 4.3 + 3.1).x * 0.15;
+	return scGrit(p) * 0.55 + scGrit(p * 2.1 + 7.3) * 0.3 + scGrit(p * 4.3 + 3.1) * 0.15;
 }
 
 uniform highp sampler2DArray waves;
@@ -7889,7 +7927,7 @@ void main(void) {
 			if (pixel < 4.0) crack = (1.0 - smoothstep(0.004, 0.014 + pixel / 180.0, seaFloe(bent / 170.0 + 3.0).x)) * smoothstep(0.42, 0.62, noise(p / 210.0 + 2.0).x) * (1.0 - smoothstep(2.0, 4.0, pixel));
 			// snow drifts in long streaks along the wind and leaves blue ice bare here and there
 			vec2 blow = vec2(p.x * 0.92 + p.y * 0.39, p.y * 0.92 - p.x * 0.39);
-			float drifts = noise(blow / vec2(620.0, 190.0)).x * 0.50 + noise(blow / vec2(210.0, 62.0)).x * 0.32 + noise(blow / vec2(58.0, 17.0)).x * 0.18 * (1.0 - smoothstep(6.0, 16.0, pixel)) + 0.09 * smoothstep(6.0, 16.0, pixel);
+			float drifts = noise(blow / vec2(620.0, 190.0)).x * 0.50 + noise(blow / vec2(210.0, 62.0)).x * 0.32 + scGrit(blow / vec2(58.0, 17.0)) * 0.18 * (1.0 - smoothstep(6.0, 16.0, pixel)) + 0.09 * smoothstep(6.0, 16.0, pixel);
 			vec3 frozen = mix(vec3(0.47, 0.63, 0.71), vec3(0.79, 0.85, 0.90), smoothstep(0.22, 0.56, drifts + firm * 0.06));
 			frozen *= 0.95 + 0.09 * mix(sheet.y, floe.y, loose) + 0.12 * (drifts - 0.5);
 			frozen = mix(frozen, vec3(0.34, 0.51, 0.60), crack * 0.6);
@@ -8113,10 +8151,19 @@ float scHash(vec2 p) {
 	q += dot(q, q.yzx + 33.33);
 	return fract((q.x + q.y) * q.z);
 }
-float scNoise(vec2 p) {
+float scGrit(vec2 p) {
 	vec2 i = floor(p), f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// the same for coarse patterns, read from a table. That repeats after 512 squares, so the map has to fit into them
+uniform highp sampler2D scDice; // see sultanDice
+float scNoise(vec2 p) {
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	vec4 h = texelFetch(scDice, ivec2(floor(p)) & 511, 0);
+	vec2 k = mix(h.xz, h.yw, f.x);
+	return mix(k.x, k.y, f.y);
 }
 // the clouds drifting by, 0..1
 uniform highp sampler2D skies; // the clouds of this frame from above, see sultanSkies
@@ -8126,7 +8173,7 @@ float scClouds(vec2 p, float soft) {
 	if (at.x > 0.001 && at.x < 0.999 && at.y > 0.001 && at.y < 0.999) c = textureLod(skies, at, 0.0).r;
 	else {
 		vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
-		c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+		c = scGrit(q) * 0.55 + scGrit(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scGrit(q * 4.7 + 3.1) * 0.15;
 	}
 	return smoothstep(0.5 - soft, 0.72 + soft, c);
 }
@@ -8151,16 +8198,6 @@ uniform highp sampler2DArray scTiles; // rgb and height
 uniform sampler2D scCover; // woodland floor, marsh, dry soil
 uniform sampler2D scRelief; // slope to the east and north, and how rocky the land is
 uniform sampler2D scTrodden; // yards and footpaths, see hamlets.blood
-float sgHash(vec2 p) {
-	vec3 q = fract(vec3(p.xyx) * 0.1031);
-	q += dot(q, q.yzx + 33.33);
-	return fract((q.x + q.y) * q.z);
-}
-float sgNoise(vec2 p) {
-	vec2 i = floor(p), f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(sgHash(i), sgHash(i + vec2(1.0, 0.0)), f.x), mix(sgHash(i + vec2(0.0, 1.0)), sgHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
 // a material close up, and a wide turned copy of it that hides the repeats and still shows from higher up
 vec4 sgTile(float layer, float size, vec2 p, vec2 dx, vec2 dy, float wide, float fine) {
 	vec4 near = textureGrad(scTiles, vec3(p / size, layer), dx / size, dy / size);
@@ -8185,8 +8222,8 @@ vec3 scLands(vec2 p) {
 }
 // the backs of the dunes: light on the side of the wind, shade below the crest, fine ripples close up
 float scDunes(vec2 p, float pixel) {
-	float along = dot(p, vec2(0.36, 0.93)) / 105.0 + sgNoise(p / 330.0) * 3.4 + sgNoise(p / 95.0 + 7.0) * 0.5;
-	float at = fract(along), high = smoothstep(0.30, 0.62, sgNoise(p / 540.0 + 31.0));
+	float along = dot(p, vec2(0.36, 0.93)) / 105.0 + scNoise(p / 330.0) * 3.4 + scNoise(p / 95.0 + 7.0) * 0.5;
+	float at = fract(along), high = smoothstep(0.30, 0.62, scNoise(p / 540.0 + 31.0));
 	float lee = smoothstep(0.66, 0.76, at) * (1.0 - smoothstep(0.88, 1.0, at));
 	float ripple = sin(dot(p, vec2(0.52, 1.0)) * 1.15 + along * 9.0) * (1.0 - smoothstep(0.35, 1.1, pixel));
 	return 1.0 + high * (0.16 * smoothstep(0.0, 0.6, at) * (1.0 - lee) - 0.34 * lee) + 0.045 * ripple;
@@ -8200,8 +8237,8 @@ vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 	// close up only a hint of the wide copy, or its blades would be giants beside the houses
 	float wide = mix(0.10, 0.74, smoothstep(0.55, 3.5, pixel));
 	float steep = length((land.rg * 255.0 - 128.0) / 127.0 * 1.2);
-	float big = sgNoise(p / 1150.0) * 0.6 + sgNoise(p / 430.0 + 5.0) * 0.4;
-	float mid = sgNoise(p / 150.0 + 9.0) * 0.6 + sgNoise(p / 52.0) * 0.4;
+	float big = scNoise(p / 1150.0) * 0.6 + scNoise(p / 430.0 + 5.0) * 0.4;
+	float mid = scNoise(p / 150.0 + 9.0) * 0.6 + scNoise(p / 52.0) * 0.4;
 
 	vec3 lands = scLands(p);
 	float dry = cover.b + season.y * 0.12 + (big - 0.5) * 0.35 + lands.x * 0.80 + lands.y * 0.34 - lands.z * 0.12;
@@ -8209,7 +8246,7 @@ vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 	float sand = smoothstep(0.80, 1.05, dry + (mid - 0.5) * 0.3 - lands.y * 0.22);
 	float soil = smoothstep(0.60, 0.80, mid * 0.62 + big * 0.28 + steep * 0.42) * 0.85;
 	float worn = texture(scTrodden, at).r;
-	if (worn > 0.02) soil = max(soil, smoothstep(0.18, 0.62, worn + (sgNoise(p / 17.0) - 0.5) * 0.35));
+	if (worn > 0.02) soil = max(soil, smoothstep(0.18, 0.62, worn + (scGrit(p / 17.0) - 0.5) * 0.35));
 	float leaf = smoothstep(0.30, 0.72, cover.r * (1.0 - 0.7 * lands.x) + (mid - 0.5) * 0.35);
 	float wet = smoothstep(0.32, 0.70, cover.g + (mid - 0.5) * 0.3 + lands.z * (0.20 * big - 0.06));
 	float stone = smoothstep(0.38, 0.72, land.b * (0.42 + steep * 1.1) + smoothstep(0.45, 0.95, steep) * 0.8 + (mid - 0.5) * 0.4 + lands.z * 0.13);
@@ -8219,10 +8256,10 @@ vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 	vec3 turn = vec3(0.97, 1.07, 0.92) + season.x * vec3(0.00, 0.20, -0.08) + season.y * vec3(0.34, 0.14, -0.04) + season.z * vec3(0.44, -0.02, -0.16) + season.w * vec3(0.16, 0.02, 0.10);
 	g.rgb *= turn * mix(vec3(0.88, 0.96, 0.90), vec3(1.20, 1.10, 0.98), big * 0.6 + mid * 0.4);
 	// clover, moss and lush hollows keep the green from being one colour
-	float lush = sgNoise(p / 210.0 + 61.0);
+	float lush = scNoise(p / 210.0 + 61.0);
 	g.rgb *= mix(vec3(0.99, 1.01, 0.95), vec3(0.88, 1.03, 0.96), smoothstep(0.20, 0.80, lush));
 	// heather on the moors: brown most of the year, purple when summer ends
-	float heath = lands.z > 0.0 ? lands.z * smoothstep(0.42, 0.58, sgNoise(p / 260.0 + 17.0) * 0.6 + sgNoise(p / 83.0) * 0.4) : 0.0;
+	float heath = lands.z > 0.0 ? lands.z * smoothstep(0.42, 0.58, scNoise(p / 260.0 + 17.0) * 0.6 + scNoise(p / 83.0) * 0.4) : 0.0;
 	if (heath > 0.0) g.rgb = mix(g.rgb, dot(g.rgb, vec3(0.4, 0.5, 0.1)) * mix(vec3(1.30, 1.06, 0.84), vec3(1.46, 0.98, 1.24), max(season.y, season.z * 0.8)), heath * 0.72);
 	if (steppe > 0.01) {
 		vec4 dryGrass = sgTile(1.0, 130.0, p, dx, dy, wide, fine);
@@ -8251,13 +8288,13 @@ vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 // height of the drifts: long backs across the land, crests on them and ripples close up
 float ssDrift(vec2 p, float close) {
 	vec2 b = vec2(p.x * 0.92 + p.y * 0.39, p.y * 0.92 - p.x * 0.39);
-	b.y += (sgNoise(b / vec2(260.0, 180.0)) - 0.5) * 80.0;
+	b.y += (scNoise(b / vec2(260.0, 180.0)) - 0.5) * 80.0;
 	// rounded on the windward side; crests only in some stretches, or they would look like contour lines
-	float crest = sgNoise(b / vec2(210.0, 78.0));
-	float sharp = 1.0 - abs(sgNoise(b / vec2(150.0, 47.0) + 21.0) * 2.0 - 1.0);
-	float h = sgNoise(b / vec2(560.0, 250.0) + 4.0) * 24.0 + crest * 9.0 + sharp * sharp * 3.6 * smoothstep(0.45, 0.75, sgNoise(p / 410.0 + 13.0));
+	float crest = scNoise(b / vec2(210.0, 78.0));
+	float sharp = 1.0 - abs(scNoise(b / vec2(150.0, 47.0) + 21.0) * 2.0 - 1.0);
+	float h = scNoise(b / vec2(560.0, 250.0) + 4.0) * 24.0 + crest * 9.0 + sharp * sharp * 3.6 * smoothstep(0.45, 0.75, scNoise(p / 410.0 + 13.0));
 	if (close > 0.0) {
-		float ripple = 1.0 - abs(sgNoise(b / vec2(66.0, 15.0) + 9.0) * 2.0 - 1.0);
+		float ripple = 1.0 - abs(scGrit(b / vec2(66.0, 15.0) + 9.0) * 2.0 - 1.0);
 		h += ripple * 0.9 * close;
 	}
 	return h;
@@ -8279,10 +8316,10 @@ vec3 scSnowfield(vec2 p, float fine, inout float snow) {
 	color = mix(color, vec3(1.0, 0.985, 0.95), smoothstep(0.0, 0.24, lit));
 	color *= mix(vec3(1.0), grain, 0.20);
 	// swept bare between the drifts, where stubble and earth look out
-	float swept = sgNoise(p / 330.0 + 3.0) * 0.5 + sgNoise(p / 88.0) * 0.3 + (1.0 - h / 34.0) * 0.32 + (1.0 - grain.g) * 0.16;
+	float swept = scNoise(p / 330.0 + 3.0) * 0.5 + scNoise(p / 88.0) * 0.3 + (1.0 - h / 34.0) * 0.32 + (1.0 - grain.g) * 0.16;
 	snow *= 1.0 - 0.75 * smoothstep(0.74, 0.96, swept + (1.0 - snow) * 0.25);
 	// crystals glitter in the sun
-	float glint = step(0.988, sgHash(floor(p / 1.3))) * (1.0 - smoothstep(0.5, 1.3, pixel)) * step(0.0, lit);
+	float glint = step(0.988, scHash(floor(p / 1.3))) * (1.0 - smoothstep(0.5, 1.3, pixel)) * step(0.0, lit);
 	return color + glint * 0.35 * scSun.z;
 }
 float hash(vec2 p) {
@@ -8324,7 +8361,7 @@ void main(void) {
 		vec2 size = vWhat.zw;
 		vec2 at = vUv * size;
 		// nobody ploughs a straight line: the sides and the furrows bend
-		vec2 sway = vec2(noise(vPlace / 95.0 + 3.0), noise(vPlace / 95.0 + 17.0)) - 0.5;
+		vec2 sway = vec2(scNoise(vPlace / 95.0 + 3.0), scNoise(vPlace / 95.0 + 17.0)) - 0.5;
 		at += sway * 22.0;
 		// small plots cannot spare as much of their rims
 		float room = clamp((min(size.x, size.y) - 20.0) / 60.0, 0.15, 1.0);
@@ -8340,7 +8377,7 @@ void main(void) {
 			color = crop(vec3(0.42, 0.60, 0.20), vec3(0.93, 0.73, 0.25), vec3(0.74, 0.61, 0.36), vec3(0.34, 0.42, 0.17));
 			// sown in autumn: green rows over dark earth until spring
 			color = mix(color, mix(soil * 1.25, color, rows), clamp(season.w + season.z * 0.4 - season.x * 0.5, 0.0, 1.0));
-			float gust = noise(vPlace / 60.0 - vec2(time * 0.5, time * 0.22));
+			float gust = scNoise(vPlace / 60.0 - vec2(time * 0.5, time * 0.22));
 			color *= 0.88 + 0.16 * furrow + (gust - 0.5) * 0.22 * (season.x + season.y);
 		} else if (kind < 1.5) {
 			color = crop(vec3(0.52, 0.64, 0.27), vec3(0.86, 0.76, 0.42), vec3(0.64, 0.52, 0.32), vec3(0.60, 0.51, 0.31));
@@ -8388,7 +8425,7 @@ void main(void) {
 			color = crop(vec3(0.44, 0.62, 0.24), vec3(0.54, 0.62, 0.27), vec3(0.52, 0.53, 0.26), vec3(0.45, 0.47, 0.29)) * (0.90 + 0.2 * rough);
 			color *= 1.0 - 0.20 * smoothstep(0.62, 0.78, noise(vPlace / 7.0 + 31.0));
 			color = mix(color, land, 0.35);
-			float path = 1.0 - smoothstep(0.02, 0.06, abs(noise(vPlace / 60.0 + vWhat.y * 13.0) - 0.5));
+			float path = 1.0 - smoothstep(0.02, 0.06, abs(scNoise(vPlace / 60.0 + vWhat.y * 13.0) - 0.5));
 			color = mix(color, soil * 1.6, path * 0.35);
 		} else {
 			color = crop(vec3(0.44, 0.60, 0.25), vec3(0.50, 0.57, 0.25), vec3(0.54, 0.48, 0.24), vec3(0.42, 0.42, 0.27)) * (0.88 + 0.2 * rough);
@@ -8402,7 +8439,7 @@ void main(void) {
 		color *= mix(tufts, clods, bare) * 0.85 + 0.15;
 		color = mix(color, soil * 1.5, bare * 0.45);
 		color = mix(dot(color, vec3(0.30, 0.55, 0.15)) * vec3(1.02, 1.0, 0.92), color, 0.80);
-		color = mix(color, land, 0.16 + 0.30 * smoothstep(0.45, 0.85, noise(vPlace / 75.0 + vWhat.y * 9.0)));
+		color = mix(color, land, 0.16 + 0.30 * smoothstep(0.45, 0.85, scNoise(vPlace / 75.0 + vWhat.y * 9.0)));
 		// burnt by an army: field by field, with ash lying in drifts, until weeds and corn come back in patches
 		float fire = 0.0;
 		for (int i = 0; i < 8; i++) {
@@ -8411,7 +8448,7 @@ void main(void) {
 			fire = max(fire, burnt[i].w * (1.0 - smoothstep(0.8, 1.0, far)));
 		}
 		if (fire > 0.0) {
-			float left = smoothstep(0.0, 0.3, fire * 1.3 - noise(vPlace / 48.0) * 0.55 - rough * 0.3);
+			float left = smoothstep(0.0, 0.3, fire * 1.3 - scNoise(vPlace / 48.0) * 0.55 - rough * 0.3);
 			float ash = smoothstep(0.52, 0.78, noise(vPlace / 27.0 + 9.0) * 0.6 + rough * 0.4);
 			color = mix(color, mix(vec3(0.085, 0.072, 0.062), vec3(0.34, 0.32, 0.30), ash * 0.75) * (0.7 + 0.45 * furrow) * clods, left * 0.94);
 		}
@@ -8558,10 +8595,19 @@ float scHash(vec2 p) {
 	q += dot(q, q.yzx + 33.33);
 	return fract((q.x + q.y) * q.z);
 }
-float scNoise(vec2 p) {
+float scGrit(vec2 p) {
 	vec2 i = floor(p), f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// the same for coarse patterns, read from a table. That repeats after 512 squares, so the map has to fit into them
+uniform highp sampler2D scDice; // see sultanDice
+float scNoise(vec2 p) {
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	vec4 h = texelFetch(scDice, ivec2(floor(p)) & 511, 0);
+	vec2 k = mix(h.xz, h.yw, f.x);
+	return mix(k.x, k.y, f.y);
 }
 // the clouds drifting by, 0..1
 uniform highp sampler2D skies; // the clouds of this frame from above, see sultanSkies
@@ -8571,7 +8617,7 @@ float scClouds(vec2 p, float soft) {
 	if (at.x > 0.001 && at.x < 0.999 && at.y > 0.001 && at.y < 0.999) c = textureLod(skies, at, 0.0).r;
 	else {
 		vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
-		c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+		c = scGrit(q) * 0.55 + scGrit(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scGrit(q * 4.7 + 3.1) * 0.15;
 	}
 	return smoothstep(0.5 - soft, 0.72 + soft, c);
 }
@@ -8764,6 +8810,9 @@ void main(void) {
 	float enlarged = sizes.z / sizes.x;
 	vec3 sum = vec3(0.0), mean = vec3(0.0), square = vec3(0.0), low = vec3(9.0), high = vec3(-9.0);
 	float total = 0.0, weights = 0.0, closest = 99.0;
+	// how much a neighbour counts falls off like a bell, and a bell is one across times one upwards
+	vec3 offX = vec3(-0.5, 0.5, 1.5) + float(mid.x) - at.x, offY = vec3(-0.5, 0.5, 1.5) + float(mid.y) - at.y;
+	vec3 bellX = exp(-0.7 * offX * offX), bellY = exp(-0.7 * offY * offY);
 	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
 		ivec2 cell = clamp(mid + ivec2(x, y), ivec2(0), last);
 		vec3 c = toLight(texelFetch(textureSampler, cell, 0).rgb);
@@ -8776,7 +8825,7 @@ void main(void) {
 		total += w;
 		// a sample close to the middle of the large pixel says more about it
 		closest = min(closest, d);
-		float g = exp(-0.7 * d);
+		float g = bellX[x + 1] * bellY[y + 1];
 		mean += c * g;
 		square += c * c * g;
 		weights += g;
@@ -9514,10 +9563,19 @@ float scHash(vec2 p) {
 	q += dot(q, q.yzx + 33.33);
 	return fract((q.x + q.y) * q.z);
 }
-float scNoise(vec2 p) {
+float scGrit(vec2 p) {
 	vec2 i = floor(p), f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// the same for coarse patterns, read from a table. That repeats after 512 squares, so the map has to fit into them
+uniform highp sampler2D scDice; // see sultanDice
+float scNoise(vec2 p) {
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	vec4 h = texelFetch(scDice, ivec2(floor(p)) & 511, 0);
+	vec2 k = mix(h.xz, h.yw, f.x);
+	return mix(k.x, k.y, f.y);
 }
 // the clouds drifting by, 0..1
 uniform highp sampler2D skies; // the clouds of this frame from above, see sultanSkies
@@ -9527,21 +9585,16 @@ float scClouds(vec2 p, float soft) {
 	if (at.x > 0.001 && at.x < 0.999 && at.y > 0.001 && at.y < 0.999) c = textureLod(skies, at, 0.0).r;
 	else {
 		vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
-		c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+		c = scGrit(q) * 0.55 + scGrit(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scGrit(q * 4.7 + 3.1) * 0.15;
 	}
 	return smoothstep(0.5 - soft, 0.72 + soft, c);
-}
-// how wet the rain or the thaw has left a place, 0..1
-float scWet(vec2 p) {
-	return texture(scClimate, clamp(p / scHalf * 0.5 + 0.5, 0.0, 1.0)).a;
 }
 // the grey sky that wet things show
 vec3 scSky(vec2 p) {
 	return mix(vec3(0.46, 0.56, 0.66), vec3(0.66, 0.71, 0.75), scClouds(p + 900.0, 0.0));
 }
 // how far snow covers a place, 0..1; thin snow lies in patches. See climate.ts
-float scSnow(vec2 p) {
-	float deep = texture(scClimate, clamp(p / scHalf * 0.5 + 0.5, 0.0, 1.0)).b;
+float scSnow(vec2 p, float deep) {
 	if (deep <= 0.004) return 0.0;
 	float patchy = scNoise(p / 420.0) * 0.6 + scNoise(p / 130.0) * 0.4;
 	return smoothstep(0.0, 0.4, deep * 1.5 - patchy * 0.75);
@@ -9552,16 +9605,6 @@ uniform highp sampler2DArray scTiles; // rgb and height
 uniform sampler2D scCover; // woodland floor, marsh, dry soil
 uniform sampler2D scRelief; // slope to the east and north, and how rocky the land is
 uniform sampler2D scTrodden; // yards and footpaths, see hamlets.blood
-float sgHash(vec2 p) {
-	vec3 q = fract(vec3(p.xyx) * 0.1031);
-	q += dot(q, q.yzx + 33.33);
-	return fract((q.x + q.y) * q.z);
-}
-float sgNoise(vec2 p) {
-	vec2 i = floor(p), f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(sgHash(i), sgHash(i + vec2(1.0, 0.0)), f.x), mix(sgHash(i + vec2(0.0, 1.0)), sgHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
 // a material close up, and a wide turned copy of it that hides the repeats and still shows from higher up
 vec4 sgTile(float layer, float size, vec2 p, vec2 dx, vec2 dy, float wide, float fine) {
 	vec4 near = textureGrad(scTiles, vec3(p / size, layer), dx / size, dy / size);
@@ -9586,8 +9629,8 @@ vec3 scLands(vec2 p) {
 }
 // the backs of the dunes: light on the side of the wind, shade below the crest, fine ripples close up
 float scDunes(vec2 p, float pixel) {
-	float along = dot(p, vec2(0.36, 0.93)) / 105.0 + sgNoise(p / 330.0) * 3.4 + sgNoise(p / 95.0 + 7.0) * 0.5;
-	float at = fract(along), high = smoothstep(0.30, 0.62, sgNoise(p / 540.0 + 31.0));
+	float along = dot(p, vec2(0.36, 0.93)) / 105.0 + scNoise(p / 330.0) * 3.4 + scNoise(p / 95.0 + 7.0) * 0.5;
+	float at = fract(along), high = smoothstep(0.30, 0.62, scNoise(p / 540.0 + 31.0));
 	float lee = smoothstep(0.66, 0.76, at) * (1.0 - smoothstep(0.88, 1.0, at));
 	float ripple = sin(dot(p, vec2(0.52, 1.0)) * 1.15 + along * 9.0) * (1.0 - smoothstep(0.35, 1.1, pixel));
 	return 1.0 + high * (0.16 * smoothstep(0.0, 0.6, at) * (1.0 - lee) - 0.34 * lee) + 0.045 * ripple;
@@ -9601,8 +9644,8 @@ vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 	// close up only a hint of the wide copy, or its blades would be giants beside the houses
 	float wide = mix(0.10, 0.74, smoothstep(0.55, 3.5, pixel));
 	float steep = length((land.rg * 255.0 - 128.0) / 127.0 * 1.2);
-	float big = sgNoise(p / 1150.0) * 0.6 + sgNoise(p / 430.0 + 5.0) * 0.4;
-	float mid = sgNoise(p / 150.0 + 9.0) * 0.6 + sgNoise(p / 52.0) * 0.4;
+	float big = scNoise(p / 1150.0) * 0.6 + scNoise(p / 430.0 + 5.0) * 0.4;
+	float mid = scNoise(p / 150.0 + 9.0) * 0.6 + scNoise(p / 52.0) * 0.4;
 
 	vec3 lands = scLands(p);
 	float dry = cover.b + season.y * 0.12 + (big - 0.5) * 0.35 + lands.x * 0.80 + lands.y * 0.34 - lands.z * 0.12;
@@ -9610,7 +9653,7 @@ vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 	float sand = smoothstep(0.80, 1.05, dry + (mid - 0.5) * 0.3 - lands.y * 0.22);
 	float soil = smoothstep(0.60, 0.80, mid * 0.62 + big * 0.28 + steep * 0.42) * 0.85;
 	float worn = texture(scTrodden, at).r;
-	if (worn > 0.02) soil = max(soil, smoothstep(0.18, 0.62, worn + (sgNoise(p / 17.0) - 0.5) * 0.35));
+	if (worn > 0.02) soil = max(soil, smoothstep(0.18, 0.62, worn + (scGrit(p / 17.0) - 0.5) * 0.35));
 	float leaf = smoothstep(0.30, 0.72, cover.r * (1.0 - 0.7 * lands.x) + (mid - 0.5) * 0.35);
 	float wet = smoothstep(0.32, 0.70, cover.g + (mid - 0.5) * 0.3 + lands.z * (0.20 * big - 0.06));
 	float stone = smoothstep(0.38, 0.72, land.b * (0.42 + steep * 1.1) + smoothstep(0.45, 0.95, steep) * 0.8 + (mid - 0.5) * 0.4 + lands.z * 0.13);
@@ -9620,10 +9663,10 @@ vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 	vec3 turn = vec3(0.97, 1.07, 0.92) + season.x * vec3(0.00, 0.20, -0.08) + season.y * vec3(0.34, 0.14, -0.04) + season.z * vec3(0.44, -0.02, -0.16) + season.w * vec3(0.16, 0.02, 0.10);
 	g.rgb *= turn * mix(vec3(0.88, 0.96, 0.90), vec3(1.20, 1.10, 0.98), big * 0.6 + mid * 0.4);
 	// clover, moss and lush hollows keep the green from being one colour
-	float lush = sgNoise(p / 210.0 + 61.0);
+	float lush = scNoise(p / 210.0 + 61.0);
 	g.rgb *= mix(vec3(0.99, 1.01, 0.95), vec3(0.88, 1.03, 0.96), smoothstep(0.20, 0.80, lush));
 	// heather on the moors: brown most of the year, purple when summer ends
-	float heath = lands.z > 0.0 ? lands.z * smoothstep(0.42, 0.58, sgNoise(p / 260.0 + 17.0) * 0.6 + sgNoise(p / 83.0) * 0.4) : 0.0;
+	float heath = lands.z > 0.0 ? lands.z * smoothstep(0.42, 0.58, scNoise(p / 260.0 + 17.0) * 0.6 + scNoise(p / 83.0) * 0.4) : 0.0;
 	if (heath > 0.0) g.rgb = mix(g.rgb, dot(g.rgb, vec3(0.4, 0.5, 0.1)) * mix(vec3(1.30, 1.06, 0.84), vec3(1.46, 0.98, 1.24), max(season.y, season.z * 0.8)), heath * 0.72);
 	if (steppe > 0.01) {
 		vec4 dryGrass = sgTile(1.0, 130.0, p, dx, dy, wide, fine);
@@ -9652,13 +9695,13 @@ vec4 scGround(vec2 p, vec2 halfSize, vec4 season, float fine) {
 // height of the drifts: long backs across the land, crests on them and ripples close up
 float ssDrift(vec2 p, float close) {
 	vec2 b = vec2(p.x * 0.92 + p.y * 0.39, p.y * 0.92 - p.x * 0.39);
-	b.y += (sgNoise(b / vec2(260.0, 180.0)) - 0.5) * 80.0;
+	b.y += (scNoise(b / vec2(260.0, 180.0)) - 0.5) * 80.0;
 	// rounded on the windward side; crests only in some stretches, or they would look like contour lines
-	float crest = sgNoise(b / vec2(210.0, 78.0));
-	float sharp = 1.0 - abs(sgNoise(b / vec2(150.0, 47.0) + 21.0) * 2.0 - 1.0);
-	float h = sgNoise(b / vec2(560.0, 250.0) + 4.0) * 24.0 + crest * 9.0 + sharp * sharp * 3.6 * smoothstep(0.45, 0.75, sgNoise(p / 410.0 + 13.0));
+	float crest = scNoise(b / vec2(210.0, 78.0));
+	float sharp = 1.0 - abs(scNoise(b / vec2(150.0, 47.0) + 21.0) * 2.0 - 1.0);
+	float h = scNoise(b / vec2(560.0, 250.0) + 4.0) * 24.0 + crest * 9.0 + sharp * sharp * 3.6 * smoothstep(0.45, 0.75, scNoise(p / 410.0 + 13.0));
 	if (close > 0.0) {
-		float ripple = 1.0 - abs(sgNoise(b / vec2(66.0, 15.0) + 9.0) * 2.0 - 1.0);
+		float ripple = 1.0 - abs(scGrit(b / vec2(66.0, 15.0) + 9.0) * 2.0 - 1.0);
 		h += ripple * 0.9 * close;
 	}
 	return h;
@@ -9680,10 +9723,10 @@ vec3 scSnowfield(vec2 p, float fine, inout float snow) {
 	color = mix(color, vec3(1.0, 0.985, 0.95), smoothstep(0.0, 0.24, lit));
 	color *= mix(vec3(1.0), grain, 0.20);
 	// swept bare between the drifts, where stubble and earth look out
-	float swept = sgNoise(p / 330.0 + 3.0) * 0.5 + sgNoise(p / 88.0) * 0.3 + (1.0 - h / 34.0) * 0.32 + (1.0 - grain.g) * 0.16;
+	float swept = scNoise(p / 330.0 + 3.0) * 0.5 + scNoise(p / 88.0) * 0.3 + (1.0 - h / 34.0) * 0.32 + (1.0 - grain.g) * 0.16;
 	snow *= 1.0 - 0.75 * smoothstep(0.74, 0.96, swept + (1.0 - snow) * 0.25);
 	// crystals glitter in the sun
-	float glint = step(0.988, sgHash(floor(p / 1.3))) * (1.0 - smoothstep(0.5, 1.3, pixel)) * step(0.0, lit);
+	float glint = step(0.988, scHash(floor(p / 1.3))) * (1.0 - smoothstep(0.5, 1.3, pixel)) * step(0.0, lit);
 	return color + glint * 0.35 * scSun.z;
 }
 //@ ground.fragment.CUSTOM_FRAGMENT_UPDATE_DIFFUSE
@@ -9697,7 +9740,8 @@ vec3 scSnowfield(vec2 p, float fine, inout float snow) {
 		// terraced hillsides in the warm lands: walls of field stone, and strips of earth and green between them
 		vec3 slopes = texture(scRelief, clamp(p / scHalf * 0.5 + 0.5, 0.001, 0.999)).rgb;
 		float steepness = length((slopes.rg * 255.0 - 128.0) / 127.0 * 1.2);
-		float warmth = texture(scClimate, clamp(p / scHalf * 0.5 + 0.5, 0.0, 1.0)).r, terraced = 0.0;
+		vec4 climate = texture(scClimate, clamp(p / scHalf * 0.5 + 0.5, 0.0, 1.0)); // warm, -, snow, wet
+		float warmth = climate.r, terraced = 0.0;
 		// level, steep, cold and rocky land has none
 		if (steepness > 0.17 && steepness < 0.85 && warmth > 0.02 && slopes.b < 0.8) terraced = smoothstep(0.17, 0.26, steepness) * (1.0 - smoothstep(0.62, 0.85, steepness)) * smoothstep(0.52, 0.60, scNoise(p / 760.0 + 40.0)) * smoothstep(0.02, 0.2, warmth) * (1.0 - smoothstep(0.5, 0.8, slopes.b));
 		float riser = 0.0;
@@ -9705,15 +9749,15 @@ vec3 scSnowfield(vec2 p, float fine, inout float snow) {
 			float step_ = (vPositionW.y + (scNoise(p / 85.0) - 0.5) * 7.0) / 10.0, tall = fwidth(step_);
 			float rung = fract(step_), seen = terraced * (1.0 - smoothstep(0.25, 0.6, tall));
 			riser = (1.0 - smoothstep(0.20, 0.20 + tall + 0.03, rung)) * smoothstep(0.0, tall + 0.02, rung) * seen;
-			float strip = scNoise(vec2(floor(step_) * 7.3, 2.0) + p / 340.0);
+			float strip = scGrit(vec2(floor(step_) * 7.3, 2.0) + p / 340.0);
 			vec3 grown_ = mix(vec3(0.42, 0.33, 0.21), mix(vec3(0.36, 0.42, 0.19), vec3(0.55, 0.47, 0.24), max(scSeason.y, scSeason.z)), smoothstep(0.35, 0.6, strip)) * (0.7 + 0.6 * bump);
 			ground.rgb = mix(ground.rgb, grown_, 0.62 * seen);
 			ground.rgb *= 1.0 - 0.35 * seen * smoothstep(0.80, 1.0, rung); // the shade of the wall above
-			vec3 stones = vec3(0.60, 0.55, 0.47) * (0.55 + 0.7 * scNoise(vec2(p.x + p.y, p.x - p.y) / 3.2));
+			vec3 stones = vec3(0.60, 0.55, 0.47) * (0.55 + 0.7 * scGrit(vec2(p.x + p.y, p.x - p.y) / 3.2));
 			ground.rgb = mix(ground.rgb, stones, riser * 0.85);
 		}
 		// blades and stones stick out of thin snow
-		float snow = scSnow(p);
+		float snow = scSnow(p, climate.b);
 		vec3 snowy = vec3(0.0);
 		if (snow > 0.0) {
 			// less of it reaches the floor of the woods
@@ -9727,20 +9771,20 @@ vec3 scSnowfield(vec2 p, float fine, inout float snow) {
 		}
 		snow *= smoothstep(0.0, 0.4, snow * 1.16 - bump * 0.36 + 0.06);
 		// rain soaks in, darkens the land and stands in the hollows
-		float wet = scWet(p) * (1.0 - snow);
+		float wet = climate.a * (1.0 - snow);
 		float pool = 0.0;
 		if (wet > 0.0) {
 			ground.rgb *= mix(vec3(1.0), vec3(0.72, 0.71, 0.71), wet);
-			pool = smoothstep(0.50, 0.62, scNoise(p / 38.0) * 0.62 + scNoise(p / 11.0) * 0.26 + (0.5 - bump) * 0.5 + wet * 0.16 - 0.06);
+			pool = smoothstep(0.50, 0.62, scNoise(p / 38.0) * 0.62 + scGrit(p / 11.0) * 0.26 + (0.5 - bump) * 0.5 + wet * 0.16 - 0.06);
 			pool *= smoothstep(0.35, 0.8, wet) * smoothstep(0.965, 0.992, normalW.y) * scFine;
 			float flat_ = 1.0 - max(dot(viewDirectionW, normalW), 0.0);
-			ground.rgb = mix(ground.rgb, scSky(p) * (0.80 + 0.25 * scNoise(p / 5.0 + scTime * 1.4)), pool * 0.62);
+			ground.rgb = mix(ground.rgb, scSky(p) * (0.80 + 0.25 * scGrit(p / 5.0 + scTime * 1.4)), pool * 0.62);
 			ground.rgb += scSky(p) * wet * (0.03 + 0.30 * flat_ * flat_);
 			// while it rains drops ring in the puddles
 			if (pool > 0.05 && wet > 0.9) {
 				vec2 square = floor(p / 6.5);
-				float own = sgHash(square), beat = fract(scTime * 1.3 + own * 9.0);
-				float far = length(fract(p / 6.5) - 0.3 - 0.4 * vec2(own, sgHash(square + 31.0)));
+				float own = scHash(square), beat = fract(scTime * 1.3 + own * 9.0);
+				float far = length(fract(p / 6.5) - 0.3 - 0.4 * vec2(own, scHash(square + 31.0)));
 				ground.rgb += (1.0 - smoothstep(0.0, 0.055, abs(far - beat * 0.32))) * (1.0 - beat) * pool * 0.42 * (1.0 - smoothstep(0.6, 1.8, length(fwidth(p))));
 			}
 		}
@@ -9780,10 +9824,19 @@ float scHash(vec2 p) {
 	q += dot(q, q.yzx + 33.33);
 	return fract((q.x + q.y) * q.z);
 }
-float scNoise(vec2 p) {
+float scGrit(vec2 p) {
 	vec2 i = floor(p), f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// the same for coarse patterns, read from a table. That repeats after 512 squares, so the map has to fit into them
+uniform highp sampler2D scDice; // see sultanDice
+float scNoise(vec2 p) {
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	vec4 h = texelFetch(scDice, ivec2(floor(p)) & 511, 0);
+	vec2 k = mix(h.xz, h.yw, f.x);
+	return mix(k.x, k.y, f.y);
 }
 // the clouds drifting by, 0..1
 uniform highp sampler2D skies; // the clouds of this frame from above, see sultanSkies
@@ -9793,7 +9846,7 @@ float scClouds(vec2 p, float soft) {
 	if (at.x > 0.001 && at.x < 0.999 && at.y > 0.001 && at.y < 0.999) c = textureLod(skies, at, 0.0).r;
 	else {
 		vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
-		c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+		c = scGrit(q) * 0.55 + scGrit(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scGrit(q * 4.7 + 3.1) * 0.15;
 	}
 	return smoothstep(0.5 - soft, 0.72 + soft, c);
 }
@@ -9875,8 +9928,8 @@ float scCloud(vec2 p) {
 		if (near > 0.0) {
 			vec3 side = abs(normalW);
 			vec2 q = side.y > 0.6 ? vPositionW.xz : side.x > side.z ? vPositionW.zy : vPositionW.xy;
-			float grain = scNoise(q / 0.8) * 0.45 + scNoise(q / 2.1 + 7.0) * 0.35 + scNoise(q / 5.5 + 3.0) * 0.2;
-			float streak = scNoise(vec2(q.x / 2.4, q.y / 19.0 + 5.0)) * (1.0 - smoothstep(0.3, 0.7, side.y));
+			float grain = scGrit(q / 0.8) * 0.45 + scGrit(q / 2.1 + 7.0) * 0.35 + scGrit(q / 5.5 + 3.0) * 0.2;
+			float streak = scGrit(vec2(q.x / 2.4, q.y / 19.0 + 5.0)) * (1.0 - smoothstep(0.3, 0.7, side.y));
 			baseColor.rgb *= 1.0 + near * ((grain - 0.5) * 0.42 - max(0.0, streak - 0.55) * 0.55);
 			vec3 across = cross(ay, normalW), along = cross(normalW, ax);
 			float area = dot(ax, across);
@@ -9904,7 +9957,7 @@ float scCloud(vec2 p) {
 		vec3 lies = normalize(vNormalW);
 		// none stays on a wall
 		if (lies.y > 0.30) {
-			float drift = scNoise(vPositionW.xz / 5.2 + vPositionW.y / 7.0) * 0.62 + scNoise(vPositionW.xz / 1.7 - vPositionW.y / 2.6) * 0.38;
+			float drift = scGrit(vPositionW.xz / 5.2 + vPositionW.y / 7.0) * 0.62 + scGrit(vPositionW.xz / 1.7 - vPositionW.y / 2.6) * 0.38;
 			snow = lain * smoothstep(0.30, 0.55, lies.y) * smoothstep(0.10, 0.27, drift + (lies.y - 0.70) * 0.7 + (lain - 0.9) * 0.5);
 			normalW = normalize(mix(normalW, lies + vec3(drift - 0.5, 0.0, 0.5 - drift) * 0.22, snow * 0.92));
 		} else normalW = normalize(normalW);
@@ -9913,7 +9966,7 @@ float scCloud(vec2 p) {
 #if defined(SCKEYED)
 	// snow lies on twigs and needles in clumps, and the dark of the tree shows between them
 	if (snow > 0.0) {
-	float clump = scNoise(vPositionW.xz / 4.5 + vPositionW.y / 6.0) * 0.6 + scNoise(vPositionW.xz / 1.7 - vPositionW.y / 2.3) * 0.4;
+	float clump = scGrit(vPositionW.xz / 4.5 + vPositionW.y / 6.0) * 0.6 + scGrit(vPositionW.xz / 1.7 - vPositionW.y / 2.3) * 0.4;
 #if SCWILD == 2
 	snow *= 0.55;
 #endif
@@ -10055,10 +10108,19 @@ float scHash(vec2 p) {
 	q += dot(q, q.yzx + 33.33);
 	return fract((q.x + q.y) * q.z);
 }
-float scNoise(vec2 p) {
+float scGrit(vec2 p) {
 	vec2 i = floor(p), f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(scHash(i), scHash(i + vec2(1.0, 0.0)), f.x), mix(scHash(i + vec2(0.0, 1.0)), scHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// the same for coarse patterns, read from a table. That repeats after 512 squares, so the map has to fit into them
+uniform highp sampler2D scDice; // see sultanDice
+float scNoise(vec2 p) {
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	vec4 h = texelFetch(scDice, ivec2(floor(p)) & 511, 0);
+	vec2 k = mix(h.xz, h.yw, f.x);
+	return mix(k.x, k.y, f.y);
 }
 // the clouds drifting by, 0..1
 uniform highp sampler2D skies; // the clouds of this frame from above, see sultanSkies
@@ -10068,7 +10130,7 @@ float scClouds(vec2 p, float soft) {
 	if (at.x > 0.001 && at.x < 0.999 && at.y > 0.001 && at.y < 0.999) c = textureLod(skies, at, 0.0).r;
 	else {
 		vec2 q = p / 2300.0 + scTime * vec2(-0.026, -0.011);
-		c = scNoise(q) * 0.55 + scNoise(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scNoise(q * 4.7 + 3.1) * 0.15;
+		c = scGrit(q) * 0.55 + scGrit(q * 2.1 + 7.3 + scTime * 0.006) * 0.3 + scGrit(q * 4.7 + 3.1) * 0.15;
 	}
 	return smoothstep(0.5 - soft, 0.72 + soft, c);
 }
@@ -10092,7 +10154,7 @@ float scCloud(vec2 p) {
 	return scSun.z <= 0.0 ? 0.0 : scClouds(p + scSun.xy, scSun.w) * scSun.z;
 }
 //@ mountain.fragment.CUSTOM_FRAGMENT_UPDATE_ALPHA
-alpha = smoothstep(0.03, 0.2, baseColor.b + (scNoise(vPositionW.xz / 13.0) - 0.5) * 0.1);
+alpha = smoothstep(0.03, 0.2, baseColor.b + (scGrit(vPositionW.xz / 13.0) - 0.5) * 0.1);
 if (alpha < 0.02) discard;
 //@ mountain.fragment.CUSTOM_FRAGMENT_UPDATE_DIFFUSE
 {
@@ -10101,7 +10163,7 @@ if (alpha < 0.02) discard;
 	vec2 slope = vec2(along.x * vScTurn.x + along.y * vScTurn.y, along.y * vScTurn.x - along.x * vScTurn.y);
 	normalW = normalize(vec3(-slope.x, 1.0, -slope.y));
 	vec3 p = vPositionW;
-	float patchy = scNoise(p.xz / 46.0) * 0.6 + scNoise(p.xz / 17.0) * 0.4;
+	float patchy = scNoise(p.xz / 46.0) * 0.6 + scGrit(p.xz / 17.0) * 0.4;
 
 	vec3 side = pow(abs(normalW), vec3(3.0));
 	side /= side.x + side.y + side.z;

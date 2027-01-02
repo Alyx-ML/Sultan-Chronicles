@@ -56,6 +56,8 @@ pub struct Picture {
     every: u64
     /// For which time the clouds were drawn.
     clouded: Option<f64>
+    /// Whether the table of random numbers is drawn.
+    diced: bool
     writing: u64
     fresh: bool
     frame: u64
@@ -87,7 +89,7 @@ pub fn Picture.new() -> Picture needs { sultan.gl.Gl } {
     Picture {
         wide: 0, high: 0, dense: 1.0, detail: .High, factor: 1.0, gather: false, samples: 1, quad, corners, stale: true, resized: false
         scene: no_sheet(), aired: no_sheet(), past: [no_sheet(), no_sheet()], enlarged: no_sheet(), bright: no_sheet(), across: no_sheet()
-        sparse: no_sheet(), down: no_sheet(), graded: no_sheet(), blur: "", every: 1, clouded: .None, writing: 0, fresh: true, frame: 0, shake: [0.0, 0.0], last: .None, moved: false
+        sparse: no_sheet(), down: no_sheet(), graded: no_sheet(), blur: "", every: 1, clouded: .None, diced: false, writing: 0, fresh: true, frame: 0, shake: [0.0, 0.0], last: .None, moved: false
         back: [0.0; 16], curves: color_curves(), tones: .Gt7, kept: .None, kept_tones: .Gt7, table: 0
     }
 }
@@ -396,7 +398,15 @@ pub fn Picture.ready(mut p: Picture, mut s: sultan.stage.Stage) -> bool needs { 
 /// Draws the clouds as they stand over the map now, for everything that lies in their shade.
 pub fn Picture.cloud(mut p: Picture, mut s: sultan.stage.Stage, air: sultan.air.Air) needs { sultan.gl.Gl } {
     if p.clouded is .Some(time) && time == air.time { return }
-    let .Some(program) = s.find_program("sultanSkies", [], 0) else { return }
+    let found = s.find_program("sultanSkies", [], 0)
+    if !p.diced {
+        // without it nothing is shown yet, as without the clouds
+        let .Some(dice) = s.find_program("sultanDice", [], 0) else { return }
+        p.begin(mut s, dice, air.dice_target, sultan.air.DICE, sultan.air.DICE)
+        p.cover()
+        p.diced = true
+    }
+    let .Some(program) = found else { return }
     p.begin(mut s, program, air.skies_target, sultan.air.SKIES_WIDE, sultan.air.SKIES_HIGH)
     s.send(program, "scTime", [air.time.to_f32()])
     p.cover()

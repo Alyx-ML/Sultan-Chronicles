@@ -67,7 +67,14 @@ pub struct Atmosphere {
 
 @derive(Copy)
 /// Pictures of the ground. `trodden` shows yards and footpaths; hamlets.blood paints it.
-pub struct Ground { pub tiles: u32, pub cover: u32, pub relief: u32, pub trodden: u32 }
+pub struct Ground {
+    pub tiles: u32
+    pub cover: u32
+    pub relief: u32
+    pub trodden: u32
+    /// Random numbers for the patterns of everything, drawn once, see Picture.cloud and the shader `sultanDice`.
+    pub dice: u32
+}
 
 /// The small upside-down picture of ships and shores that the sea shows.
 struct Mirror { wanted: bool, texture: u32, depth: u32, target: u32, wide: u64, high: u64, shown: f64 }
@@ -79,6 +86,9 @@ priv fn map_picture(url: str, flip: u32) -> u32 needs { sultan.gl.Gl } {
     t
 }
 
+/// The shaders count on this size.
+const DICE: u32 = sultan.air.DICE.to_u32()
+
 pub fn Ground.new() -> Ground needs { sultan.gl.Gl } {
     let tiles = sultan.gl.Gl.texture(1, 1, TILE_KINDS.to_u32(), sultan.gl.FORM_RGBA8)
     for k in 0..TILE_KINDS { sultan.gl.Gl.fill_texture(tiles, k.to_u32(), 1, 1, MEAN[k]) }
@@ -86,7 +96,10 @@ pub fn Ground.new() -> Ground needs { sultan.gl.Gl } {
     sultan.gl.Gl.picture(tiles, "/map/tiles.ktx2", 0)
     let trodden = sultan.gl.Gl.texture(sultan.hamlets.TREAD[0].to_u32(), sultan.hamlets.TREAD[1].to_u32(), 0, sultan.gl.FORM_R8)
     sultan.gl.Gl.sampling(trodden, sultan.gl.SMOOTH, 0, 1)
-    Ground { tiles, trodden, cover: map_picture("/map/ground.webp", 1), relief: map_picture("/map/relief.webp", 1) }
+    // the ice on the sea is bent by these, and bytes are so coarse that its cracks would move
+    let dice = sultan.gl.Gl.texture(DICE, DICE, 0, sultan.gl.FORM_RGBA16F)
+    sultan.gl.Gl.sampling(dice, sultan.gl.SHARP, 0, 1)
+    Ground { tiles, trodden, dice, cover: map_picture("/map/ground.webp", 1), relief: map_picture("/map/relief.webp", 1) }
 }
 
 /// Lets a shader with the ground in it read its pictures.
@@ -95,6 +108,7 @@ pub fn Ground.bind(g: Ground, mut m: sultan.stage.Material) {
     m.sample("scCover", g.cover)
     m.sample("scRelief", g.relief)
     m.sample("scTrodden", g.trodden)
+    m.sample("scDice", g.dice)
 }
 
 /// What the atmosphere is made from. `coast` holds the distances to the shore, `wide` by `high`.
@@ -188,6 +202,7 @@ pub fn Atmosphere.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, re
     for i in seasoned {
         s.materials[i].pair("scHalf", half_w, half_h)
         s.materials[i].sample("skies", skies)
+        s.materials[i].sample("scDice", ground.dice)
     }
 
     let land = s.material_named("SC_MapTerrain") ?? 0
@@ -217,6 +232,8 @@ pub fn Atmosphere.new(mut s: sultan.stage.Stage, mut l: sultan.layout.Layout, re
     air.climate = climate.texture
     air.skies = skies
     air.skies_target = sultan.gl.Gl.target(skies, 0, -1, 1, wide, high)
+    air.dice = ground.dice
+    air.dice_target = sultan.gl.Gl.target(ground.dice, 0, -1, 1, DICE, DICE)
     Atmosphere {
         season: [0.0; 4], air, swell, daylight, climate, weather, time: 0.0, ground, coast, mountains, aurora, caps, sea, seasoned, land
         low: [0.0, 0.0, 1.0, 1.0], moon: [0.0, 1.0, 0.0, 0.0], beam: 1.0, to_moon: 0.0, begun: false, rolling: true, still: from.still

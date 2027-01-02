@@ -336,7 +336,7 @@ priv fn Game.lay_out(mut g: Game) -> f64 needs { sultan.gl.Gl, sultan.page.Page,
         }
         11 => {
             let climate = g.built.air[0].climate.texture
-            let meadow = sultan.meadow.Meadow.new(mut g.stage, g.paints, g.relief, g.ground.cover, climate, g.ground.trodden, g.built.air[0].air.skies)
+            let meadow = sultan.meadow.Meadow.new(mut g.stage, g.paints, g.relief, g.ground.cover, climate, g.ground.trodden, g.built.air[0].air.skies, g.ground.dice)
             g.built.meadow.push(move meadow)
             0.0
         }
